@@ -1,0 +1,29 @@
+{
+  "demo-time-fit-01": {
+    "fixture_id": "demo-time-fit-01-parse-v1",
+    "input_hash_algorithm": "utf8-length-prefix-sha256-v1",
+    "input_sha256": "de5b34fbe00799e7d5fa937ee227b78f7eb5a3e6de8929959ef58e14bc7e9f43",
+    "scope": "adult_nonclinical_aerobic_v1",
+    "schema_version": "1.0.0",
+    "parser_version": "fixture-parser-0.1.0",
+    "response_sha256": "f8844143499be1d0ec9706f7001b880dbc1c5d521e30de23e17f73321f1ef4c3"
+  },
+  "demo-time-cap-01": {
+    "fixture_id": "demo-time-cap-01-parse-v1",
+    "input_hash_algorithm": "utf8-length-prefix-sha256-v1",
+    "input_sha256": "25b0c53c5f13569eddf154dcd07f943640088c7e4b07f8952ac298870abe8c72",
+    "scope": "adult_nonclinical_aerobic_v1",
+    "schema_version": "1.0.0",
+    "parser_version": "fixture-parser-0.1.0",
+    "response_sha256": "d0750d6b5d11c56feac6a8130413aefcbd37e8f9e643a728d105af7ef2b29893"
+  },
+  "demo-rpe-01": {
+    "fixture_id": "demo-rpe-01-parse-v1",
+    "input_hash_algorithm": "utf8-length-prefix-sha256-v1",
+    "input_sha256": "219175ac467c1d9a5d4b9e76ac7521d9df436eeba017cfc5890ec11936e0aa85",
+    "scope": "adult_nonclinical_aerobic_v1",
+    "schema_version": "1.0.0",
+    "parser_version": "fixture-parser-0.1.0",
+    "response_sha256": "886f4c22d73b8960cccdd49f28823079344e2f583ca686b9fe5b01c64085ccd2"
+  }
+}

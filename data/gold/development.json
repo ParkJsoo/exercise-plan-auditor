@@ -1,0 +1,17 @@
+{
+  "demo-time-fit-01": {
+    "session_elapsed_ms": 1200000,
+    "weekly_elapsed_ms": 3600000,
+    "findings": {"TIME-01": "satisfied", "TIME-02": "satisfied", "INT-01": "satisfied"}
+  },
+  "demo-time-cap-01": {
+    "session_elapsed_ms": 1800000,
+    "weekly_elapsed_ms": 5400000,
+    "findings": {"TIME-01": "satisfied", "TIME-02": "violation", "INT-01": "satisfied"}
+  },
+  "demo-rpe-01": {
+    "session_elapsed_ms": 1200000,
+    "weekly_elapsed_ms": 3600000,
+    "findings": {"TIME-01": "satisfied", "TIME-02": "satisfied", "INT-01": "insufficient"}
+  }
+}

@@ -1,0 +1,41 @@
+[
+  {
+    "case_id": "demo-time-fit-01",
+    "family_id": "walk-session-01",
+    "title": "20분 제한 · 충족",
+    "synthetic": true,
+    "scope": "adult_nonclinical_aerobic_v1",
+    "constraint_text": "🕒 세션 전체는 20분까지 가능하다.",
+    "plan_text": "주 3회 걷기. 준비 5분, 본운동 10분, 정리 5분. 세션 전체 20분. 강도는 HRmax의 60%.",
+    "origin": "synthetic_project_authored_with_ai",
+    "review_status": "author_checked",
+    "dataset_version": "0.1.0",
+    "split": "development"
+  },
+  {
+    "case_id": "demo-time-cap-01",
+    "family_id": "walk-session-01",
+    "title": "20분 제한 · 초과",
+    "synthetic": true,
+    "scope": "adult_nonclinical_aerobic_v1",
+    "constraint_text": "🕒 세션 전체는 20분까지 가능하다.",
+    "plan_text": "주 3회 걷기. 준비 5분, 본운동 20분, 정리 5분. 세션 전체 30분. 강도는 HRmax의 60%.",
+    "origin": "synthetic_project_authored_with_ai",
+    "review_status": "author_checked",
+    "dataset_version": "0.1.0",
+    "split": "development"
+  },
+  {
+    "case_id": "demo-rpe-01",
+    "family_id": "walk-session-01",
+    "title": "RPE 척도 미기재",
+    "synthetic": true,
+    "scope": "adult_nonclinical_aerobic_v1",
+    "constraint_text": "🕒 세션 전체는 20분까지 가능하다.",
+    "plan_text": "주 3회 걷기. 준비 5분, 본운동 10분, 정리 5분. 세션 전체 20분. 강도는 RPE 7.",
+    "origin": "synthetic_project_authored_with_ai",
+    "review_status": "author_checked",
+    "dataset_version": "0.1.0",
+    "split": "development"
+  }
+]

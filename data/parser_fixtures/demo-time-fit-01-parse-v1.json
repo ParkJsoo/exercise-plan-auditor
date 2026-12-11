@@ -1,0 +1,161 @@
+{
+  "constraints": {
+    "max_session_elapsed_ms": {
+      "status": "known",
+      "value": 1200000,
+      "evidence": [
+        {
+          "source_id": "constraint_text",
+          "quote": "20분까지"
+        }
+      ],
+      "original_quantity": {
+        "value": 20,
+        "unit": "min"
+      }
+    },
+    "min_occurrences_per_week": {
+      "status": "missing",
+      "value": null
+    },
+    "max_occurrences_per_week": {
+      "status": "missing",
+      "value": null
+    },
+    "unavailable_equipment": {
+      "status": "missing",
+      "value": null
+    },
+    "excluded_activities": {
+      "status": "missing",
+      "value": null
+    }
+  },
+  "plan": {
+    "occurrences_per_week": {
+      "status": "known",
+      "value": 3,
+      "evidence": [
+        {
+          "source_id": "plan_text",
+          "quote": "주 3회"
+        }
+      ]
+    },
+    "declared_weekly_elapsed_ms": {
+      "status": "missing",
+      "value": null
+    },
+    "session": {
+      "stages": {
+        "status": "known",
+        "value": [
+          {
+            "kind": "fixed",
+            "phase": "warmup",
+            "duration_ms": {
+              "status": "known",
+              "value": 300000,
+              "evidence": [
+                {
+                  "source_id": "plan_text",
+                  "quote": "준비 5분"
+                }
+              ],
+              "original_quantity": {
+                "value": 5,
+                "unit": "min"
+              }
+            }
+          },
+          {
+            "kind": "fixed",
+            "phase": "main",
+            "duration_ms": {
+              "status": "known",
+              "value": 600000,
+              "evidence": [
+                {
+                  "source_id": "plan_text",
+                  "quote": "본운동 10분"
+                }
+              ],
+              "original_quantity": {
+                "value": 10,
+                "unit": "min"
+              }
+            }
+          },
+          {
+            "kind": "fixed",
+            "phase": "cooldown",
+            "duration_ms": {
+              "status": "known",
+              "value": 300000,
+              "evidence": [
+                {
+                  "source_id": "plan_text",
+                  "quote": "정리 5분"
+                }
+              ],
+              "original_quantity": {
+                "value": 5,
+                "unit": "min"
+              }
+            }
+          }
+        ],
+        "evidence": [
+          {
+            "source_id": "plan_text",
+            "quote": "준비 5분, 본운동 10분, 정리 5분"
+          }
+        ]
+      },
+      "declared_elapsed_ms": {
+        "status": "known",
+        "value": 1200000,
+        "evidence": [
+          {
+            "source_id": "plan_text",
+            "quote": "세션 전체 20분"
+          }
+        ],
+        "original_quantity": {
+          "value": 20,
+          "unit": "min"
+        }
+      },
+      "activities": {
+        "status": "known",
+        "value": [
+          "걷기"
+        ],
+        "evidence": [
+          {
+            "source_id": "plan_text",
+            "quote": "걷기"
+          }
+        ]
+      },
+      "required_equipment": {
+        "status": "missing",
+        "value": null
+      },
+      "intensity": {
+        "status": "known",
+        "value": {
+          "kind": "hrmax_percent",
+          "value": 60,
+          "unit": "%"
+        },
+        "evidence": [
+          {
+            "source_id": "plan_text",
+            "quote": "HRmax의 60%"
+          }
+        ]
+      }
+    }
+  }
+}

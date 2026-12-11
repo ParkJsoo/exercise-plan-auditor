@@ -1,0 +1,8 @@
+{
+  "dataset_version": "0.1.0",
+  "development": [
+    "walk-session-01"
+  ],
+  "validation": [],
+  "holdout": []
+}
