@@ -104,6 +104,7 @@ test('기존 계획: 읽기 실패 복구와 수기 수정 후 대안·확정', 
 });
 
 test('선택 자료: 읽기 장애에서 수기 복구·확인값 변경시 평가 무효화', async ({ page }) => {
+  await page.addInitScript(() => { Object.defineProperty(navigator, 'platform', { value: 'MacIntel' }); Object.defineProperty(navigator, 'maxTouchPoints', { value: 0 }); });
   await fillMember(page);
   // Transport failure is a simulated recovery check, not an OCR-accuracy result.
   await page.route('**/api/v1/body-input/read', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: '합성 읽기 장애' }) }));
@@ -113,11 +114,14 @@ test('선택 자료: 읽기 장애에서 수기 복구·확인값 변경시 평�
   await page.getByRole('button', { name: '결과지 제외', exact: true }).click();
   await page.getByLabel('측정일', { exact: true }).fill('2026-12-10');
   await page.getByLabel('체중 값', { exact: true }).fill('70');
+  await page.getByLabel('기기 표기 (선택)', { exact: true }).fill('합성 기기');
+  await page.getByLabel('측정 조건 / 다음 비교 때 확인할 점 (선택)', { exact: true }).fill('합성 운동 직후 측정 — 다음 같은 시간 비교');
   await page.getByLabel('체성분 확인자', { exact: true }).fill('합성 확인자');
   await page.getByRole('checkbox', { name: /한 측정일의 지표명/ }).check();
   await page.getByRole('button', { name: '확인값 사용 · 원본 제거', exact: true }).click();
   await page.getByRole('button', { name: '초안 구성하기', exact: true }).click();
   await finish(page);
+  await expect(page.locator('.member-output')).toContainText('합성 운동 직후 측정');
   const first = await page.locator('.member-output').innerText();
   await page.getByRole('button', { name: '2 케이스·정보 확인', exact: true }).click();
   await page.getByLabel('체중 값', { exact: true }).fill('71');

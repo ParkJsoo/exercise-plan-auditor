@@ -104,7 +104,7 @@ const plan = object({
 });
 const finding = object({
   id: short, status: enumeration("conflict", "unknown", "unsupported", "option", "clear"),
-  blocking: boolean, title: text, detail: text, memberField: optional(short), sessionId: optional(short), exerciseId: optional(short),
+  blocking: boolean, title: text, detail: text, memberField: optional(short), planField: optional(enumeration("setup", "source", "period", "schedule")), sessionId: optional(short), exerciseId: optional(short),
 });
 const review = object({ key: string(MAX_WORKSPACE_BYTES), policyVersion: short, reviewedAt: short, findings: array(finding, 5000) });
 const final = object({

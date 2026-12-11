@@ -37,7 +37,7 @@ export type Plan = {
 };
 export type Finding = {
   id: string; status: "conflict" | "unknown" | "unsupported" | "option" | "clear";
-  blocking: boolean; title: string; detail: string; memberField?: string; sessionId?: string; exerciseId?: string;
+  blocking: boolean; title: string; detail: string; memberField?: string; planField?: "setup" | "source" | "period" | "schedule"; sessionId?: string; exerciseId?: string;
 };
 export type Review = { key: string; policyVersion: string; reviewedAt: string; findings: Finding[] };
 export type AlternativeObjective = "replace_exercise" | "shorten_session" | "reschedule_week" | "manual";
@@ -231,12 +231,12 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
       `${{ information: "회원 정보", health: "현재 증상·건강 관련 확인", restrictions: "운동 제한" }[field]} 확인 필요`, "확인 상태·출처·확인일을 기록하세요. 미확인과 해당 없음은 다릅니다.", { memberField: field });
   }
   if (!member.experience.trim() || !member.activity.trim()) add("unknown", true, "경험·현재 활동 확인 필요", "운동 경험과 현재 활동을 입력하세요.", { memberField: "experience" });
-  if (!wholePositive(member.daysPerWeek) || member.daysPerWeek! > 7 || !finitePositive(member.minutes)) add("unknown", true, "횟수·시간 확인 필요", "주당 1~7회와 회당 가능한 시간을 입력하세요.");
-  if (plan.goal !== member.goal) add("conflict", true, "회원 목표와 계획 목표가 다름", "목표에 맞게 계획을 수정하거나 새 초안을 구성하세요.");
-  if (!validDate(plan.startDate) || !Number.isInteger(plan.weeks) || plan.weeks < 1 || plan.weeks > 8) add("unknown", true, "계획 기간 확인 필요", "유효한 시작일과 1~8주 범위를 사용하세요.");
-  if (!validDate(plan.checkpoint) || !plan.progression.trim()) add("unknown", true, "재확인 시점·진행 조건 필요", "일정만으로 증량하지 않고 반응과 조건을 확인할 시점을 정하세요.");
-  if (!plan.sourceConfirmed) add("unknown", true, "읽힌 계획 확인 대기", "원문과 항목·단위·강도를 대조하고 누락을 직접 수정한 뒤 확인하세요.");
-  if (!plan.sessions.length) add("unknown", true, "실행할 세션이 없음", "세션과 운동 항목을 추가하세요.");
+  if (!wholePositive(member.daysPerWeek) || member.daysPerWeek! > 7 || !finitePositive(member.minutes)) add("unknown", true, "횟수·시간 확인 필요", "주당 1~7회와 회당 가능한 시간을 입력하세요.", { memberField: "daysPerWeek" });
+  if (plan.goal !== member.goal) add("conflict", true, "회원 목표와 계획 목표가 다름", "목표에 맞게 계획을 수정하거나 새 초안을 구성하세요.", { planField: "setup" });
+  if (!validDate(plan.startDate) || !Number.isInteger(plan.weeks) || plan.weeks < 1 || plan.weeks > 8) add("unknown", true, "계획 기간 확인 필요", "유효한 시작일과 1~8주 범위를 사용하세요.", { planField: "setup" });
+  if (!validDate(plan.checkpoint) || !plan.progression.trim()) add("unknown", true, "재확인 시점·진행 조건 필요", "일정만으로 증량하지 않고 반응과 조건을 확인할 시점을 정하세요.", { planField: "period" });
+  if (!plan.sourceConfirmed) add("unknown", true, "읽힌 계획 확인 대기", "원문과 항목·단위·강도를 대조하고 누락을 직접 수정한 뒤 확인하세요.", { planField: "source" });
+  if (!plan.sessions.length) add("unknown", true, "실행할 세션이 없음", "세션과 운동 항목을 추가하세요.", { planField: "schedule" });
   const rehab = member.rehab;
   if (rehab !== null || member.goal === "rehab") {
     if (!rehab || rehabIssues(rehab).length) add(rehab?.status === "conflict" ? "conflict" : "unknown", true, "필수 재활 정보 확인 필요", "출처·버전·현재 단계·기능·허용 실행량·휴식·강도·제한·진행 조건·확인자를 모두 기록하세요.", { memberField: "rehab" });

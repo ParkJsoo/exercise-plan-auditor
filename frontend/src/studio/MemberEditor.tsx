@@ -9,7 +9,7 @@ export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Se
 export function Field({ label, value, onChange, type = 'text', min, max }: {
   label: string; value: string | number | null; onChange: (v: string) => void; type?: string; min?: number; max?: number;
 }) {
-  return <label className="studio-field"><span>{label}</span><input type={type} value={value ?? ''} min={min} max={max} onChange={e => onChange(e.target.value)} /></label>;
+  return <label className="studio-field"><span>{label}</span><input type={type} inputMode={type === 'number' ? 'decimal' : undefined} value={value ?? ''} min={min} max={max} onChange={e => onChange(e.target.value)} /></label>;
 }
 export function FactEditor({ label, fact, onChange }: { label: string; fact: Fact; onChange: (f: Fact) => void }) {
   return <fieldset className="fact-field"><legend>{label}</legend>
@@ -23,6 +23,7 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
   const change = (patch: Partial<Member>) => onChange({ ...member, ...patch, revision: member.revision + 1 });
   const factual = (patch: Partial<Member>) => change({ ...patch, information: { ...member.information, status: 'unknown' } });
   const rehab = member.rehab;
+  const emptyRehab = rehab?.status === 'unknown' && rehab.allowed.length === 0 && Object.entries(rehab).every(([key, value]) => key === 'status' || key === 'allowed' || value === '' || value == null);
   const changeRehab = (patch: Partial<Rehab>) => change({ rehab: { ...rehab!, ...patch } });
   return <div className="member-editor">
     <p className="muted">케이스는 질문의 출발점입니다. 회원의 실제 값을 입력하고 출처를 확인하세요. 이름·전화번호는 필요하지 않습니다.</p>
@@ -36,8 +37,9 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
     <FactEditor label="기본 정보·환경" fact={member.information} onChange={information => change({ information })} />
     <FactEditor label="현재 증상·건강 확인" fact={member.health} onChange={health => change({ health })} />
     <FactEditor label="운동 제한" fact={member.restrictions} onChange={restrictions => change({ restrictions })} />
-    {member.goal === 'rehab' && <section className="rehab-editor"><h3>담당자가 확인한 허용 범위</h3>
-      <p>프로토콜 자동 추천·단계 판정은 지원하지 않습니다. 담당자의 실제 허용 운동과 용량을 옮겨 세션을 구성합니다.</p>
+    {<section className="rehab-editor"><h3>담당자가 확인한 재활 허용 범위</h3>
+      <p>재활 제한이 있는 경우에만 입력하세요. 목표를 바꿔도 입력한 허용 범위는 계속 적용합니다. 프로토콜 자동 추천·단계 판정은 지원하지 않습니다. 담당자의 실제 허용 운동과 용량을 옮겨 세션을 구성합니다.</p>
+      {emptyRehab && <button onClick={() => factual({ rehab: null })}>작성 전 허용 범위 입력 취소</button>}
       {!rehab ? <button onClick={() => change({ rehab: { status: 'unknown', protocol: '', version: '', source: '', stage: '', functionalStatus: '', restrictions: '', progression: '', confirmedBy: '', confirmedAt: '', allowed: [] } })}>재활 허용 범위 입력</button> : <>
         <label className="studio-field"><span>프로토콜 확인 상태</span><select aria-label="프로토콜 확인 상태" value={rehab.status} onChange={e => changeRehab({ status: e.target.value as Fact['status'] })}>{Object.entries(statuses).map(([v, label]) => <option value={v} key={v}>{label}</option>)}</select></label>
         {([['protocol', '프로토콜·수술/상태'], ['version', '프로토콜 버전'], ['source', '담당자 지시 출처'], ['stage', '확인한 현재 단계'], ['functionalStatus', '확인한 기능·동반 처치'], ['restrictions', '금지·허용 범위와 중단 조건'], ['progression', '다음 검토·진행 조건'], ['confirmedBy', '허용 범위 확인자'], ['confirmedAt', '허용 범위 확인일']] as const).map(([key, label]) => <Field key={key} label={label} type={key === 'confirmedAt' ? 'date' : 'text'} value={rehab[key]} onChange={v => changeRehab({ [key]: v })} />)}
