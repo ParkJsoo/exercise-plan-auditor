@@ -74,6 +74,55 @@ def test_inference_receives_original_sources_and_passes_grounded_data_to_rules()
     assert any(span["quote"] == "20분까지" for span in finding["evidence"])
 
 
+def test_session_total_cannot_be_reused_as_an_undeclared_weekly_total():
+    case = source_case()
+    answer = model_answer()
+    answer["plan"]["declared_weekly_elapsed_ms"] = {
+        "status": "known", "value": {"value": 30, "unit": "min"},
+        "evidence": [{"source_id": "plan_text", "quote": "세션 전체 30분"}],
+    }
+    with client_for(lambda _: httpx.Response(200, json=model_response(without_cues(case, answer)))) as client:
+        record = score_case(client, "local-test", case)
+    assert record["pipeline_status"] == "completed"
+    assert record["extracted_snapshot"]["plan"]["declared_weekly_elapsed_ms"]["status"] == "missing"
+    assert record["result"]["weekly_elapsed_ms"]["value"] == 5_400_000
+    assert next(item for item in record["result"]["findings"] if item["rule_id"] == "TIME-03")["status"] == "not_applicable"
+
+
+@pytest.mark.parametrize("quote_is_weekly", [True, False])
+def test_weekly_time_quote_must_cite_the_amount_in_the_weekly_clause(quote_is_weekly):
+    case = source_case().model_copy(update={
+        "plan_text": source_case().plan_text + " 일주일을 합치면 30분이다.",
+    })
+    answer = model_answer()
+    answer["plan"]["declared_weekly_elapsed_ms"] = {
+        "status": "known", "value": {"value": 30, "unit": "min"},
+        "evidence": [{"source_id": "plan_text", "quote": "30분", "occurrence": int(quote_is_weekly)}],
+    }
+    with client_for(lambda _: httpx.Response(200, json=model_response(without_cues(case, answer)))) as client:
+        record = score_case(client, "local-test", case)
+    if quote_is_weekly:
+        assert record["pipeline_status"] == "completed"
+        assert next(item for item in record["result"]["findings"] if item["rule_id"] == "TIME-03")["status"] == "violation"
+    else:
+        assert record["pipeline_status"] == "evidence_failed"
+        assert "result" not in record
+
+
+def test_an_unrecognized_weekly_time_token_cannot_abort_a_valid_other_quote():
+    raw = source_case()
+    case = raw.model_copy(update={"plan_text": raw.plan_text + " 일주일 30 mın. 일주일 30분."})
+    answer = model_answer()
+    answer["plan"]["declared_weekly_elapsed_ms"] = {
+        "status": "known", "value": {"value": 30, "unit": "min"},
+        "evidence": [{"source_id": "plan_text", "quote": "일주일 30분"}],
+    }
+    with client_for(lambda _: httpx.Response(200, json=model_response(without_cues(case, answer)))) as client:
+        record = score_case(client, "local-test", case)
+    assert record["pipeline_status"] == "completed"
+    assert record["extracted_snapshot"]["plan"]["declared_weekly_elapsed_ms"]["value"] == 1_800_000
+
+
 @pytest.mark.parametrize(("variant", "expected"), [
     ("unreachable", "provider_error"),
     ("incomplete", "incomplete"),

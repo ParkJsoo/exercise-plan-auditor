@@ -1,6 +1,6 @@
 import pytest
 
-from backend.app.source_cues import exact_intensity, exact_stages, explicit_fields
+from backend.app.source_cues import exact_intensity, exact_stages, explicit_fields, weekly_amount_spans
 
 
 def test_fixed_stages_preserve_original_order_and_different_units():
@@ -59,7 +59,7 @@ def test_conflicting_duration_or_intensity_stays_unresolved():
     stage = cues[("plan", "session", "stages")]["value"][1]
     assert stage["duration_ms"]["status"] == "ambiguous"
     assert ("plan", "session", "intensity") not in cues
-    assert ("plan", "declared_weekly_elapsed_ms") not in cues
+    assert cues[("plan", "declared_weekly_elapsed_ms")]["status"] == "missing"
 
 
 def test_preannotated_stages_are_valid_canonical_extraction():
@@ -99,9 +99,40 @@ def test_extra_stage_duration_falls_back_to_model():
 
 
 def test_unrecognized_total_wording_is_not_marked_missing():
-    cues = explicit_fields("매회 55분 이내.", "준비 3분, 본운동 17분, 정리 4분. 총 20분이다. 매주 합계는 65분이다.")
+    cues = explicit_fields("매회 55분 이내.", "준비 3분, 본운동 17분, 정리 4분. 총 20분이다. 일주일을 합치면 65분이다.")
     assert ("plan", "session", "declared_elapsed_ms") not in cues
     assert ("plan", "declared_weekly_elapsed_ms") not in cues
+
+
+@pytest.mark.parametrize("text", [
+    "주 2회 수영. 일주일을 합치면 60분이다. 한 세션은 30분이다.",
+    "매주 세션당 30분, 주간 시간은 60분.",
+    "세션 30분, 60분(주간 합계).",
+    "주 3회 걷고 모두 합쳐 60분이다.",
+    "이번 주 3회, 총 60분이다.",
+    "이번 주에 3회, 총 60분이다.",
+])
+def test_weekly_scope_uses_the_time_literal_in_its_own_clause(text):
+    assert [amount[0] for amount in weekly_amount_spans(text)] == ["60분"]
+    cue = explicit_fields("", text).get(("plan", "declared_weekly_elapsed_ms"))
+    assert cue is None or cue["status"] == "known"
+
+
+@pytest.mark.parametrize("text", [
+    "매주 2회 걷기. 한 세션은 30분이다.",
+    "주간 합계는 미정. 이번 주 세션당 30분.",
+    "주당 최대 60분을 목표로 한다.",
+    "일주일 동안 30분씩 주 3회 걷는다.",
+    "주 3회 걷기, 준비 5분, 본운동 20분, 정리 5분, 총 30분.",
+])
+def test_weekly_scope_does_not_accept_session_times_or_limits(text):
+    assert list(weekly_amount_spans(text)) == []
+
+
+@pytest.mark.parametrize("text", ["주간 총 30분씩 걷는다.", "주간 전체 90분을 목표로 한다."])
+def test_weekly_labels_do_not_make_per_occurrence_times_or_goals_known(text):
+    assert ("plan", "declared_weekly_elapsed_ms") not in explicit_fields("", text)
+    assert list(weekly_amount_spans(text)) == []
 
 
 def test_phase_specific_or_negated_intensity_requires_model():

@@ -37,13 +37,19 @@ FINAL_REST = re.compile(
     r"(?:포함|생략|제외)(?:한다|함)?|불포함)(?=\s*(?:$|[,.!?;。]))"
 )
 WEEKLY_COUNT = re.compile(rf"주(?:간)?\s*(?P<count>{NUMBER})\s*회")
+WEEK_SCOPE = (
+    r"(?<![가-힣])(?:주간|주당|매주|주\s*(?=전체|합계|총|누적)|"
+    r"(?:이번|한|다음|해당)\s*주|일주일|1\s*주일|7\s*일간"
+    r"|월요일\s*(?:부터|[~–-])\s*일요일)|\b(?:weekly|per\s+week|each\s+week)\b"
+)
+WEEK_FREQUENCY = re.compile(rf"(?:(?:{WEEK_SCOPE})|주)(?:에|는|에는)?\s*{NUMBER}\s*회", re.IGNORECASE)
 SESSION_TOTAL = re.compile(
     rf"(?:한 세션|세션\s*(?:전체(?:\s*시간)?|합계)|"
     rf"(?:^|(?<=[.!?。]))\s*전체(?:\s*세션)?(?:\s*시간)?)"
     rf"(?:은|는)?\s*(?P<duration>{TIME})", re.IGNORECASE,
 )
 WEEKLY_TOTAL = re.compile(
-    rf"주간\s*(?:전체|합계)(?:\s*시간)?(?:은|는)?\s*(?P<duration>{TIME})", re.IGNORECASE,
+    rf"(?:{WEEK_SCOPE})\s*(?:전체|합계|총)(?:\s*시간)?(?:은|는)?\s*(?P<duration>{TIME})", re.IGNORECASE,
 )
 CAP = re.compile(
     rf"(?:(?:상한은?|최대)\s*(?P<before>{TIME})|(?P<after>{TIME})\s*(?:까지|이내))",
@@ -51,9 +57,13 @@ CAP = re.compile(
 )
 MINIMUM = re.compile(rf"(?:최소\s*(?P<before>{NUMBER})\s*회|(?P<after>{NUMBER})\s*회\s*이상)")
 MAXIMUM = re.compile(rf"(?:최대\s*(?P<before>{NUMBER})\s*회|(?P<after>{NUMBER})\s*회\s*이하)")
-SENTENCE_END = re.compile(r"\.(?!\d)|[!?;。]")
+SENTENCE_END = re.compile(r"\.(?!\d)|[!?;。\n]")
+CLAUSE_END = re.compile(r"\.(?!\d)|[!?;。\n]|(?<!\d),|,(?!\d)")
 CONTRAST = re.compile(r"아니(?:라|다|고|며)|아님|않(?:는다|음|다)|대신|또는")
 QUALIFIED_POINT = re.compile(r"\s*(?:이하|이상|미만|초과|까지|이내|정도|내외|부터|사이|~|–)")
+TOTAL_LABEL = re.compile(r"합계|총\s*$|누적|모두\s*합[쳐해]|합치면")
+TOTAL_LIMIT = re.compile(r"목표|상한|하한|최대|최소|제한")
+WEEKLY_OR_SESSION_SCOPE = re.compile(rf"(?P<weekly>{WEEK_SCOPE})|세션|회당|매회|매번|한\s*번|{PHASE}", re.IGNORECASE)
 INTENSITIES = (
     (re.compile(rf"(?P<basis>HRmax|HRR|심박수)(?:의)?\s*(?P<num>{NUMBER})\s*%", re.IGNORECASE),
      "percent"),
@@ -98,11 +108,11 @@ def time_value(text: str) -> dict:
     return {"value": number(match[1]), "unit": UNIT_LABELS.get(match[2].lower(), match[2])}
 
 
-def statement(text: str, match: re.Match) -> tuple[str, str]:
+def statement(text: str, match: re.Match, separator: re.Pattern = SENTENCE_END) -> tuple[str, str]:
     start = 0
-    for boundary in SENTENCE_END.finditer(text, 0, match.start()):
+    for boundary in separator.finditer(text, 0, match.start()):
         start = boundary.end()
-    boundary = SENTENCE_END.search(text, match.end())
+    boundary = separator.search(text, match.end())
     return text[start:match.start()], text[match.end():boundary.start() if boundary else len(text)]
 
 
@@ -125,6 +135,37 @@ def weekly_limit(left: str, right: str) -> bool:
 
 def exact_value(left: str, right: str) -> bool:
     return not re.search(r"(?:최대|최소|약)\s*$", left) and not QUALIFIED_POINT.match(right)
+
+
+def possible_weekly_total(text: str) -> bool:
+    # A weekly occurrence count alone does not declare a weekly time.
+    return bool(
+        re.search(WEEK_SCOPE, WEEKLY_COUNT.sub("", text), re.IGNORECASE)
+        or next(weekly_amount_spans(text), None)
+    )
+
+
+def weekly_point(left: str, right: str) -> bool:
+    return exact_value(left, right) and not (TOTAL_LIMIT.search(left + right) or re.match(r"\s*씩", right))
+
+
+def weekly_amount_spans(text: str):
+    """Yield time literals whose local scope is weekly, even if the model quoted only the amount."""
+    for amount in TIME_QUOTE.finditer(text):
+        left, right = statement(text, amount, CLAUSE_END)
+        prefix = WEEKLY_COUNT.sub("", left)
+        local_scope = list(WEEKLY_OR_SESSION_SCOPE.finditer(prefix))
+        if not weekly_point(prefix, right) or CONTRAST.search(prefix + right):
+            continue
+        if local_scope and local_scope[-1]["weekly"]:
+            yield amount
+        elif re.match(rf"\s*\(\s*(?:{WEEK_SCOPE})\s*(?:전체|합계)?\s*\)", right, re.IGNORECASE):
+            yield amount
+        elif not local_scope and TOTAL_LABEL.search(prefix):
+            sentence_left, _ = statement(text, amount)
+            frequency = WEEK_FREQUENCY.search(sentence_left)
+            if frequency and not TIME_QUOTE.search(sentence_left, frequency.end()):
+                yield amount
 
 
 def unique_measure(
@@ -246,7 +287,9 @@ def explicit_fields(constraint: str, plan: str) -> dict[tuple[str, ...], dict]:
     maximum = unique_measure(constraint, MAXIMUM, number, "constraint_text", "before", "after", scope_check=weekly_limit)
     frequency = unique_measure(plan, WEEKLY_COUNT, number, "plan_text", "count", scope_check=exact_value)
     session = unique_measure(plan, SESSION_TOTAL, time_value, "plan_text", "duration", scope_check=exact_value)
-    weekly = unique_measure(plan, WEEKLY_TOTAL, time_value, "plan_text", "duration", scope_check=exact_value)
+    weekly = unique_measure(plan, WEEKLY_TOTAL, time_value, "plan_text", "duration", scope_check=weekly_point)
+    if weekly is None and not possible_weekly_total(plan):
+        weekly = missing()
     stages = exact_stages(plan)
     intensity = exact_intensity(plan)
     facts = {
