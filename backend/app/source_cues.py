@@ -51,6 +51,19 @@ SESSION_TOTAL = re.compile(
 WEEKLY_TOTAL = re.compile(
     rf"(?:{WEEK_SCOPE})\s*(?:전체|합계|총)(?:\s*시간)?(?:은|는)?\s*(?P<duration>{TIME})", re.IGNORECASE,
 )
+ACTIVITY_TERM = r"자전거\s+타기|자전거|걷기|달리기|러닝|조깅|로잉|수영"
+ACTIVITY_MENTION = re.compile(rf"(?:{ACTIVITY_TERM})(?=\s|으로|로|도|[은는을를이와과.,;:!?。]|$)")
+OTHER_ACTIVITY_STATEMENT = re.compile(
+    r"(?:본운동|운동\s*종류|활동|종목)(?:\s*[:：]\s*[가-힣]"
+    r"|(?:은|는)\s+[가-힣\s]+(?:을|를|으로|로)\s*(?:한다|진행한다|실시한다))",
+)
+SCHEDULE_ACTIVITY = re.compile(
+    rf"(?:매?{WEEKLY_COUNT.pattern}(?:은|는)?\s+|(?:운동\s*종류|활동\s*종류|종목)\s*[:：]\s*)"
+    rf"(?:(?:가볍게|편안하게|천천히|빠르게|느리게)\s+)?"
+    rf"(?P<activity>(?:(?P<modifier>[가-힣]+)\s+)?(?:{ACTIVITY_TERM}))"
+    r"(?:(?:을|를)?\s*(?:한다|실시한다|진행한다)|(?:이다|로\s*한다))?"
+    r"(?=\s*(?:[.!?;。\n]|$))",
+)
 CAP = re.compile(
     rf"(?:(?:상한은?|최대)\s*(?P<before>{TIME})|(?P<after>{TIME})\s*(?:까지|이내))",
     re.IGNORECASE,
@@ -166,6 +179,23 @@ def weekly_amount_spans(text: str):
             frequency = WEEK_FREQUENCY.search(sentence_left)
             if frequency and not TIME_QUOTE.search(sentence_left, frequency.end()):
                 yield amount
+
+
+def scheduled_activity(text: str) -> dict | None:
+    matches = list(SCHEDULE_ACTIVITY.finditer(text))
+    if len(matches) != 1:
+        return None
+    match = matches[0]
+    left, _ = statement(text, match)
+    outside = text[:match.start()] + " " + text[match.end():]
+    if (
+        not re.fullmatch(r"\s*(?:[가-힣]+에\s+)?", left)
+        or re.search(r"미정|예정\s*없|제외|금지|불가|검토|후보|취소", match[0])
+        or (match["modifier"] or "").endswith(("게", "히", "없이", "처럼"))
+        or ACTIVITY_MENTION.search(outside) or OTHER_ACTIVITY_STATEMENT.search(outside)
+    ):
+        return None
+    return known(text, match.span("activity"), [match["activity"]])
 
 
 def unique_measure(
@@ -301,5 +331,6 @@ def explicit_fields(constraint: str, plan: str) -> dict[tuple[str, ...], dict]:
         ("plan", "session", "declared_elapsed_ms"): session,
         ("plan", "session", "stages"): stages,
         ("plan", "session", "intensity"): intensity,
+        ("plan", "session", "activities"): scheduled_activity(plan),
     }
     return {path: value for path, value in facts.items() if value is not None}

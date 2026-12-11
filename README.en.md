@@ -48,7 +48,7 @@ The API lists cases and rulesets (`GET /api/v1/cases`, `GET /api/v1/rulesets`), 
 
 A model installed in Ollama can extract values from development or validation sources and pass them to the existing rules engine. The runner uses the dataset folder's `manifest.json` and the selected split's `cases.json`.
 
-For supported Korean notation, the runner extracts clearly stated stage durations, interval repetitions, and intensity scales with their source excerpts. It checks that a quoted weekly total actually refers to time across the week. The local model reads the remaining fields, and data that passes evidence checks goes to the rules engine.
+For supported Korean notation, the runner extracts clearly stated stage durations, interval repetitions, intensity scales, and scheduled activities with their source excerpts. It checks that a quoted weekly total actually refers to time across the week. The local model reads the remaining fields, and data that passes evidence checks goes to the rules engine.
 
 ```sh
 .venv/bin/python -m evals.llm_audit --corpus /path/to/corpus --split development --model YOUR_LOCAL_MODEL

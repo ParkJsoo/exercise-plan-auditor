@@ -1,6 +1,6 @@
 import pytest
 
-from backend.app.source_cues import exact_intensity, exact_stages, explicit_fields, weekly_amount_spans
+from backend.app.source_cues import exact_intensity, exact_stages, explicit_fields, scheduled_activity, weekly_amount_spans
 
 
 def test_fixed_stages_preserve_original_order_and_different_units():
@@ -133,6 +133,32 @@ def test_weekly_scope_does_not_accept_session_times_or_limits(text):
 def test_weekly_labels_do_not_make_per_occurrence_times_or_goals_known(text):
     assert ("plan", "declared_weekly_elapsed_ms") not in explicit_fields("", text)
     assert list(weekly_amount_spans(text)) == []
+
+
+@pytest.mark.parametrize(("text", "activity"), [
+    ("주 2회 언덕 달리기를 한다. 준비 3분.", "언덕 달리기"),
+    ("종목: 수중 걷기. 준비 3분.", "수중 걷기"),
+    ("저녁에 주 2회 로잉.", "로잉"),
+    ("주 2회 가볍게 걷기.", "걷기"),
+])
+def test_scheduled_activity_preserves_the_source_wording(text, activity):
+    datum = scheduled_activity(text)
+    assert datum["value"] == [activity]
+    assert datum["evidence"][0]["quote"] == activity
+
+
+@pytest.mark.parametrize("text", [
+    "주 2회 걷기 또는 수영.",
+    "주 2회 걷기. 본운동은 수영으로 한다.",
+    "주 2회 걷기. 본운동은 계단 오르기를 한다.",
+    "주 2회 걷기. 본운동: 계단 오르기.",
+    "주 2회 걷기. 종목: 계단 오르기.",
+    "예시: 주 2회 수영.",
+    "주 2회 걷기 후보.",
+    "주 2회 미정.",
+])
+def test_scheduled_activity_leaves_uncertain_or_multiple_activities_to_model(text):
+    assert scheduled_activity(text) is None
 
 
 def test_phase_specific_or_negated_intensity_requires_model():

@@ -89,6 +89,20 @@ def test_session_total_cannot_be_reused_as_an_undeclared_weekly_total():
     assert next(item for item in record["result"]["findings"] if item["rule_id"] == "TIME-03")["status"] == "not_applicable"
 
 
+def test_activity_omitted_by_model_is_read_from_a_development_schedule():
+    case = source_case().model_copy(update={
+        "plan_text": source_case().plan_text.replace("주 3회 걷기.", "주 3회 수중 걷기."),
+    })
+    answer = model_answer()
+    answer["plan"]["session"]["activities"] = {"status": "missing", "value": None}
+    with client_for(lambda _: httpx.Response(200, json=model_response(without_cues(case, answer)))) as client:
+        record = score_case(client, "local-test", case)
+    assert record["pipeline_status"] == "completed"
+    activity = record["extracted_snapshot"]["plan"]["session"]["activities"]
+    assert activity["value"] == ["수중 걷기"]
+    assert activity["evidence"][0]["quote"] == "수중 걷기"
+
+
 @pytest.mark.parametrize("quote_is_weekly", [True, False])
 def test_weekly_time_quote_must_cite_the_amount_in_the_weekly_clause(quote_is_weekly):
     case = source_case().model_copy(update={
