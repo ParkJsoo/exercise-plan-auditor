@@ -21,9 +21,11 @@ from .llm_parser import PARSER_VERSION as LIVE_PARSER_VERSION, ExtractionFailure
 from .overrides import apply_overrides
 from .rules import audit
 from .schemas import RULESET_VERSION, SCHEMA_VERSION
+from .body_input import router as body_input_router
 
 
 app = FastAPI(title="Exercise Plan Auditor", version=RULESET_VERSION)
+app.include_router(body_input_router)
 fixtures = Fixtures()
 ruleset = Ruleset.model_validate_json((ROOT / f"rulesets/{RULESET_VERSION}.json").read_bytes())
 model_slot = BoundedSemaphore(1)
