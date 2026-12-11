@@ -29,11 +29,11 @@ npm --prefix frontend run dev
 ## Use the workspace
 
 1. Use **Select example** (`예제 선택`) at the top of the workspace, then choose **Run audit** (`검사 실행`).
-2. Expand a rule to see its finding, calculation, and source excerpts. Activate an excerpt to move to its source.
+2. Review violations and rules with insufficient information. Expand a rule to see its calculation and source excerpts. Activate an excerpt to jump to its source, then choose **Back to finding** (`판정으로 돌아가기`) to return to the same excerpt button.
 3. To audit a correction, expand **Structured input** (`구조화 입력`), choose **Edit structured value** (`구조화 값 수정`), and enter the field and reason. The correction applies to that run and is recorded separately from the extraction snapshot. To supply your own structured input, choose **Direct JSON input** (`JSON 직접 입력`). Enter durations in milliseconds.
-4. Select **Export JSON** (`JSON 내보내기`) after a completed audit to save the input hashes, rule, schema and parser versions, evidence, and findings.
+4. Select **Download result JSON** (`결과 JSON 다운로드`) after a completed audit to save the input hashes, rule, schema and parser versions, evidence, and findings.
 
-Changing any characters, spaces, or line endings in the source prevents replay of the same extraction fixture. Restore the source or audit a structured JSON input. Extraction failure cases produce no rule findings.
+Changing any characters, spaces, or line endings in the source prevents replay of the same extraction fixture. Choose **Restore example source** (`예제 원문 복원`) in the failure message or audit a structured JSON input. Extraction failure cases produce no rule findings.
 
 ## Supported checks
 

@@ -37,6 +37,7 @@ textarea:focus-visible, select:focus-visible, [tabindex]:focus-visible {
   margin-bottom: 24px;
 }
 .context-label { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.toolbar p { margin: 7px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
 h1 { margin: 0; font-size: clamp(26px, 4vw, 38px); line-height: 1.2; letter-spacing: -.043em; }
 .case-controls {
   display: flex;
@@ -82,7 +83,7 @@ h1 { margin: 0; font-size: clamp(26px, 4vw, 38px); line-height: 1.2; letter-spac
 .run-info { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: var(--muted); font-size: 13px; }
 .run-info:has(.run-status:not(:empty)) { margin-top: 12px; }
 .run-status { color: #31533d; font-weight: 750; }
-.phase-failed, .phase-cancelled { color: var(--danger); }
+.phase-failed, .phase-cancelled, .run-status[data-unrun="true"] { color: var(--danger); }
 .notice { margin: 12px 0 0; padding: 11px 13px; border: 1px solid #ead4a6; border-radius: 9px; color: #714514; background: #fcf3de; font-size: 13px; }
 .load-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .load-notice p { margin: 0; }
@@ -106,23 +107,26 @@ h1 { margin: 0; font-size: clamp(26px, 4vw, 38px); line-height: 1.2; letter-spac
 .input-stack { display: grid; gap: 12px; min-width: 0; }
 .panel { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .panel-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 5px; padding: 16px 16px 13px; border-bottom: 1px solid #e9ede7; }
-.panel-heading > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 8px; }
 .panel-heading h2 { margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -.025em; }
 .panel-heading .export { min-height: 34px; padding: 5px 9px; font-size: 12px; }
 .structure-disclosure > summary { display: list-item; border-bottom: 0; padding: 13px 16px; }
 .structure-disclosure > summary:focus-visible { outline-offset: -4px; }
 .structure-disclosure > summary h2 { display: inline; margin-left: 5px; }
 .structure-disclosure[open] > summary { border-bottom: 1px solid #e9ede7; }
+.export-feedback { color: var(--primary); font-size: 12px; }
+.export-feedback:not(:empty) { margin: 10px 15px 0; }
 .panel-body, .result-body { padding: 14px 15px 16px; font-size: 13px; }
 .source-block + .source-block { margin-top: 16px; }
 .source-block h3 { margin: 0 0 6px; color: #526457; font-size: 12px; }
 .source-text { min-height: 42px; padding: 10px 11px; border: 1px solid #e5eae3; border-radius: 8px; background: #f7f9f6; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
 mark { padding: 1px 0; background: #f9df94; color: #392b13; box-decoration-break: clone; }
+.source-block .return-finding { min-height: 34px; margin-top: 8px; }
 .empty { margin: 0; padding: 6px 0 9px; color: var(--muted); font-size: 13px; line-height: 1.65; }
 .editor, .json-details { margin-top: 15px; padding-top: 11px; border-top: 1px solid #e9ede7; }
 summary { cursor: pointer; color: #345d44; font-size: 12px; font-weight: 700; }
 .editor form, .editor > label { display: grid; gap: 7px; margin-top: 10px; }
 .editor label { display: grid; gap: 6px; color: #40574a; font-size: 12px; }
+.editor-help { margin: 10px 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
 .editor button { margin-top: 8px; justify-self: start; }
 .editor :is(input, textarea, select) { width: 100%; min-width: 0; padding: 8px; border: 1px solid #bfcdc1; border-radius: 7px; color: var(--ink); background: #fff; }
 .editor textarea { min-height: 84px; resize: vertical; }
@@ -142,10 +146,11 @@ dd { margin: 0; }
 .overrides li { display: grid; gap: 3px; padding: 8px; background: #f6f1e4; border-radius: 6px; overflow-wrap: anywhere; }
 .json-details pre { margin: 9px 0 0; padding: 8px; max-height: 330px; overflow: auto; background: #f0f4ee; font-size: 11px; }
 
-.rule-count { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.finding-count { margin: 8px 15px 0; color: var(--muted); font-size: 12px; }
 .filters { display: flex; flex-wrap: wrap; gap: 5px; padding: 12px 12px 0; }
-.chip { padding: 5px 7px; border: 1px solid transparent; border-radius: 7px; white-space: nowrap; font-size: 11px; font-weight: 650; }
+.chip { min-height: 30px; padding: 4px 7px; border: 1px solid transparent; border-radius: 7px; white-space: nowrap; font-size: 11px; font-weight: 650; }
 .chip[aria-pressed="true"] { border-color: currentColor; }
+.all-findings { color: #33493a; background: #edf3eb; }
 .status-icon { display: inline-flex; justify-content: center; align-items: center; width: 21px; height: 21px; flex: 0 0 21px; border-radius: 6px; font-weight: 800; }
 :is(.chip, .status-icon).violation { color: #96352a; background: #fae8e2; }
 :is(.chip, .status-icon).insufficient { color: #754d12; background: #fbefd5; }
@@ -163,10 +168,10 @@ dd { margin: 0; }
 .result-label.satisfied { color: #225a3c; }
 .expand { color: var(--muted); font-size: 14px; }
 .finding-detail { margin: 1px 0 10px; padding: 9px 10px; border: 1px solid #e3e9e1; border-radius: 8px; background: #f8faf7; color: #354a3c; line-height: 1.55; overflow-wrap: anywhere; }
-.facts { margin-top: 6px; font-family: ui-monospace, monospace; font-size: 11px; }
-.facts > div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; }
+.facts { margin-top: 8px; font-size: 12px; }
+.facts > div { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 2px 0; column-gap: 8px; }
 .facts dd { font-weight: 700; }
-.evidence-list button { display: block; padding: 5px 0 0; border: 0; background: transparent; text-align: left; color: #305842; font-size: 11px; text-decoration: underline; text-underline-offset: 2px; }
+.evidence-list button { display: block; min-height: 32px; padding: 4px 0; border: 0; background: transparent; text-align: left; color: #305842; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
 .evidence-list button span { font-weight: 750; }
 .finding-detail .provenance { margin-top: 5px; color: #5b4b38; font-size: 11px; }
 .workspace-footer { margin-top: 21px; color: var(--muted); font-size: 11px; line-height: 1.55; }

@@ -13,6 +13,10 @@ type Phase = "idle" | "running" | "completed" | "cancelled" | "failed";
 type CaseStatus = "loading" | "ready" | "failed";
 type RunOptions = { submittedStructure?: string; focusFeedback?: boolean };
 
+const findingPriority: Record<Finding["status"], number> = {
+  violation: 0, insufficient: 1, satisfied: 2, not_applicable: 3,
+};
+
 export function App() {
   const [cases, setCases] = useState<DemoCase[]>([]);
   const [definitions, setDefinitions] = useState<Map<string, RuleDefinition>>(new Map());
@@ -23,9 +27,11 @@ export function App() {
   const [audit, setAudit] = useState<Audit | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState("");
-  const [feedbackFocus, setFeedbackFocus] = useState<"result" | "error" | null>(null);
+  const [feedbackFocus, setFeedbackFocus] = useState<"result" | "error" | "run" | null>(null);
   const [openRule, setOpenRule] = useState<string | null>(null);
   const [filter, setFilter] = useState<Finding["status"] | null>(null);
+  const [focusedEvidence, setFocusedEvidence] = useState<Span | null>(null);
+  const [exportedRun, setExportedRun] = useState<string | null>(null);
   const [structureText, setStructureText] = useState("");
   const [auditedStructureText, setAuditedStructureText] = useState<string | null>(null);
   const [acceptedOverrides, setAcceptedOverrides] = useState<OverrideRequest[]>([]);
@@ -34,12 +40,12 @@ export function App() {
   const [overrideReason, setOverrideReason] = useState("");
   const request = useRef<AbortController | null>(null);
   const caseSelect = useRef<HTMLSelectElement>(null);
+  const runControl = useRef<HTMLButtonElement>(null);
   const resultsHeading = useRef<HTMLHeadingElement>(null);
   const errorNotice = useRef<HTMLParagraphElement>(null);
-  const sourcePanels = {
-    constraint_text: useRef<HTMLDivElement>(null),
-    plan_text: useRef<HTMLDivElement>(null),
-  };
+  const constraintSource = useRef<HTMLDivElement>(null);
+  const planSource = useRef<HTMLDivElement>(null);
+  const evidenceTrigger = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -65,9 +71,26 @@ export function App() {
 
   useEffect(() => {
     if (!feedbackFocus) return;
-    (feedbackFocus === "result" ? resultsHeading : errorNotice).current?.focus();
+    const target = { result: resultsHeading, error: errorNotice, run: runControl }[feedbackFocus];
+    target.current?.focus();
     setFeedbackFocus(null);
   }, [feedbackFocus]);
+
+  useEffect(() => {
+    if (!focusedEvidence) return;
+    const panel = (focusedEvidence.source_id === "constraint_text" ? constraintSource : planSource).current;
+    const mark = panel?.querySelector<HTMLElement>(
+      `mark[data-start="${focusedEvidence.start}"][data-end="${focusedEvidence.end}"]`,
+    );
+    const target = mark ?? panel;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "center" });
+  }, [focusedEvidence]);
+
+  function clearEvidence() {
+    evidenceTrigger.current = null;
+    setFocusedEvidence(null);
+  }
 
   function selectCase(item: DemoCase) {
     request.current?.abort();
@@ -79,6 +102,8 @@ export function App() {
     setError("");
     setOpenRule(null);
     setFilter(null);
+    clearEvidence();
+    setExportedRun(null);
     setStructureText("");
     setAuditedStructureText(null);
     setAcceptedOverrides([]);
@@ -93,9 +118,12 @@ export function App() {
     request.current = controller;
     setError("");
     setPhase("running");
+    clearEvidence();
+    setExportedRun(null);
     try {
       const next = await execute(controller.signal);
       if (request.current !== controller) return;
+      clearEvidence();
       setAudit(next);
       setAuditedStructureText(options.submittedStructure ?? null);
       setPhase("completed");
@@ -136,6 +164,16 @@ export function App() {
     setPhase("cancelled");
   }
 
+  function restoreDraft() {
+    if (!selected) return;
+    setDraft({ constraint_text: selected.constraint_text, plan_text: selected.plan_text });
+    if (audit?.pipeline_status === "fixture_unavailable") {
+      setAudit(null);
+      setPhase("idle");
+      setFeedbackFocus("run");
+    }
+  }
+
   function runOverride(event: FormEvent) {
     event.preventDefault();
     if (!audit?.extracted_snapshot) return;
@@ -166,37 +204,50 @@ export function App() {
     }
   }
 
-  function jumpToSource(span: Span) {
-    const panel = sourcePanels[span.source_id].current;
-    const mark = Array.from(panel?.querySelectorAll<HTMLElement>("mark") ?? []).find((candidate) =>
-      Number(candidate.dataset.start) <= span.start && Number(candidate.dataset.end) >= span.end);
-    const target = mark ?? panel;
+  function jumpToSource(span: Span, trigger: HTMLButtonElement) {
+    evidenceTrigger.current = trigger;
+    setFocusedEvidence({ ...span });
+  }
+
+  function returnToFinding() {
+    const trigger = evidenceTrigger.current;
+    clearEvidence();
+    const target = trigger?.isConnected && !trigger.closest("[hidden]") ? trigger : resultsHeading.current;
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: "nearest" });
   }
 
   const result = audit?.result;
   const selectedFinding = result?.findings.find((finding) => finding.rule_id === openRule);
+  const counts = { violation: 0, insufficient: 0, satisfied: 0, not_applicable: 0 };
+  for (const finding of result?.findings ?? []) counts[finding.status]++;
+  const findings = (result?.findings ?? [])
+    .filter((finding) => filter === null || finding.status === filter)
+    .sort((a, b) => findingPriority[a.status] - findingPriority[b.status]);
   const running = phase === "running";
   const dirty = audit?.parser_mode === "structured" ? auditedStructureText !== structureText :
     audit?.parser_mode === "fixture" && (
       audit.constraint_text !== draft.constraint_text || audit.plan_text !== draft.plan_text
     );
   const isPrevious = Boolean(result) && (running || phase === "cancelled" || phase === "failed" || dirty);
-  const violations = result?.findings.filter((item) => item.status === "violation").length;
   const statusText = running ? "검사 중" : phase === "cancelled" ? "검사 취소됨" :
     phase === "failed" ? "요청 실패" : dirty ? "입력이 변경되었습니다" : phase === "completed" ?
-      (result ? `검사 완료 · 위반 ${violations}건` : "판정 미실행") : "";
+      (result ? `검사 완료 · 위반 ${counts.violation}건 · 정보 부족 ${counts.insufficient}건` :
+        audit?.pipeline_status === "parse_failed" ? "추출 실패 · 판정 미실행" : "판정 미실행") : "";
   const casesPlaceholder = caseStatus === "loading" ? "예제 불러오는 중…" :
     caseStatus === "failed" ? "불러오기 실패" : "사용 가능한 예제가 없습니다";
   const detail = error || (phase === "completed" ? audit?.detail : null);
+  const canRestore = !error && audit?.pipeline_status === "fixture_unavailable";
   const overrideOptions = Object.keys(audit?.extracted_snapshot?.provenance ?? {})
     .filter((field) => field !== "plan.session.stages");
 
   return <main className="workspace">
       <header className="toolbar">
-        <h1>운동계획 검증기</h1>
-        <span className="context-label">오프라인 데모</span>
+        <div>
+          <h1>운동계획 검증기</h1>
+          <p>가상 운동계획을 검사하고, 판정 이유를 원문에서 확인하세요.</p>
+        </div>
+        <span className="context-label">오프라인</span>
       </header>
 
       <div className="case-controls">
@@ -211,7 +262,7 @@ export function App() {
             {cases.map((item) => <option key={item.case_id} value={item.case_id}>{item.title}</option>)}
           </select>
         </label>
-        <button className="primary case-run" type="button"
+        <button ref={runControl} className="primary case-run" type="button"
           disabled={!running && (!selected || !draft.constraint_text || !draft.plan_text)}
           onClick={() => running ? cancel() : runReplay()}>{running ? "검사 취소" : "검사 실행"}</button>
       </div>
@@ -223,36 +274,55 @@ export function App() {
         }}>다시 불러오기</button>
       </div>}
       <div className="run-info">
-        <span className={`run-status phase-${phase}`} role="status">{statusText}</span>
+        <span className={`run-status phase-${phase}`} role="status"
+          data-unrun={phase === "completed" && !result}>{statusText}</span>
         {isPrevious && <span>아래는 이전 검사 결과입니다</span>}
       </div>
-      {detail && <p className="notice" ref={errorNotice} role="alert" tabIndex={-1}>{detail}
-        {!error && audit?.pipeline_status === "fixture_unavailable" && " 원문 변경을 되돌리거나 구조화 JSON을 직접 입력하세요."}</p>}
+      {detail && <div className="notice load-notice">
+        <p ref={errorNotice} role="alert" tabIndex={-1}>{detail}
+          {canRestore && " 예제 원문을 복원하거나 구조화 JSON으로 검사할 수 있습니다."}</p>
+        {canRestore && <button type="button" className="secondary" onClick={restoreDraft}>예제 원문 복원</button>}
+      </div>}
 
       {selected && <div className={`workspace-grid${result ? " has-result" : ""}`}>
-        {result && <section className="panel results-panel" aria-labelledby="results-heading">
+        {result && audit && <section className="panel results-panel" aria-labelledby="results-heading">
           <div className="panel-heading">
-            <div><h2 id="results-heading" ref={resultsHeading} tabIndex={-1}>규칙 판정</h2>
-              <span className="rule-count">총 {result.findings.length}개</span></div>
-            {audit && !isPrevious && phase === "completed" &&
-              <button className="secondary export" type="button" onClick={() => downloadAudit(audit)}>JSON 내보내기</button>}
+            <h2 id="results-heading" ref={resultsHeading} tabIndex={-1}>규칙 판정</h2>
+            {!isPrevious && phase === "completed" &&
+              <button className="secondary export" type="button" onClick={() => {
+                downloadAudit(audit);
+                setExportedRun(audit.run_id);
+              }}>결과 JSON 다운로드</button>}
+          </div>
+          <div className="export-feedback" role="status">
+            {!isPrevious && exportedRun === audit.run_id && "검사 결과 JSON 다운로드를 시작했습니다."}
           </div>
           <section className="metrics" aria-label="검사 요약">
             <div><span>세션 경과 시간</span><strong>{duration(result.session_elapsed_ms)}</strong></div>
             <div><span>주간 경과 시간</span><strong>{duration(result.weekly_elapsed_ms)}</strong></div>
           </section>
-          <div className="filters" aria-label="판정 상태 필터">
+          <div className="filters" role="group" aria-label="판정 상태 필터">
+            <button type="button" className="chip all-findings" aria-pressed={filter === null}
+              onClick={() => { clearEvidence(); setFilter(null); }}>전체 {result.findings.length}</button>
             {Object.entries(statuses).map(([key, state]) => {
               const status = key as Finding["status"];
               return <button type="button" key={status} className={`chip ${status}`} aria-pressed={filter === status}
-                onClick={() => { setOpenRule(null); setFilter(filter === status ? null : status); }}>
-                <span aria-hidden="true">{state.icon}</span> {state.label} {result.findings.filter((finding) => finding.status === status).length}
+                disabled={counts[status] === 0}
+                onClick={() => {
+                  clearEvidence();
+                  if (selectedFinding?.status !== status) setOpenRule(null);
+                  setFilter(status);
+                }}>
+                <span aria-hidden="true">{state.icon}</span> {state.label} {counts[status]}
               </button>;
             })}
           </div>
+          <p className="finding-count" role="status">
+            {filter ? `전체 ${result.findings.length}개 중 ${findings.length}개 표시` : `전체 ${findings.length}개 표시`}
+          </p>
           <div className="result-body">
-            <Findings audit={audit} openRule={openRule} definitions={definitions} filter={filter}
-              onToggle={(id) => setOpenRule(openRule === id ? null : id)} onSource={jumpToSource} />
+            <Findings audit={audit} findings={findings} openRule={openRule} definitions={definitions}
+              onToggle={(id) => { clearEvidence(); setOpenRule(openRule === id ? null : id); }} onSource={jumpToSource} />
           </div>
         </section>}
 
@@ -264,20 +334,24 @@ export function App() {
               {(["constraint_text", "plan_text"] as const).map((source) => (
                 <div className="source-block" key={source}>
                   <h3 id={`heading-${source}`}>{source === "constraint_text" ? "이용 조건" : "운동계획"}</h3>
-                  <div className="source-text" ref={sourcePanels[source]} tabIndex={-1} aria-labelledby={`heading-${source}`}>
+                  <div className="source-text" ref={source === "constraint_text" ? constraintSource : planSource}
+                    tabIndex={-1} aria-labelledby={`heading-${source}`}>
                     <HighlightedText value={result && audit?.[source] != null ? audit[source] : draft[source]}
-                      spans={(selectedFinding?.evidence ?? []).filter((span) => span.source_id === source)} />
+                      spans={focusedEvidence?.source_id === source ? [focusedEvidence] :
+                        (selectedFinding?.evidence ?? []).filter((span) => span.source_id === source)} />
                   </div>
+                  {focusedEvidence?.source_id === source &&
+                    <button type="button" className="secondary return-finding" onClick={returnToFinding}>판정으로 돌아가기</button>}
                 </div>
               ))}
               <details className="editor">
                 <summary>원문 편집</summary>
+                <p className="editor-help">예제의 검사 실행은 원문이 일치할 때만 가능합니다. 값을 바꿔 검사하려면 구조화 입력을 사용하세요.</p>
                 <label>이용 조건<textarea value={draft.constraint_text} disabled={running} maxLength={16000}
                   onChange={(event) => setDraft({ ...draft, constraint_text: event.target.value })} /></label>
                 <label>운동계획<textarea value={draft.plan_text} disabled={running} maxLength={16000}
                   onChange={(event) => setDraft({ ...draft, plan_text: event.target.value })} /></label>
-                <button type="button" className="secondary" disabled={running}
-                  onClick={() => setDraft({ constraint_text: selected.constraint_text, plan_text: selected.plan_text })}>사례 원문 복원</button>
+                <button type="button" className="secondary" disabled={running} onClick={restoreDraft}>사례 원문 복원</button>
               </details>
             </div>
           </section>

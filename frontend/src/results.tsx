@@ -1,5 +1,5 @@
 import type { Audit, Finding, RuleDefinition, Span } from "./api";
-import { datumStatuses, elapsedLabel, fieldName, statuses } from "./presentation";
+import { datumStatuses, displayFact, elapsedLabel, fieldName, statuses } from "./presentation";
 
 const phases = { warmup: "준비", main: "본운동", cooldown: "정리", rest: "휴식" };
 
@@ -55,23 +55,21 @@ export function Structure({ audit }: { audit: Audit | null }) {
 }
 
 export function Findings({
-  audit, openRule, definitions, onToggle, onSource, filter,
+  audit, findings, openRule, definitions, onToggle, onSource,
 }: {
-  audit: Audit | null;
+  audit: Audit;
+  findings: Finding[];
   openRule: string | null;
   definitions: Map<string, RuleDefinition>;
   onToggle: (ruleId: string) => void;
-  onSource: (span: Span) => void;
-  filter: Finding["status"] | null;
+  onSource: (span: Span, trigger: HTMLButtonElement) => void;
 }) {
-  const result = audit?.result;
-  if (!result) return <p className="empty">{audit?.detail ?? "검사를 실행하면 규칙별 판정과 근거를 볼 수 있습니다."}</p>;
-  const findings = filter ? result.findings.filter((finding) => finding.status === filter) : result.findings;
-  if (!findings.length) return <p className="empty">이 상태에 해당하는 판정이 없습니다.</p>;
-
   return <ul className="finding-list">{findings.map((finding) => {
     const active = finding.rule_id === openRule;
     const status = statuses[finding.status];
+    const facts = Object.entries(finding.facts).flatMap(([key, value]) =>
+      value == null ? [] : [{ key, ...displayFact(key, value) }],
+    );
     return <li key={finding.rule_id} className={active ? "finding active" : "finding"}>
       <button type="button" className="finding-button" aria-expanded={active}
         aria-controls={`finding-${finding.rule_id}`} onClick={() => onToggle(finding.rule_id)}>
@@ -85,14 +83,14 @@ export function Findings({
       </button>
       <div id={`finding-${finding.rule_id}`} className="finding-detail" hidden={!active}>
         <p>{finding.message}</p>
-        {Object.keys(finding.facts).length > 0 && <dl className="facts">
-          {Object.entries(finding.facts).map(([key, value]) => <div key={key}>
-            <dt>{key}</dt><dd>{Array.isArray(value) ? value.join(", ") : value == null ? "—" : String(value)}</dd>
+        {facts.length > 0 && <dl className="facts">
+          {facts.map(({ key, label, value }) => <div key={key}>
+            <dt>{label}</dt><dd>{value}</dd>
           </div>)}
         </dl>}
         <ul className="evidence-list">{(finding.evidence ?? []).map((span) =>
           <li key={`${span.source_id}-${span.start}-${span.end}`}>
-            <button type="button" onClick={() => onSource(span)}>
+            <button type="button" onClick={(event) => onSource(span, event.currentTarget)}>
               <span>{span.source_id === "constraint_text" ? "조건 원문" : "계획 원문"}</span> {span.quote}
             </button>
           </li>)}</ul>
