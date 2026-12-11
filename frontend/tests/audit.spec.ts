@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 test("fixture audit highlights the original Korean spans and exports reproducible results", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "20분 제한 · 초과" }).click();
+  await page.getByRole("combobox", { name: "예제 선택" }).selectOption({ label: "20분 제한 · 초과" });
   await page.getByRole("button", { name: "검사 실행" }).click();
   await expect(page.getByRole("status").filter({ hasText: "검사 완료" })).toBeVisible();
   await expect(page.getByRole("region", { name: "검사 요약" })).toContainText("30분");
@@ -27,32 +27,34 @@ test("fixture audit highlights the original Korean spans and exports reproducibl
 
 test("distinguishes normal, missing information, rest applicability, and extraction failure", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "20분 제한 · 충족" }).click();
+  await page.getByRole("combobox", { name: "예제 선택" }).selectOption({ label: "20분 제한 · 충족" });
   await page.getByRole("button", { name: "검사 실행" }).click();
   await expect(page.getByRole("button", { name: "위반 0" })).toBeVisible();
-  await page.getByRole("button", { name: "RPE 척도 미기재" }).click();
+  await page.getByRole("combobox", { name: "예제 선택" }).selectOption({ label: "RPE 척도 미기재" });
   await page.getByRole("button", { name: "검사 실행" }).click();
   await expect(page.getByRole("button", { name: "정보 부족 3" })).toBeVisible();
-  await page.getByRole("button", { name: "휴식 주 · 최소 횟수 제약" }).click();
+  await page.getByRole("combobox", { name: "예제 선택" }).selectOption({ label: "휴식 주 · 최소 횟수 제약" });
   await page.getByRole("button", { name: "검사 실행" }).click();
   await expect(page.getByRole("button", { name: "해당 없음 6" })).toBeVisible();
-  await page.getByRole("button", { name: "추출 응답 중단" }).click();
+  await page.getByRole("combobox", { name: "예제 선택" }).selectOption({ label: "추출 응답 중단" });
   await page.getByRole("button", { name: "검사 실행" }).click();
   await expect(page.getByRole("alert")).toContainText("중간에 끝난");
-  await expect(page.getByRole("button", { name: "JSON 내보내기" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "JSON 내보내기" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /TIME-02/ })).toHaveCount(0);
 });
 
 test("modified original rejects a stale replay, while a structure correction preserves its origin", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "20분 제한 · 초과" }).click();
+  await page.getByRole("combobox", { name: "예제 선택" }).selectOption({ label: "20분 제한 · 초과" });
   await page.getByRole("button", { name: "검사 실행" }).click();
   await expect(page.getByRole("button", { name: "위반 1" })).toBeVisible();
+  await page.getByText("구조화 입력", { exact: true }).click();
   await page.getByText("구조화 값 수정", { exact: true }).click();
   await page.getByLabel("새 값 (JSON, 시간은 ms)").fill("2400000");
   await page.getByLabel("수정 이유").fill("가상 가용 시간을 40분으로 수정");
   await page.getByRole("button", { name: "수정 후 검사" }).click();
   await expect(page.getByRole("button", { name: "위반 0" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "규칙 판정" })).toBeFocused();
   await expect(page.getByRole("region", { name: "구조화 입력" })
     .getByText("세션 가용 시간 · 사용자 수정", { exact: true })).toBeVisible();
   await page.getByRole("combobox", { name: "필드" }).selectOption("plan.occurrences_per_week");
@@ -60,6 +62,7 @@ test("modified original rejects a stale replay, while a structure correction pre
   await page.getByLabel("수정 이유").fill("주간 횟수 수정");
   await page.getByRole("button", { name: "수정 후 검사" }).click();
   await expect(page.getByRole("alert")).toContainText("수정할 값");
+  await expect(page.getByRole("alert")).toBeFocused();
   await page.getByLabel("새 값 (JSON, 시간은 ms)").fill("2");
   await page.getByRole("button", { name: "수정 후 검사" }).click();
   await expect(page.getByRole("button", { name: "위반 0" })).toBeVisible();
@@ -71,15 +74,16 @@ test("modified original rejects a stale replay, while a structure correction pre
   await expect(page.getByText("아래는 이전 검사 결과입니다")).toBeVisible();
   await page.getByRole("button", { name: "검사 실행" }).click();
   await expect(page.getByRole("alert")).toContainText("일치하는 저장 추출 응답이 없습니다");
-  await expect(page.getByRole("button", { name: "JSON 내보내기" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "JSON 내보내기" })).toHaveCount(0);
 
   await page.getByText("JSON 직접 입력", { exact: true }).click();
   await page.getByRole("button", { name: "JSON 검사" }).click();
   await expect(page.getByRole("status").filter({ hasText: "검사 완료" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "규칙 판정" })).toBeFocused();
   await expect(page.getByText("현재 결과의 출처는 직접 작성한 JSON입니다.")).toBeVisible();
   const structure = page.getByRole("textbox", { name: "구조화 JSON", exact: true });
   await structure.fill(`${await structure.inputValue()} `);
-  await expect(page.getByRole("button", { name: "JSON 내보내기" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "JSON 내보내기" })).toHaveCount(0);
 });
 
 test("cancels an in-flight audit and a late response does not replace the new result", async ({ page }) => {
@@ -98,13 +102,13 @@ test("cancels an in-flight audit and a late response does not replace the new re
     await route.fulfill({ response }).catch(() => {});
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "20분 제한 · 초과" }).click();
+  await page.getByRole("combobox", { name: "예제 선택" }).selectOption({ label: "20분 제한 · 초과" });
   await page.getByRole("button", { name: "검사 실행" }).click();
   await started;
   await page.getByRole("button", { name: "검사 취소", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "검사 취소됨" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "JSON 내보내기" })).toBeDisabled();
-  await page.getByRole("button", { name: "20분 제한 · 충족" }).click();
+  await expect(page.getByRole("button", { name: "JSON 내보내기" })).toHaveCount(0);
+  await page.getByRole("combobox", { name: "예제 선택" }).selectOption({ label: "20분 제한 · 충족" });
   await page.getByRole("button", { name: "검사 실행" }).click();
   await expect(page.getByRole("button", { name: "위반 0" })).toBeVisible();
   release();
@@ -112,17 +116,62 @@ test("cancels an in-flight audit and a late response does not replace the new re
   await expect(page.getByRole("button", { name: "위반 0" })).toBeVisible();
 });
 
-test("fits a narrow viewport and keeps finding details keyboard operable", async ({ page }) => {
+test("keeps selection, execution, and results in keyboard and mobile reading order", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await page.getByRole("button", { name: "20분 제한 · 초과" }).click();
-  const check = page.getByRole("button", { name: "검사 실행" });
-  await check.focus();
+  const example = page.getByRole("combobox", { name: "예제 선택" });
+  const run = page.getByRole("button", { name: "검사 실행" });
+  const results = page.getByRole("region", { name: "규칙 판정" });
+  const source = page.getByRole("region", { name: "원문", exact: true });
+  await expect(example).toBeEnabled();
+  await expect(results).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "검사 요약" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "가상 사례" })).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await expect(example).toBeFocused();
+  await example.selectOption("demo-time-cap-01");
+  await expect(example).toBeFocused();
+  await expect(example).toHaveValue("demo-time-cap-01");
+  await expect(source).toContainText("세션 전체 30분");
+  await expect(results).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await expect(run).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(page.getByRole("status")).toContainText("검사 완료 · 위반 1건");
+  await expect(run).toBeFocused();
+
+  expect(await results.evaluate((element) => Boolean(
+    element.compareDocumentPosition(document.getElementById("source-heading")!) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ))).toBe(true);
+  expect((await results.boundingBox())!.y).toBeLessThan((await source.boundingBox())!.y);
+
   const finding = page.getByRole("button", { name: /TIME-02/ });
   await expect(finding).toHaveAttribute("aria-expanded", "true");
   await finding.focus();
   await page.keyboard.press("Enter");
   await expect(finding).toHaveAttribute("aria-expanded", "false");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.locator(".structure-disclosure > summary").focus();
+  await expect(page.locator(".structure-disclosure > summary")).toHaveCSS("outline-offset", "-4px");
+  for (const width of [320, 390, 889]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    expect((await page.getByRole("heading", { level: 1 }).boundingBox())!.y).toBeLessThan(65);
+  }
+});
+
+test("recovers from a case load failure and handles an empty case list", async ({ page }) => {
+  await page.route("**/api/v1/cases", (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toContainText("예제를 불러오지 못했습니다");
+  await expect(page.getByRole("button", { name: "검사 실행" })).toBeDisabled();
+  await page.getByRole("button", { name: "다시 불러오기" }).click();
+  const example = page.getByRole("combobox", { name: "예제 선택" });
+  await expect(example).toBeFocused();
+  await expect(example).toHaveValue("demo-time-fit-01");
+
+  await page.route("**/api/v1/cases", (route) => route.fulfill({ json: [] }));
+  await page.reload();
+  await expect(example).toContainText("사용 가능한 예제가 없습니다");
+  await expect(example).toBeDisabled();
+  await expect(page.getByRole("button", { name: "검사 실행" })).toBeDisabled();
 });

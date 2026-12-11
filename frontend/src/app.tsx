@@ -10,17 +10,20 @@ import { Findings, Structure } from "./results";
 
 type Draft = { constraint_text: string; plan_text: string };
 type Phase = "idle" | "running" | "completed" | "cancelled" | "failed";
+type CaseStatus = "loading" | "ready" | "failed";
+type RunOptions = { submittedStructure?: string; focusFeedback?: boolean };
 
 export function App() {
   const [cases, setCases] = useState<DemoCase[]>([]);
   const [definitions, setDefinitions] = useState<Map<string, RuleDefinition>>(new Map());
-  const [loadError, setLoadError] = useState(false);
+  const [caseStatus, setCaseStatus] = useState<CaseStatus>("loading");
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [selected, setSelected] = useState<DemoCase | null>(null);
   const [draft, setDraft] = useState<Draft>({ constraint_text: "", plan_text: "" });
   const [audit, setAudit] = useState<Audit | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState("");
+  const [feedbackFocus, setFeedbackFocus] = useState<"result" | "error" | null>(null);
   const [openRule, setOpenRule] = useState<string | null>(null);
   const [filter, setFilter] = useState<Finding["status"] | null>(null);
   const [structureText, setStructureText] = useState("");
@@ -30,6 +33,9 @@ export function App() {
   const [overrideValue, setOverrideValue] = useState("");
   const [overrideReason, setOverrideReason] = useState("");
   const request = useRef<AbortController | null>(null);
+  const caseSelect = useRef<HTMLSelectElement>(null);
+  const resultsHeading = useRef<HTMLHeadingElement>(null);
+  const errorNotice = useRef<HTMLParagraphElement>(null);
   const sourcePanels = {
     constraint_text: useRef<HTMLDivElement>(null),
     plan_text: useRef<HTMLDivElement>(null),
@@ -43,14 +49,25 @@ export function App() {
         setCases(list);
         setDefinitions(new Map(ruleSets[0]?.rules.map((item) => [item.id, item])));
         if (list[0]) selectCase(list[0]);
+        setCaseStatus("ready");
       })
-      .catch(() => { if (!controller.signal.aborted) setLoadError(true); });
+      .catch(() => { if (!controller.signal.aborted) setCaseStatus("failed"); });
     return () => {
       controller.abort();
       request.current?.abort();
       request.current = null;
     };
   }, [loadAttempt]);
+
+  useEffect(() => {
+    if (loadAttempt > 0 && caseStatus === "ready") caseSelect.current?.focus();
+  }, [caseStatus, loadAttempt]);
+
+  useEffect(() => {
+    if (!feedbackFocus) return;
+    (feedbackFocus === "result" ? resultsHeading : errorNotice).current?.focus();
+    setFeedbackFocus(null);
+  }, [feedbackFocus]);
 
   function selectCase(item: DemoCase) {
     request.current?.abort();
@@ -70,7 +87,7 @@ export function App() {
     setOverrideReason("");
   }
 
-  async function run(execute: (signal: AbortSignal) => Promise<Audit>, submittedStructure: string | null = null) {
+  async function run(execute: (signal: AbortSignal) => Promise<Audit>, options: RunOptions = {}) {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -80,7 +97,7 @@ export function App() {
       const next = await execute(controller.signal);
       if (request.current !== controller) return;
       setAudit(next);
-      setAuditedStructureText(submittedStructure);
+      setAuditedStructureText(options.submittedStructure ?? null);
       setPhase("completed");
       setFilter(null);
       const findings = next.result?.findings;
@@ -95,10 +112,12 @@ export function App() {
             ({ field_path, new_value, author, reason, input_sha256 }),
         ));
       }
+      if (options.focusFeedback) setFeedbackFocus(next.result ? "result" : "error");
     } catch (failure) {
       if (request.current !== controller) return;
       setPhase("failed");
       setError(failure instanceof Error ? failure.message : "검사를 완료할 수 없습니다.");
+      if (options.focusFeedback) setFeedbackFocus("error");
     } finally {
       if (request.current === controller) request.current = null;
     }
@@ -108,7 +127,7 @@ export function App() {
     if (!selected) return;
     void run((signal) => replay({
       case_id: selected.case_id, fixture_id: selected.fixture_id, scope: selected.scope, ...draft, overrides,
-    }, signal));
+    }, signal), { focusFeedback: overrides !== undefined });
   }
 
   function cancel() {
@@ -129,6 +148,7 @@ export function App() {
       }]);
     } catch {
       setError("수정 값을 유효한 JSON으로 입력하세요. 시간 숫자의 단위는 ms입니다.");
+      setFeedbackFocus("error");
     }
   }
 
@@ -137,9 +157,12 @@ export function App() {
     if (!selected) return;
     try {
       const input = JSON.parse(structureText) as StructuredRequest["input"];
-      void run((signal) => checkStructured({ case_id: selected.case_id, input }, signal), structureText);
+      void run((signal) => checkStructured({ case_id: selected.case_id, input }, signal), {
+        submittedStructure: structureText, focusFeedback: true,
+      });
     } catch {
       setError("구조화 입력을 유효한 JSON으로 입력하세요.");
+      setFeedbackFocus("error");
     }
   }
 
@@ -160,125 +183,65 @@ export function App() {
       audit.constraint_text !== draft.constraint_text || audit.plan_text !== draft.plan_text
     );
   const isPrevious = Boolean(result) && (running || phase === "cancelled" || phase === "failed" || dirty);
-  const mode = audit?.parser_mode === "structured" ? "JSON 직접 입력" : "저장 응답 재생";
-  const statusText = running ? "검사 중" : phase === "cancelled" ? "검사 취소됨" :
-    phase === "failed" ? "요청 실패" : phase === "completed" && !dirty ?
-      (result ? "검사 완료" : "판정 미실행") : "검사 대기";
   const violations = result?.findings.filter((item) => item.status === "violation").length;
+  const statusText = running ? "검사 중" : phase === "cancelled" ? "검사 취소됨" :
+    phase === "failed" ? "요청 실패" : dirty ? "입력이 변경되었습니다" : phase === "completed" ?
+      (result ? `검사 완료 · 위반 ${violations}건` : "판정 미실행") : "";
+  const casesPlaceholder = caseStatus === "loading" ? "예제 불러오는 중…" :
+    caseStatus === "failed" ? "불러오기 실패" : "사용 가능한 예제가 없습니다";
+  const detail = error || (phase === "completed" ? audit?.detail : null);
   const overrideOptions = Object.keys(audit?.extracted_snapshot?.provenance ?? {})
     .filter((field) => field !== "plan.session.stages");
 
-  return <div className="shell">
-    <aside className="sidebar">
-      <a className="brand" href="/" aria-label="운동계획 검증기 홈">
-        <span className="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span>운동계획 검증기<small>Exercise Plan Auditor</small></span>
-      </a>
-      <nav aria-label="가상 사례">
-        <h2>가상 사례</h2>
-        {loadError ? <button type="button" className="case-button"
-          onClick={() => { setLoadError(false); setLoadAttempt((value) => value + 1); }}>사례 다시 불러오기</button> :
-          cases.length ? cases.map((item) => (
-            <button type="button" key={item.case_id} className="case-button"
-              aria-pressed={item.case_id === selected?.case_id} onClick={() => selectCase(item)}>
-              <span className="case-dot" aria-hidden="true" />{item.title}
-            </button>
-          )) : <p className="sidebar-message" role="status">사례 불러오는 중</p>}
-      </nav>
-      <div className="sidebar-footer"><span aria-hidden="true" />오프라인 · 합성 데이터</div>
-    </aside>
-
-    <main className="workspace">
+  return <main className="workspace">
       <header className="toolbar">
-        <div><span className="context-label">운동계획 검증</span><h1>{selected?.title ?? "가상 사례 선택"}</h1></div>
-        <div className="actions">
-          <button className="secondary" type="button" disabled={!result || isPrevious || phase !== "completed"}
-            onClick={() => { if (audit) downloadAudit(audit); }}>
-            <span aria-hidden="true">↓</span> JSON 내보내기
-          </button>
-          {running ? <button className="primary" type="button" onClick={cancel}>검사 취소</button> :
-            <button className="primary" type="button" disabled={!selected || !draft.constraint_text || !draft.plan_text}
-              onClick={() => runReplay()}><span aria-hidden="true">▷</span> 검사 실행</button>}
-        </div>
+        <h1>운동계획 검증기</h1>
+        <span className="context-label">오프라인 데모</span>
       </header>
 
-      <div className="run-info">
-        <span className={`run-status phase-${phase}`} role="status"><i aria-hidden="true" />{statusText}</span>
-        <span>{mode}</span>
-        {audit && <span>규칙집 {audit.ruleset_version}</span>}
-        {isPrevious && <strong>아래는 이전 검사 결과입니다</strong>}
+      <div className="case-controls">
+        <label className="case-field" htmlFor="audit-case">
+          <span>예제 선택</span>
+          <select ref={caseSelect} id="audit-case" value={selected?.case_id ?? ""} disabled={cases.length === 0}
+            onChange={(event) => {
+              const item = cases.find((option) => option.case_id === event.target.value);
+              if (item && item.case_id !== selected?.case_id) selectCase(item);
+            }}>
+            {cases.length === 0 && <option value="">{casesPlaceholder}</option>}
+            {cases.map((item) => <option key={item.case_id} value={item.case_id}>{item.title}</option>)}
+          </select>
+        </label>
+        <button className="primary case-run" type="button"
+          disabled={!running && (!selected || !draft.constraint_text || !draft.plan_text)}
+          onClick={() => running ? cancel() : runReplay()}>{running ? "검사 취소" : "검사 실행"}</button>
       </div>
-      {loadError && <p className="notice" role="alert">사례를 불러오지 못했습니다. 로컬 API를 확인한 뒤 다시 시도하세요.</p>}
-      {error && <p className="notice" role="alert">{error}</p>}
-      {audit?.detail && <p className="notice" role="alert">{audit.detail}
-        {audit.pipeline_status === "fixture_unavailable" && " 원문 변경을 되돌리거나 구조화 JSON을 직접 입력하세요."}</p>}
+      {caseStatus === "failed" && <div className="notice load-notice">
+        <p role="alert">예제를 불러오지 못했습니다. 로컬 API에 연결되어 있는지 확인하세요.</p>
+        <button type="button" className="secondary" onClick={() => {
+          setCaseStatus("loading");
+          setLoadAttempt((value) => value + 1);
+        }}>다시 불러오기</button>
+      </div>}
+      <div className="run-info">
+        <span className={`run-status phase-${phase}`} role="status">{statusText}</span>
+        {isPrevious && <span>아래는 이전 검사 결과입니다</span>}
+      </div>
+      {detail && <p className="notice" ref={errorNotice} role="alert" tabIndex={-1}>{detail}
+        {!error && audit?.pipeline_status === "fixture_unavailable" && " 원문 변경을 되돌리거나 구조화 JSON을 직접 입력하세요."}</p>}
 
-      <section className="metrics" aria-label="검사 요약">
-        <div><span>세션 경과 시간</span><strong>{duration(result?.session_elapsed_ms)}</strong></div>
-        <div><span>주간 경과 시간</span><strong>{duration(result?.weekly_elapsed_ms)}</strong></div>
-        <div><span>확인된 위반</span><strong className={violations ? "violation-text" : ""}>{violations == null ? "–" : `${violations}건`}</strong></div>
-      </section>
-
-      <div className="workspace-grid">
-        <section className="panel source-panel" aria-labelledby="source-heading">
-          <div className="panel-heading"><h2 id="source-heading">원문</h2></div>
-          <div className="panel-body">
-            {audit?.parser_mode === "structured" && <p className="empty">현재 결과의 출처는 직접 작성한 JSON입니다.</p>}
-            {(["constraint_text", "plan_text"] as const).map((source) => (
-              <div className="source-block" key={source}>
-                <h3 id={`heading-${source}`}>{source === "constraint_text" ? "이용 조건" : "운동계획"}</h3>
-                <div className="source-text" ref={sourcePanels[source]} tabIndex={-1} aria-labelledby={`heading-${source}`}>
-                  <HighlightedText value={result && audit?.[source] != null ? audit[source] : draft[source]}
-                    spans={(selectedFinding?.evidence ?? []).filter((span) => span.source_id === source)} />
-                  {!selected && "–"}
-                </div>
-              </div>
-            ))}
-            {selected && <details className="editor">
-              <summary>원문 편집</summary>
-              <label>이용 조건<textarea value={draft.constraint_text} disabled={running} maxLength={16000}
-                onChange={(event) => setDraft({ ...draft, constraint_text: event.target.value })} /></label>
-              <label>운동계획<textarea value={draft.plan_text} disabled={running} maxLength={16000}
-                onChange={(event) => setDraft({ ...draft, plan_text: event.target.value })} /></label>
-              <button type="button" className="secondary" disabled={running}
-                onClick={() => setDraft({ constraint_text: selected.constraint_text, plan_text: selected.plan_text })}>사례 원문 복원</button>
-            </details>}
+      {selected && <div className={`workspace-grid${result ? " has-result" : ""}`}>
+        {result && <section className="panel results-panel" aria-labelledby="results-heading">
+          <div className="panel-heading">
+            <div><h2 id="results-heading" ref={resultsHeading} tabIndex={-1}>규칙 판정</h2>
+              <span className="rule-count">총 {result.findings.length}개</span></div>
+            {audit && !isPrevious && phase === "completed" &&
+              <button className="secondary export" type="button" onClick={() => downloadAudit(audit)}>JSON 내보내기</button>}
           </div>
-        </section>
-
-        <section className="panel" aria-labelledby="structure-heading">
-          <div className="panel-heading"><h2 id="structure-heading">구조화 입력</h2></div>
-          <div className="panel-body">
-            <Structure audit={audit} />
-            {audit?.extracted_snapshot && <details className="editor">
-              <summary>구조화 값 수정</summary>
-              <form onSubmit={runOverride}>
-                <label>필드<select value={overridePath} onChange={(event) => setOverridePath(event.target.value)}>
-                  {overrideOptions.map((field) => <option value={field} key={field}>{fieldName(field)}</option>)}
-                </select></label>
-                <label>새 값 (JSON, 시간은 ms)<input required value={overrideValue}
-                  onChange={(event) => setOverrideValue(event.target.value)} /></label>
-                <label>수정 이유<input required maxLength={500} value={overrideReason}
-                  onChange={(event) => setOverrideReason(event.target.value)} /></label>
-                <button className="secondary" disabled={running || dirty || !overrideReason.trim()}>수정 후 검사</button>
-              </form>
-            </details>}
-            {selected && <details className="editor">
-              <summary>JSON 직접 입력</summary>
-              <form onSubmit={runStructured}>
-                <label>구조화 JSON<textarea className="code-input" required value={structureText}
-                  onChange={(event) => setStructureText(event.target.value)} /></label>
-                <button className="secondary" disabled={running}>JSON 검사</button>
-              </form>
-            </details>}
-          </div>
-        </section>
-
-        <section className="panel results-panel" aria-labelledby="results-heading">
-          <div className="panel-heading"><h2 id="results-heading">규칙 판정</h2>
-            {result && <span className="rule-count">총 {result.findings.length}개</span>}
-          </div>
-          {result && <div className="filters" aria-label="판정 상태 필터">
+          <section className="metrics" aria-label="검사 요약">
+            <div><span>세션 경과 시간</span><strong>{duration(result.session_elapsed_ms)}</strong></div>
+            <div><span>주간 경과 시간</span><strong>{duration(result.weekly_elapsed_ms)}</strong></div>
+          </section>
+          <div className="filters" aria-label="판정 상태 필터">
             {Object.entries(statuses).map(([key, state]) => {
               const status = key as Finding["status"];
               return <button type="button" key={status} className={`chip ${status}`} aria-pressed={filter === status}
@@ -286,15 +249,71 @@ export function App() {
                 <span aria-hidden="true">{state.icon}</span> {state.label} {result.findings.filter((finding) => finding.status === status).length}
               </button>;
             })}
-          </div>}
+          </div>
           <div className="result-body">
             <Findings audit={audit} openRule={openRule} definitions={definitions} filter={filter}
               onToggle={(id) => setOpenRule(openRule === id ? null : id)} onSource={jumpToSource} />
           </div>
-        </section>
-      </div>
+        </section>}
+
+        <div className="input-stack" key={selected.case_id}>
+          <section className="panel source-panel" aria-labelledby="source-heading">
+            <div className="panel-heading"><h2 id="source-heading">원문</h2></div>
+            <div className="panel-body">
+              {audit?.parser_mode === "structured" && <p className="empty">현재 결과의 출처는 직접 작성한 JSON입니다.</p>}
+              {(["constraint_text", "plan_text"] as const).map((source) => (
+                <div className="source-block" key={source}>
+                  <h3 id={`heading-${source}`}>{source === "constraint_text" ? "이용 조건" : "운동계획"}</h3>
+                  <div className="source-text" ref={sourcePanels[source]} tabIndex={-1} aria-labelledby={`heading-${source}`}>
+                    <HighlightedText value={result && audit?.[source] != null ? audit[source] : draft[source]}
+                      spans={(selectedFinding?.evidence ?? []).filter((span) => span.source_id === source)} />
+                  </div>
+                </div>
+              ))}
+              <details className="editor">
+                <summary>원문 편집</summary>
+                <label>이용 조건<textarea value={draft.constraint_text} disabled={running} maxLength={16000}
+                  onChange={(event) => setDraft({ ...draft, constraint_text: event.target.value })} /></label>
+                <label>운동계획<textarea value={draft.plan_text} disabled={running} maxLength={16000}
+                  onChange={(event) => setDraft({ ...draft, plan_text: event.target.value })} /></label>
+                <button type="button" className="secondary" disabled={running}
+                  onClick={() => setDraft({ constraint_text: selected.constraint_text, plan_text: selected.plan_text })}>사례 원문 복원</button>
+              </details>
+            </div>
+          </section>
+
+          <section className="panel" aria-labelledby="structure-heading">
+            <details className="structure-disclosure">
+              <summary className="panel-heading"><h2 id="structure-heading">구조화 입력</h2></summary>
+              <div className="panel-body">
+                <Structure audit={audit} />
+                {audit?.extracted_snapshot && <details className="editor">
+                  <summary>구조화 값 수정</summary>
+                  <form onSubmit={runOverride}>
+                    <label>필드<select value={overridePath} onChange={(event) => setOverridePath(event.target.value)}>
+                      {overrideOptions.map((field) => <option value={field} key={field}>{fieldName(field)}</option>)}
+                    </select></label>
+                    <label>새 값 (JSON, 시간은 ms)<input required value={overrideValue}
+                      onChange={(event) => setOverrideValue(event.target.value)} /></label>
+                    <label>수정 이유<input required maxLength={500} value={overrideReason}
+                      onChange={(event) => setOverrideReason(event.target.value)} /></label>
+                    <button className="secondary" disabled={running || dirty || !overrideReason.trim()}>수정 후 검사</button>
+                  </form>
+                </details>}
+                <details className="editor">
+                  <summary>JSON 직접 입력</summary>
+                  <form onSubmit={runStructured}>
+                    <label>구조화 JSON<textarea className="code-input" required value={structureText}
+                      onChange={(event) => setStructureText(event.target.value)} /></label>
+                    <button className="secondary" disabled={running}>JSON 검사</button>
+                  </form>
+                </details>
+              </div>
+            </details>
+          </section>
+        </div>
+      </div>}
 
       <footer className="workspace-footer">가상의 일반 성인 유산소 계획에 명시된 조건과 계산을 확인합니다. 임상 안전성과 운동 효과는 평가 범위 밖입니다.</footer>
-    </main>
-  </div>;
+    </main>;
 }
