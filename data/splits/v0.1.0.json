@@ -3,7 +3,8 @@
   "development": [
     "walk-session-01",
     "interval-treadmill-01",
-    "rest-week-01"
+    "rest-week-01",
+    "stationary-bike-01"
   ],
   "validation": [],
   "holdout": []

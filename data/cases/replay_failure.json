@@ -1,0 +1,24 @@
+{
+  "case": {
+    "case_id": "demo-extraction-01",
+    "family_id": "stationary-bike-01",
+    "title": "추출 응답 중단",
+    "synthetic": true,
+    "scope": "adult_nonclinical_aerobic_v1",
+    "constraint_text": "준비와 정리를 포함한 전체 시간만 확인한다.",
+    "plan_text": "주 2회 실내 자전거. 준비 3분, 본운동 12분, 정리 3분.",
+    "origin": "synthetic_project_authored_with_ai",
+    "review_status": "author_checked",
+    "dataset_version": "0.1.0",
+    "split": "development"
+  },
+  "fixture": {
+    "fixture_id": "demo-extraction-01-parse-v1",
+    "input_hash_algorithm": "utf8-length-prefix-sha256-v1",
+    "input_sha256": "85249a3e97fb210c74bedef8007af96e710dc945512a4bab37455d72ac9f8869",
+    "scope": "adult_nonclinical_aerobic_v1",
+    "schema_version": "1.0.0",
+    "parser_version": "fixture-parser-0.1.0",
+    "response_sha256": "0969cd38fa4a2d859f4fe22b3bc76e89939ab12e2285d7b197bf4411cc40efdc"
+  }
+}

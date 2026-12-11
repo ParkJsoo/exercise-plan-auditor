@@ -1,0 +1,56 @@
+# Exercise Plan Auditor
+
+[한국어](README.md)
+
+A local tool for checking calculated times, explicit constraints, intensity notation, and missing information in synthetic aerobic exercise plans for adults. It supports one week with a single repeated session template. The checks cover defined software rules. Clinical safety, individual exercise dosage, and training outcomes are outside its evaluation scope.
+
+## Run locally
+
+Use Python 3.12 or newer and Node.js 22.12 or newer. Once the dependencies are installed, audits run without an internet connection or an API key.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.lock
+npm --prefix frontend ci
+```
+
+Start the API from the repository root in one terminal.
+
+```sh
+.venv/bin/python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8002
+```
+
+Start the web app in a second terminal and open the [audit workspace](http://127.0.0.1:5174). The API schema is available in the [OpenAPI documentation](http://127.0.0.1:8002/docs).
+
+```sh
+npm --prefix frontend run dev
+```
+
+## Use the workspace
+
+1. Select a synthetic case on the left and choose **Run audit** (`검사 실행`).
+2. Expand a rule to see its finding, calculation, and source excerpts. Activate an excerpt to move to its source.
+3. To audit a correction, choose **Edit structured value** (`구조화 값 수정`) and enter the field and reason. The correction applies to that run and is recorded separately from the extraction snapshot. To supply your own structured input, choose **Direct JSON input** (`JSON 직접 입력`). Enter durations in milliseconds.
+4. Select **Export JSON** (`JSON 내보내기`) after a completed audit to save the input hashes, rule, schema and parser versions, evidence, and findings.
+
+Changing any characters, spaces, or line endings in the source prevents replay of the same extraction fixture. Restore the source or audit a structured JSON input. Extraction failure cases produce no rule findings.
+
+## Supported checks
+
+- Calculate elapsed time across fixed stages and non-nested intervals and compare it against declared session, available, and weekly durations.
+- Check explicit weekly frequency bounds and equipment and activity exclusions. Unresolved label equivalence yields insufficient information.
+- Distinguish HRmax percentage, HRR percentage, bpm, RPE, and qualitative intensity. The Borg CR10 check has no fixed upper limit of 10. [Borg products](https://borgperception.se/products/), [CR10 instructions](https://borgperception.se/cr10stinstr/)
+- Report violation, insufficient information, satisfied, or not applicable for each rule. A rest week gives zero weekly elapsed time and still checks any explicit minimum frequency.
+
+The API lists cases and rulesets (`GET /api/v1/cases`, `GET /api/v1/rulesets`), replays stored extractions (`POST /api/v1/audits`), and audits direct structured inputs (`POST /api/v1/audits/structured`). Replay verifies the source and response hashes and returns excerpt offsets in Unicode code points. Direct input evidence uses JSON Pointers.
+
+## Verify
+
+```sh
+.venv/bin/python -m pytest
+npm --prefix frontend run build
+npm --prefix frontend exec -- playwright install chromium
+npm --prefix frontend run test:e2e
+```
+
+The browser tests start their own servers on ports 8002 and 5174. Both ports must be free. Set `AUDITOR_CHROME_PATH` to an installed Chrome executable to skip the Chromium download. The [development cases](data/cases/development.json) and [expected findings](data/gold/development.json) are synthetic regression fixtures.
