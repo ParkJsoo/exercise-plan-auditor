@@ -16,7 +16,7 @@ from .schemas import (
 
 from .source_cues import (
     COUNT_QUOTE, COUNT_VALUES, KOREAN_COUNT, TIME_QUOTE, UNIT_LABELS, decimal_token, explicit_fields,
-    weekly_amount_spans,
+    session_amount_spans, weekly_amount_spans,
 )
 
 
@@ -102,7 +102,7 @@ def ollama_schema() -> dict:
 
 
 SCHEMA = ollama_schema()
-PARSER_VERSION = "ollama-0.2.3"
+PARSER_VERSION = "ollama-0.2.4"
 CONTEXT_TOKENS = 8192
 OUTPUT_TOKENS = 1500
 PROMPT = """일반 성인의 유산소 운동계획을 검사하기 전에 원문을 구조화하세요.
@@ -205,19 +205,23 @@ def check_numeric_quotes(data: AuditInput) -> None:
                 raise EvidenceError(f"{path}의 횟수 값이 인용문에서 확인되지 않습니다.")
 
 
-def check_weekly_total_scope(data: AuditInput, plan: str, provenance: dict[str, Provenance]) -> None:
-    total = data.plan.declared_weekly_elapsed_ms
-    if total.status != "known":
-        return
-    quantity = total.original_quantity
-    spans = provenance["plan.declared_weekly_elapsed_ms"].spans
-    if not any(
-        any(span.start <= amount.start() and amount.end() <= span.end for span in spans)
-        and decimal_token(amount[1]) == Decimal(str(quantity.value))
-        and UNIT_LABELS.get(amount[2].lower()) == quantity.unit
-        for amount in weekly_amount_spans(plan)
-    ):
-        raise EvidenceError("plan.declared_weekly_elapsed_ms의 인용문이 주간 시간 합계를 뒷받침하지 않습니다.")
+def check_total_scopes(data: AuditInput, plan: str, provenance: dict[str, Provenance]) -> None:
+    totals = (
+        ("plan.session.declared_elapsed_ms", data.plan.session.declared_elapsed_ms, session_amount_spans, "세션"),
+        ("plan.declared_weekly_elapsed_ms", data.plan.declared_weekly_elapsed_ms, weekly_amount_spans, "주간"),
+    )
+    for path, datum, amount_spans, scope in totals:
+        if datum.status != "known":
+            continue
+        quantity = datum.original_quantity
+        spans = provenance[path].spans
+        if not any(
+            any(span.start <= amount.start() and amount.end() <= span.end for span in spans)
+            and decimal_token(amount[1]) == Decimal(str(quantity.value))
+            and UNIT_LABELS.get(amount[2].lower()) == quantity.unit
+            for amount in amount_spans(plan)
+        ):
+            raise EvidenceError(f"{path}의 인용문이 {scope} 시간 합계를 뒷받침하지 않습니다.")
 
 
 def unique_object(entries: list[tuple[str, object]]) -> dict:
@@ -298,7 +302,7 @@ def parse_sources(
     try:
         provenance = extracted_provenance(data, sources)
         check_numeric_quotes(data)
-        check_weekly_total_scope(data, plan_text, provenance)
+        check_total_scopes(data, plan_text, provenance)
     except EvidenceError as error:
         raise ExtractionFailure("evidence_failed", str(error)) from error
     return data, provenance

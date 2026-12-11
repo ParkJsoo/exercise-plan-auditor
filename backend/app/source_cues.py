@@ -48,6 +48,23 @@ SESSION_TOTAL = re.compile(
     rf"(?:^|(?<=[.!?。]))\s*전체(?:\s*세션)?(?:\s*시간)?)"
     rf"(?:은|는)?\s*(?P<duration>{TIME})", re.IGNORECASE,
 )
+SESSION_TOTAL_HINT = re.compile(
+    r"세션|전체|합계|총|합치|합쳐|합해|합산|소요|걸리|시간|회당|매회|매번|한\s*(?:번|회)"
+    r"|\b(?:session|total|duration|elapsed)\b", re.IGNORECASE,
+)
+SESSION_TOTAL_LABEL = re.compile(
+    r"세션|전체|합계|총|합치|합쳐|합해|합산|소요|회당|매회|매번|한\s*(?:번|회)|"
+    r"\b(?:session|total|duration|elapsed)\b", re.IGNORECASE,
+)
+SESSION_AMOUNT_SCOPE = re.compile(
+    rf"(?P<session>세션|회당|매회|매번|한\s*(?:번|회))|(?P<weekly>{WEEK_SCOPE})"
+    rf"|(?:{PHASE})(?=\s|[은는의만에이가을를])",
+    re.IGNORECASE,
+)
+ALL_PHASES_TOTAL = re.compile(
+    r"준비(?:운동)?\s*(?:·|와|및)\s*본운동\s*(?:·|과|및)\s*정리(?:운동)?"
+    r"\s*(?:전체|합계|총)\s*(?:시간)?(?:은|는)?\s*$",
+)
 WEEKLY_TOTAL = re.compile(
     rf"(?:{WEEK_SCOPE})\s*(?:전체|합계|총)(?:\s*시간)?(?:은|는)?\s*(?P<duration>{TIME})", re.IGNORECASE,
 )
@@ -158,8 +175,10 @@ def possible_weekly_total(text: str) -> bool:
     )
 
 
-def weekly_point(left: str, right: str) -> bool:
-    return exact_value(left, right) and not (TOTAL_LIMIT.search(left + right) or re.match(r"\s*씩", right))
+def declared_total_point(left: str, right: str) -> bool:
+    return exact_value(left, right) and not (
+        TOTAL_LIMIT.search(left + right) or re.match(r"\s*(?:씩|인가|일까|인지|일지)", right)
+    )
 
 
 def weekly_amount_spans(text: str):
@@ -168,7 +187,7 @@ def weekly_amount_spans(text: str):
         left, right = statement(text, amount, CLAUSE_END)
         prefix = WEEKLY_COUNT.sub("", left)
         local_scope = list(WEEKLY_OR_SESSION_SCOPE.finditer(prefix))
-        if not weekly_point(prefix, right) or CONTRAST.search(prefix + right):
+        if not declared_total_point(prefix, right) or CONTRAST.search(prefix + right):
             continue
         if local_scope and local_scope[-1]["weekly"]:
             yield amount
@@ -179,6 +198,23 @@ def weekly_amount_spans(text: str):
             frequency = WEEK_FREQUENCY.search(sentence_left)
             if frequency and not TIME_QUOTE.search(sentence_left, frequency.end()):
                 yield amount
+
+
+def session_amount_spans(text: str):
+    """Yield amounts carrying a session total label or an explicit elapsed-time predicate."""
+    weekly = {amount.span() for amount in weekly_amount_spans(text)}
+    for amount in TIME_QUOTE.finditer(text):
+        left, right = statement(text, amount, CLAUSE_END)
+        prefix = TIME_QUOTE.split(left)[-1]
+        scope = list(SESSION_AMOUNT_SCOPE.finditer(prefix))
+        phase_total = ALL_PHASES_TOTAL.search(prefix)
+        if (
+            amount.span() in weekly or (scope and not (scope[-1]["session"] or phase_total and not scope[-1]["weekly"]))
+            or not declared_total_point(prefix, right) or CONTRAST.search(prefix + right)
+        ):
+            continue
+        if SESSION_TOTAL_LABEL.search(prefix) or re.match(r"\s*(?:이|가)?\s*(?:걸린다|걸림|소요된다)", right):
+            yield amount
 
 
 def scheduled_activity(text: str) -> dict | None:
@@ -316,11 +352,13 @@ def explicit_fields(constraint: str, plan: str) -> dict[tuple[str, ...], dict]:
     minimum = unique_measure(constraint, MINIMUM, number, "constraint_text", "before", "after", scope_check=weekly_limit)
     maximum = unique_measure(constraint, MAXIMUM, number, "constraint_text", "before", "after", scope_check=weekly_limit)
     frequency = unique_measure(plan, WEEKLY_COUNT, number, "plan_text", "count", scope_check=exact_value)
-    session = unique_measure(plan, SESSION_TOTAL, time_value, "plan_text", "duration", scope_check=exact_value)
-    weekly = unique_measure(plan, WEEKLY_TOTAL, time_value, "plan_text", "duration", scope_check=weekly_point)
+    session = unique_measure(plan, SESSION_TOTAL, time_value, "plan_text", "duration", scope_check=declared_total_point)
+    weekly = unique_measure(plan, WEEKLY_TOTAL, time_value, "plan_text", "duration", scope_check=declared_total_point)
     if weekly is None and not possible_weekly_total(plan):
         weekly = missing()
     stages = exact_stages(plan)
+    if session is None and stages is not None and not SESSION_TOTAL_HINT.search(TIME_QUOTE.sub("", plan)):
+        session = missing()
     intensity = exact_intensity(plan)
     facts = {
         ("constraints", "max_session_elapsed_ms"): cap,

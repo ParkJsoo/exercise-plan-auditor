@@ -89,6 +89,44 @@ def test_session_total_cannot_be_reused_as_an_undeclared_weekly_total():
     assert next(item for item in record["result"]["findings"] if item["rule_id"] == "TIME-03")["status"] == "not_applicable"
 
 
+@pytest.mark.parametrize(("stages", "number", "expected"), [
+    ("준비 3분, 본운동 12분, 정리 3분.", 18, 1_080_000),
+    ("준비 2분, 본운동 6분, 명시 휴식 1ms, 정리 2분.", 10, 600_001),
+])
+def test_stage_sum_is_calculated_without_inventing_a_declared_session_total(stages, number, expected):
+    case = source_case().model_copy(update={"plan_text": f"주 3회 걷기. {stages} 강도는 HRmax의 60%."})
+    answer = model_answer()
+    answer["plan"]["session"]["declared_elapsed_ms"] = {
+        "status": "known", "value": {"value": number, "unit": "min"},
+        "evidence": [{"source_id": "plan_text", "quote": stages}],
+    }
+    with client_for(lambda _: httpx.Response(200, json=model_response(without_cues(case, answer)))) as client:
+        record = score_case(client, "local-test", case)
+    assert record["pipeline_status"] == "completed"
+    assert record["extracted_snapshot"]["plan"]["session"]["declared_elapsed_ms"]["status"] == "missing"
+    assert record["result"]["session_elapsed_ms"]["value"] == expected
+    assert next(item for item in record["result"]["findings"] if item["rule_id"] == "TIME-01")["status"] == "not_applicable"
+
+
+@pytest.mark.parametrize("quote_is_total", [True, False])
+def test_session_total_quote_does_not_reuse_the_same_number_from_a_stage(quote_is_total):
+    raw = source_case()
+    case = raw.model_copy(update={"plan_text": raw.plan_text.replace("세션 전체 30분", "소요 시간은 20분")})
+    answer = model_answer()
+    answer["plan"]["session"]["declared_elapsed_ms"] = {
+        "status": "known", "value": {"value": 20, "unit": "min"},
+        "evidence": [{"source_id": "plan_text", "quote": "20분", "occurrence": int(quote_is_total)}],
+    }
+    with client_for(lambda _: httpx.Response(200, json=model_response(without_cues(case, answer)))) as client:
+        record = score_case(client, "local-test", case)
+    if quote_is_total:
+        assert record["pipeline_status"] == "completed"
+        assert next(item for item in record["result"]["findings"] if item["rule_id"] == "TIME-01")["status"] == "violation"
+    else:
+        assert record["pipeline_status"] == "evidence_failed"
+        assert "result" not in record
+
+
 def test_activity_omitted_by_model_is_read_from_a_development_schedule():
     case = source_case().model_copy(update={
         "plan_text": source_case().plan_text.replace("주 3회 걷기.", "주 3회 수중 걷기."),

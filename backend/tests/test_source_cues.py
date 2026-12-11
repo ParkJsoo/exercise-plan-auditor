@@ -1,6 +1,8 @@
 import pytest
 
-from backend.app.source_cues import exact_intensity, exact_stages, explicit_fields, scheduled_activity, weekly_amount_spans
+from backend.app.source_cues import (
+    exact_intensity, exact_stages, explicit_fields, scheduled_activity, session_amount_spans, weekly_amount_spans,
+)
 
 
 def test_fixed_stages_preserve_original_order_and_different_units():
@@ -102,6 +104,31 @@ def test_unrecognized_total_wording_is_not_marked_missing():
     cues = explicit_fields("매회 55분 이내.", "준비 3분, 본운동 17분, 정리 4분. 총 20분이다. 일주일을 합치면 65분이다.")
     assert ("plan", "session", "declared_elapsed_ms") not in cues
     assert ("plan", "declared_weekly_elapsed_ms") not in cues
+
+
+@pytest.mark.parametrize("total", ["세션 합계는 미정이다.", "모두 합쳐 몇 분인지는 아직 모른다."])
+def test_stage_times_do_not_turn_an_unresolved_total_into_missing(total):
+    cues = explicit_fields("", f"주 2회 걷기. 준비 5분, 본운동 20분, 정리 5분. {total}")
+    assert ("plan", "session", "stages") in cues
+    assert ("plan", "session", "declared_elapsed_ms") not in cues
+
+
+@pytest.mark.parametrize("text", [
+    "준비운동은 5분, 본운동은 20분, 정리운동은 5분.",
+    "세션 전체 25분 이내로 한다.",
+    "주간 최대 60분이다.",
+    "본운동 소요 시간은 15분이다.",
+    "본운동에 총 20분이 걸린다.",
+    "정리운동이 5분 걸린다.",
+    "세션 전체 30분인가?",
+])
+def test_session_total_scope_rejects_stage_times_and_limits(text):
+    assert list(session_amount_spans(text)) == []
+
+
+def test_aggregate_of_all_three_labeled_phases_is_an_explicit_session_total():
+    text = "준비·본운동·정리 합계 30분이다."
+    assert [amount[0] for amount in session_amount_spans(text)] == ["30분"]
 
 
 @pytest.mark.parametrize("text", [
