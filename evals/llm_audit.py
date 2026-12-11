@@ -23,7 +23,7 @@ EXPOSED = ("development", "validation")
 ROOT = Path(__file__).resolve().parents[1]
 RUN_SOURCES = (
     "evals/llm_audit.py", "backend/app/llm_parser.py", "backend/app/evidence.py",
-    "backend/app/rules.py", "backend/app/schemas.py", f"rulesets/{RULESET_VERSION}.json",
+    "backend/app/source_cues.py", "backend/app/rules.py", "backend/app/schemas.py", f"rulesets/{RULESET_VERSION}.json",
 )
 
 

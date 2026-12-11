@@ -4,8 +4,9 @@ import httpx
 import pytest
 
 from backend.app.evidence import sha256, source_hash
-from backend.app.llm_parser import SCHEMA
+from backend.app.llm_parser import SCHEMA, remaining_schema
 from backend.app.schemas import Case
+from backend.app.source_cues import explicit_fields
 from evals.llm_audit import load_sources, local_model_digest, run, score_case
 from test_contract import CASES, fixture
 
@@ -34,6 +35,15 @@ def model_response(structured):
     return {"done": True, "done_reason": "stop", "message": {"content": json.dumps(structured, ensure_ascii=False)}}
 
 
+def without_cues(case, model_output):
+    for *parents, key in explicit_fields(case.constraint_text, case.plan_text):
+        node = model_output
+        for parent in parents:
+            node = node[parent]
+        node.pop(key)
+    return model_output
+
+
 def client_for(handler):
     return httpx.Client(base_url="http://127.0.0.1:11434", transport=httpx.MockTransport(handler))
 
@@ -44,12 +54,13 @@ def test_inference_receives_original_sources_and_passes_grounded_data_to_rules()
     def handler(request):
         assert request.url.path == "/api/chat"
         body = json.loads(request.content)
-        assert body["format"] == SCHEMA and body["stream"] is False
+        cues = explicit_fields(case.constraint_text, case.plan_text)
+        assert body["format"] == remaining_schema(cues) and body["format"] != SCHEMA and body["stream"] is False
         assert "tools" not in body
         assert json.loads(body["messages"][1]["content"]) == {
             "constraint_text": case.constraint_text, "plan_text": case.plan_text,
         }
-        return httpx.Response(200, json=model_response(model_answer()))
+        return httpx.Response(200, json=model_response(without_cues(case, model_answer())))
 
     with client_for(handler) as client:
         result = score_case(client, "local-test", case)
@@ -73,10 +84,19 @@ def test_inference_receives_original_sources_and_passes_grounded_data_to_rules()
     ("different_time_in_real_quote", "evidence_failed"),
     ("different_count_in_real_quote", "evidence_failed"),
     ("duplicate_numeric_key", "parse_failed"),
+    ("redeclared_source_cue", "schema_failed"),
 ])
 def test_parser_failure_never_emits_rule_results(variant, expected):
+    case = source_case().model_copy(update={
+        "constraint_text": "세션 가용 시간: 20분으로 정했다.",
+        "plan_text": source_case().plan_text.replace("주 3회", "한 주에 3회"),
+    })
     reply = model_answer()
+    if variant != "redeclared_source_cue":
+        reply = without_cues(case, reply)
     cap = reply["constraints"]["max_session_elapsed_ms"]
+    cap["evidence"][0]["quote"] = "20분으로 정했다"
+    reply["plan"]["occurrences_per_week"]["evidence"][0]["quote"] = "한 주에 3회"
     if variant == "missing_field":
         del reply["plan"]["occurrences_per_week"]
     if variant == "unsupported_unit":
@@ -98,7 +118,7 @@ def test_parser_failure_never_emits_rule_results(variant, expected):
     with client_for(lambda _request: httpx.Response(
         503 if variant == "unreachable" else 200, json=envelope,
     )) as client:
-        record = score_case(client, "local-test", source_case())
+        record = score_case(client, "local-test", case)
     assert record["pipeline_status"] == expected
     assert "result" not in record and "extracted_snapshot" not in record
 
@@ -106,9 +126,10 @@ def test_parser_failure_never_emits_rule_results(variant, expected):
 def test_an_unrecognized_time_label_does_not_interrupt_following_cases():
     reply = model_answer()
     cap = reply["constraints"]["max_session_elapsed_ms"]
-    cap["evidence"][0]["quote"] = "20 mın까지"
+    cap["evidence"][0]["quote"] = "20 mın"
     raw = source_case()
-    case = raw.model_copy(update={"constraint_text": raw.constraint_text.replace("20분", "20 mın")})
+    case = raw.model_copy(update={"constraint_text": "세션 가용 시간: 20 mın으로 정했다."})
+    reply = without_cues(case, reply)
     with client_for(lambda _request: httpx.Response(200, json=model_response(reply))) as client:
         record = score_case(client, "local-test", case)
     assert record["pipeline_status"] == "evidence_failed"
@@ -161,7 +182,7 @@ def test_cloud_alias_is_rejected_even_when_the_name_looks_local():
 
 
 def test_run_retains_status_and_ignores_provider_thinking(tmp_path):
-    envelope = model_response(model_answer())
+    envelope = model_response(without_cues(source_case(), model_answer()))
     envelope["message"]["thinking"] = "Do not include in audit artifacts."
 
     def handler(request):

@@ -1,0 +1,262 @@
+"""Recognize explicit source notation before the model handles the remaining fields."""
+
+from collections.abc import Callable
+from decimal import Decimal
+import re
+
+
+NUMBER = r"(?<![\d.,])([+\-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)"
+UNIT_LABELS = {
+    "밀리초": "ms", "ms": "ms",
+    "초": "s", "s": "s", "sec": "s", "second": "s", "seconds": "s",
+    "분": "min", "min": "min", "minute": "min", "minutes": "min",
+    "시간": "h", "h": "h", "hour": "h", "hours": "h",
+}
+UNIT_ALTERNATIVES = "|".join(sorted(UNIT_LABELS, key=len, reverse=True))
+TIME = rf"{NUMBER}\s*({UNIT_ALTERNATIVES})(?![a-zA-Z0-9])"
+TIME_QUOTE = re.compile(TIME, re.IGNORECASE)
+COUNT_QUOTE = re.compile(NUMBER + r"\s*(?:회|번|차례)")
+KOREAN_COUNT = re.compile(r"(?<![가-힣])(한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?:회|번|차례)")
+COUNT_VALUES = {name: i for i, name in enumerate("한 두 세 네 다섯 여섯 일곱 여덟 아홉 열".split(), 1)}
+PHASES = {"준비": "warmup", "준비운동": "warmup", "본운동": "main",
+          "정리": "cooldown", "정리운동": "cooldown", "명시 휴식": "rest", "휴식": "rest"}
+PHASE = "|".join(sorted(PHASES, key=len, reverse=True))
+FIXED = re.compile(
+    rf"(?P<phase>{PHASE})\s*(?:(?P<duration>{TIME})|(?P<unitless>{NUMBER})(?=\s*[,;.]))",
+    re.IGNORECASE,
+)
+INTERVAL = re.compile(
+    rf"(?:운동\s*(?P<work_after>{TIME})|(?P<work_before>{TIME})\s*운동)\s*(?:,|와|과|·)\s*"
+    rf"(?:휴식\s*(?P<rest_after>{TIME})|(?P<rest_before>{TIME})\s*휴식)"
+    rf"\s*(?:를|을)?\s*(?P<count>{NUMBER})\s*회\s*반복", re.IGNORECASE,
+)
+FINAL_REST = re.compile(
+    r"(?:마지막|최종)\s*휴식(?:은|을|도)?\s*(?P<setting>"
+    r"(?:(?:(?:포함|생략)\s*(?:할지|하는지|여부)|여부)\s*)?미정(?:이다|임)?|"
+    r"(?:포함|생략|제외)하지\s*않(?:는다|음|다)|"
+    r"(?:포함|생략|제외)(?:한다|함)?|불포함)(?=\s*(?:$|[,.!?;。]))"
+)
+WEEKLY_COUNT = re.compile(rf"주(?:간)?\s*(?P<count>{NUMBER})\s*회")
+SESSION_TOTAL = re.compile(
+    rf"(?:한 세션|세션\s*(?:전체(?:\s*시간)?|합계)|"
+    rf"(?:^|(?<=[.!?。]))\s*전체(?:\s*세션)?(?:\s*시간)?)"
+    rf"(?:은|는)?\s*(?P<duration>{TIME})", re.IGNORECASE,
+)
+WEEKLY_TOTAL = re.compile(
+    rf"주간\s*(?:전체|합계)(?:\s*시간)?(?:은|는)?\s*(?P<duration>{TIME})", re.IGNORECASE,
+)
+CAP = re.compile(
+    rf"(?:(?:상한은?|최대)\s*(?P<before>{TIME})|(?P<after>{TIME})\s*(?:까지|이내))",
+    re.IGNORECASE,
+)
+MINIMUM = re.compile(rf"(?:최소\s*(?P<before>{NUMBER})\s*회|(?P<after>{NUMBER})\s*회\s*이상)")
+MAXIMUM = re.compile(rf"(?:최대\s*(?P<before>{NUMBER})\s*회|(?P<after>{NUMBER})\s*회\s*이하)")
+SENTENCE_END = re.compile(r"\.(?!\d)|[!?;。]")
+CONTRAST = re.compile(r"아니(?:라|다|고|며)|아님|않(?:는다|음|다)|대신|또는")
+QUALIFIED_POINT = re.compile(r"\s*(?:이하|이상|미만|초과|까지|이내|정도|내외|부터|사이|~|–)")
+INTENSITIES = (
+    (re.compile(rf"(?P<basis>HRmax|HRR|심박수)(?:의)?\s*(?P<num>{NUMBER})\s*%", re.IGNORECASE),
+     "percent"),
+    (re.compile(
+        rf"(?P<scale>Borg\s*CR10|Borg\s*RPE\s*6[-–]20|0[-–]10)\s*(?:척도(?:에서|로)?)?\s*(?P<num>{NUMBER})",
+        re.IGNORECASE,
+    ), "scale"),
+    (re.compile(rf"\bRPE\s*(?P<num>{NUMBER})", re.IGNORECASE), "rpe"),
+    (re.compile(r"가볍게|편안하게|편안한 강도|편한 강도|힘들지 않게"), "qualitative"),
+)
+
+
+def decimal_token(token: str) -> Decimal:
+    return Decimal(token.replace(",", "").replace("−", "-"))
+
+
+def number(text: str) -> int | float:
+    value = decimal_token(text)
+    return int(value) if value == value.to_integral_value() else float(value)
+
+
+def known(text: str, span: tuple[int, int], value, source: str = "plan_text") -> dict:
+    start, end = span
+    quote = text[start:end]
+    occurrence = 0
+    position = text.find(quote)
+    while position < start:
+        occurrence += 1
+        position = text.find(quote, position + 1)
+    return {
+        "status": "known", "value": value,
+        "evidence": [{"source_id": source, "quote": quote, "occurrence": occurrence}],
+    }
+
+
+def missing() -> dict:
+    return {"status": "missing", "value": None}
+
+
+def time_value(text: str) -> dict:
+    match = TIME_QUOTE.fullmatch(text)
+    return {"value": number(match[1]), "unit": UNIT_LABELS.get(match[2].lower(), match[2])}
+
+
+def statement(text: str, match: re.Match) -> tuple[str, str]:
+    start = 0
+    for boundary in SENTENCE_END.finditer(text, 0, match.start()):
+        start = boundary.end()
+    boundary = SENTENCE_END.search(text, match.end())
+    return text[start:match.start()], text[match.end():boundary.start() if boundary else len(text)]
+
+
+def session_cap(left: str, right: str) -> bool:
+    scope = left + right
+    whole_session = re.search(r"전체|모두\s*포함|준비와\s*정리까지", scope)
+    if re.search(r"주간|매주|하루|(?:본운동|준비(?:운동)?|정리(?:운동)?|휴식)(?:은|는|만|에만)", scope):
+        return False
+    if re.search(r"본운동|준비운동|정리운동|휴식", scope) and not whole_session:
+        return False
+    return bool(whole_session or re.search(r"세션|매회|매번|한\s*번에", scope))
+
+
+def weekly_limit(left: str, right: str) -> bool:
+    scope = left + right
+    return bool(re.search(r"주간|매주|같은\s*주|이\s*주|주(?=\s*\d|\s)", scope)) and not re.search(
+        r"인터벌|세션\s*내|세션당", scope,
+    )
+
+
+def exact_value(left: str, right: str) -> bool:
+    return not re.search(r"(?:최대|최소|약)\s*$", left) and not QUALIFIED_POINT.match(right)
+
+
+def unique_measure(
+    text, pattern, convert, source, *groups, scope_check: Callable[[str, str], bool] | None = None,
+):
+    matches = []
+    for match in pattern.finditer(text):
+        left, right = statement(text, match)
+        if (scope_check is None or scope_check(left, right)) and not CONTRAST.search(left + right):
+            matches.append(match)
+    if not matches:
+        return None
+    found = [
+        (match, convert(next(match[group] for group in groups if match[group] is not None)))
+        for match in matches
+    ]
+    first, amount = found[0]
+    if all(value == amount for _, value in found):
+        return known(text, first.span(), amount, source)
+    entries = [known(text, match.span(), value, source) for match, value in found]
+    return {
+        "status": "ambiguous", "value": None, "reason": "같은 항목의 값이 여러 가지로 명시되어 있습니다.",
+        "evidence": [quote for entry in entries for quote in entry["evidence"]],
+    }
+
+
+def final_rest(text: str) -> dict | None:
+    matches = list(FINAL_REST.finditer(text))
+    if not matches:
+        return None if re.search(r"(?:마지막|최종)\s*휴식", text) else missing()
+    detail = matches[0]
+    state = detail["setting"]
+    if any(other["setting"] != state for other in matches[1:]):
+        return {
+            "status": "ambiguous", "value": None, "reason": "마지막 휴식 포함 여부가 여러 가지로 쓰였습니다.",
+            "evidence": [known(text, item.span(), None)["evidence"][0] for item in matches],
+        }
+    if "미정" in state:
+        result = known(text, detail.span(), None)
+        return {**result, "status": "unknown", "reason": "최종 휴식의 포함 여부가 미정입니다."}
+    included = state in ("포함", "포함한다", "포함함") or state.startswith(("생략하지", "제외하지"))
+    return known(text, detail.span(), included)
+
+
+def exact_stages(text: str) -> dict | None:
+    intervals = list(INTERVAL.finditer(text))
+    if len(intervals) > 1:
+        return None
+    interval = intervals[0] if intervals else None
+    if interval is None and re.search(r"반복|인터벌", text):
+        return None
+    stages = []
+    for match in FIXED.finditer(text):
+        if interval and interval.start() <= match.start() < interval.end():
+            continue
+        left, right = statement(text, match)
+        if not exact_value(left, right) or re.match(r"\s*(?:아니|아님|대신|또는)", right):
+            return None
+        duration = match["duration"]
+        datum = known(text, match.span(), time_value(duration) if duration else None)
+        if duration is None:
+            datum.update(status="ambiguous", reason="단계 시간의 단위가 명시되지 않았습니다.")
+        stages.append((match.span(), {"kind": "fixed", "phase": PHASES[match["phase"]], "duration_ms": datum}))
+    if interval:
+        last = final_rest(text)
+        if last is None:
+            return None
+        work = "work_after" if interval["work_after"] is not None else "work_before"
+        rest = "rest_after" if interval["rest_after"] is not None else "rest_before"
+        stages.append((interval.span(), {"kind": "interval", "phase": "main", "interval": {
+            "repeats": known(text, interval.span(), number(interval["count"])),
+            "work_ms": known(text, interval.span(work), time_value(interval[work])),
+            "rest_ms": known(text, interval.span(rest), time_value(interval[rest])),
+            "includes_final_rest": last,
+        }}))
+    phases = [stage["phase"] for _, stage in stages]
+    if any(phases.count(phase) != 1 for phase in ("warmup", "main", "cooldown")):
+        return None
+    covered = [span for span, _ in stages]
+    covered.extend(match.span("duration") for pattern in (SESSION_TOTAL, WEEKLY_TOTAL) for match in pattern.finditer(text))
+    if any(not any(start <= value.start() and value.end() <= end for start, end in covered)
+           for value in TIME_QUOTE.finditer(text)):
+        return None
+    stages.sort(key=lambda entry: entry[0])
+    return known(text, (stages[0][0][0], stages[-1][0][1]), [stage for _, stage in stages])
+
+
+def exact_intensity(text: str) -> dict | None:
+    found = []
+    for pattern, kind in INTENSITIES:
+        for match in pattern.finditer(text):
+            start, end = match.span()
+            if any(start < other_end and other_start < end for (other_start, other_end), _ in found):
+                continue
+            left, right = statement(text, match)
+            if not exact_value(left, right) or CONTRAST.search(left + right) or re.search(r"준비|정리", left + right):
+                continue
+            if kind == "qualitative" and not re.search(r"강도|본운동|진행", left + right + match[0]):
+                continue
+            if kind == "percent":
+                basis = {"hrmax": "hrmax_percent", "hrr": "hrr_percent"}.get(match["basis"].lower(), "unspecified")
+                value = {"kind": basis, "value": number(match["num"]), "unit": "%"}
+            elif kind == "qualitative":
+                value = {"kind": kind, "value": match[0], "unit": None}
+            else:
+                value = {"kind": "rpe", "value": number(match["num"]), "unit": "rpe"}
+                if kind == "scale":
+                    value["scale_name"] = match["scale"]
+            found.append(((start, end), value))
+    if len(found) == 1:
+        span, value = found[0]
+        return known(text, span, value)
+    return None
+
+
+def explicit_fields(constraint: str, plan: str) -> dict[tuple[str, ...], dict]:
+    cap = unique_measure(constraint, CAP, time_value, "constraint_text", "before", "after", scope_check=session_cap)
+    minimum = unique_measure(constraint, MINIMUM, number, "constraint_text", "before", "after", scope_check=weekly_limit)
+    maximum = unique_measure(constraint, MAXIMUM, number, "constraint_text", "before", "after", scope_check=weekly_limit)
+    frequency = unique_measure(plan, WEEKLY_COUNT, number, "plan_text", "count", scope_check=exact_value)
+    session = unique_measure(plan, SESSION_TOTAL, time_value, "plan_text", "duration", scope_check=exact_value)
+    weekly = unique_measure(plan, WEEKLY_TOTAL, time_value, "plan_text", "duration", scope_check=exact_value)
+    stages = exact_stages(plan)
+    intensity = exact_intensity(plan)
+    facts = {
+        ("constraints", "max_session_elapsed_ms"): cap,
+        ("constraints", "min_occurrences_per_week"): minimum,
+        ("constraints", "max_occurrences_per_week"): maximum,
+        ("plan", "occurrences_per_week"): frequency,
+        ("plan", "declared_weekly_elapsed_ms"): weekly,
+        ("plan", "session", "declared_elapsed_ms"): session,
+        ("plan", "session", "stages"): stages,
+        ("plan", "session", "intensity"): intensity,
+    }
+    return {path: value for path, value in facts.items() if value is not None}

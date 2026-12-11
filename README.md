@@ -48,6 +48,8 @@ API에는 가상 사례 및 규칙집 목록(`GET /api/v1/cases`, `GET /api/v1/r
 
 Ollama에 설치한 로컬 모델로 개발용 또는 검증용 원문을 구조화하고 기존 규칙 엔진에 전달할 수 있습니다. 실행기는 데이터셋 폴더의 `manifest.json`과 선택한 분할의 `cases.json`을 사용합니다.
 
+지원하는 한국어 표기에서 단계별 시간, 인터벌 반복, 강도 기준이 명확하면 실행기가 원문 구절과 함께 추출합니다. 로컬 모델은 남은 항목을 읽고, 근거 검증을 통과한 구조가 규칙 엔진에 전달됩니다.
+
 ```sh
 .venv/bin/python -m evals.llm_audit --corpus /path/to/corpus --split development --model YOUR_LOCAL_MODEL
 ```

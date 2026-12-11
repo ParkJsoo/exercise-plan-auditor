@@ -1,0 +1,110 @@
+import pytest
+
+from backend.app.source_cues import exact_intensity, exact_stages, explicit_fields
+
+
+def test_fixed_stages_preserve_original_order_and_different_units():
+    text = "준비 70초, 본운동 3분, 명시 휴식 1ms, 정리 15초. 세션 합계는 따로 계산한다."
+    parsed = exact_stages(text)
+    items = parsed["value"]
+    assert [stage["phase"] for stage in items] == ["warmup", "main", "rest", "cooldown"]
+    assert [stage["duration_ms"]["value"] for stage in items] == [
+        {"value": 70, "unit": "s"}, {"value": 3, "unit": "min"},
+        {"value": 1, "unit": "ms"}, {"value": 15, "unit": "s"},
+    ]
+    assert all(stage["duration_ms"]["evidence"][0]["quote"] in text for stage in items)
+
+
+@pytest.mark.parametrize(("final", "status", "included"), [
+    ("마지막 휴식은 생략한다", "known", False),
+    ("마지막 휴식도 포함한다", "known", True),
+    ("마지막 휴식은 포함하지 않는다", "known", False),
+    ("마지막 휴식은 생략하지 않는다", "known", True),
+    ("마지막 휴식은 포함할지 미정이다", "unknown", None),
+    ("마지막 휴식 여부 미정", "unknown", None),
+])
+def test_interval_repeats_and_final_rest_have_separate_evidence(final, status, included):
+    text = f"주 3회 걷기. 준비 15초, 45초 운동과 20초 휴식을 2회 반복하고 {final}. 정리 2분."
+    parsed = exact_stages(text)
+    assert [stage["kind"] for stage in parsed["value"]] == ["fixed", "interval", "fixed"]
+    interval = parsed["value"][1]["interval"]
+    assert interval["repeats"]["value"] == 2
+    assert interval["work_ms"]["value"] == {"value": 45, "unit": "s"}
+    assert interval["rest_ms"]["value"] == {"value": 20, "unit": "s"}
+    assert interval["includes_final_rest"]["status"] == status
+    assert interval["includes_final_rest"]["value"] is included
+
+
+@pytest.mark.parametrize("final", ["포함 또는 생략", "포함해도 된다"])
+def test_optional_final_rest_is_not_fixed(final):
+    text = f"준비 15초, 45초 운동과 20초 휴식을 2회 반복. 마지막 휴식은 {final}. 정리 2분."
+    assert exact_stages(text) is None
+
+
+@pytest.mark.parametrize(("phrase", "kind", "amount", "scale"), [
+    ("강도는 HRR의 55%.", "hrr_percent", 55, None),
+    ("본운동은 심박수 64%.", "unspecified", 64, None),
+    ("Borg RPE 6–20 척도에서 5로 적었다.", "rpe", 5, "Borg RPE 6–20"),
+    ("본운동 강도는 Borg CR10 척도로 12다.", "rpe", 12, "Borg CR10"),
+    ("운동 강도는 RPE 7.", "rpe", 7, None),
+])
+def test_intensity_preserves_explicit_basis_and_number(phrase, kind, amount, scale):
+    value = exact_intensity(phrase)["value"]
+    assert (value["kind"], value["value"], value.get("scale_name")) == (kind, amount, scale)
+
+
+def test_conflicting_duration_or_intensity_stays_unresolved():
+    text = "주 2회 걷기. 준비 3분, 본운동 12, 정리 4분. HRmax 60% 또는 HRR 50%."
+    cues = explicit_fields("매회 19분 이내.", text)
+    stage = cues[("plan", "session", "stages")]["value"][1]
+    assert stage["duration_ms"]["status"] == "ambiguous"
+    assert ("plan", "session", "intensity") not in cues
+    assert ("plan", "declared_weekly_elapsed_ms") not in cues
+
+
+def test_preannotated_stages_are_valid_canonical_extraction():
+    plan = "준비 3분, 운동 60초와 휴식 30초를 0회 반복한 뒤 마지막 휴식 포함. 정리 2분."
+    stages = exact_stages(plan)
+    # An explicitly invalid repeat count is preserved for DATA-01.
+    assert stages["value"][1]["interval"]["repeats"]["value"] == 0
+
+
+def test_stated_time_totals_stay_separate():
+    cues = explicit_fields("24분까지 가능하다.", "준비 3분, 본운동 16분, 정리 4분. 세션 합계 23분, 주간 전체 69분.")
+    assert cues[("plan", "session", "declared_elapsed_ms")]["value"] == {"value": 23, "unit": "min"}
+    assert cues[("plan", "declared_weekly_elapsed_ms")]["value"] == {"value": 69, "unit": "min"}
+
+
+def test_session_and_weekly_constraints_require_their_own_scope():
+    cues = explicit_fields("주간 전체 20분 이내. 세션 내 인터벌을 최소 3회 실시.", "주 3회 이하로 걷는다.")
+    assert ("constraints", "max_session_elapsed_ms") not in cues
+    assert ("constraints", "min_occurrences_per_week") not in cues
+    assert ("plan", "occurrences_per_week") not in cues
+    cues = explicit_fields("한 세션에서 본운동은 20분 이내로 한다.", "주 3회 걷는다.")
+    assert ("constraints", "max_session_elapsed_ms") not in cues
+
+
+@pytest.mark.parametrize("constraint", [
+    "세션 전체에서 본운동은 20분 이내로 한다.",
+    "준비운동과 정리운동까지 모두 포함해 총 30분이니 본운동은 20분 이내로 한다.",
+])
+def test_main_phase_cap_does_not_cap_the_whole_session(constraint):
+    assert ("constraints", "max_session_elapsed_ms") not in explicit_fields(constraint, "")
+
+
+def test_extra_stage_duration_falls_back_to_model():
+    assert exact_stages("준비 5분, 본운동 40분, 스텝박스 15분, 정리 5분.") is None
+    assert exact_stages("준비 5분 또는 10분, 본운동 40분, 정리 5분.") is None
+    assert exact_stages("준비 5분 미만, 본운동 15분, 정리 5분.") is None
+
+
+def test_unrecognized_total_wording_is_not_marked_missing():
+    cues = explicit_fields("매회 55분 이내.", "준비 3분, 본운동 17분, 정리 4분. 총 20분이다. 매주 합계는 65분이다.")
+    assert ("plan", "session", "declared_elapsed_ms") not in cues
+    assert ("plan", "declared_weekly_elapsed_ms") not in cues
+
+
+def test_phase_specific_or_negated_intensity_requires_model():
+    assert exact_intensity("가볍게 준비 2분, 본운동 20분, 정리 2분.") is None
+    assert exact_intensity("강도는 Borg CR10 척도로 12가 아니라 7을 사용한다.") is None
+    assert exact_intensity("강도는 HRmax 60% 이하.") is None
