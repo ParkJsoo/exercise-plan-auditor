@@ -28,11 +28,21 @@ npm --prefix frontend run dev
 
 ## Use the workspace
 
-1. Use **Select example** (`예제 선택`) at the top of the workspace, then choose **Run audit** (`검사 실행`).
+1. Choose an example under **Audit an example** (`예제로 검사`). To audit your own plan, open **Audit my plan** (`내 계획 검사`), paste your plan, and add any constraints. When ready, select **Run audit** (`검사 실행`).
 2. Review violations and rules with insufficient information. Expand a rule to see its calculation and source excerpts. Activate an excerpt to jump to its source, then choose **Back to finding** (`판정으로 돌아가기`) to return to the same excerpt button.
-3. To audit a correction, expand **Structured input** (`구조화 입력`), choose **Edit structured value** (`구조화 값 수정`), and enter the field and reason. The correction applies to that run and is recorded separately from the extraction snapshot. To supply your own structured input, choose **Direct JSON input** (`JSON 직접 입력`). Enter durations in milliseconds.
+3. Edit your plan and run the audit again to check changes. The workspace shows the execution status if extraction or evidence verification stops.
 
-Changing any characters, spaces, or line endings in the source prevents replay of the same extraction fixture. Choose **Restore example source** (`예제 원문 복원`) in the failure message or audit a structured JSON input. Extraction failure cases produce no rule findings.
+### Run with local AI
+
+Start Ollama and specify a model installed locally. The following commands serve the built interface and API together at `http://127.0.0.1:5184`.
+
+```sh
+npm --prefix frontend run build
+AUDITOR_SERVE_WEB=1 AUDITOR_OLLAMA_MODEL=qwen3:4b-instruct-2507-q4_K_M \
+  .venv/bin/python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 5184
+```
+
+Set `AUDITOR_OLLAMA_PORT` if Ollama listens on a port other than 11434. Example audits are available without a configured model. Text input goes to Ollama on this device, and the app does not save it to files. Plans can contain up to 3,500 characters and constraints up to 1,500.
 
 ## Supported checks
 
@@ -41,7 +51,7 @@ Changing any characters, spaces, or line endings in the source prevents replay o
 - Distinguish HRmax percentage, HRR percentage, bpm, RPE, and qualitative intensity. The Borg CR10 check has no fixed upper limit of 10. [Borg products](https://borgperception.se/products/), [CR10 instructions](https://borgperception.se/cr10stinstr/)
 - Report violation, insufficient information, satisfied, or not applicable for each rule. A rest week gives zero weekly elapsed time and still checks any explicit minimum frequency.
 
-The API lists cases and rulesets (`GET /api/v1/cases`, `GET /api/v1/rulesets`), replays stored extractions (`POST /api/v1/audits`), and audits direct structured inputs (`POST /api/v1/audits/structured`). Replay verifies the source and response hashes and returns excerpt offsets in Unicode code points. Direct input evidence uses JSON Pointers.
+The API lists synthetic cases and rulesets, replays example audits, and supports local text audits (`POST /api/v1/audits/text`) and direct structured audits. Local text audits and example replays return excerpt offsets in Unicode code points.
 
 ## Local AI extraction
 

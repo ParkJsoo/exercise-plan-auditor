@@ -75,6 +75,24 @@ class StructuredRequest(Model):
     input: AuditInput
 
 
+class TextAuditRequest(Model):
+    plan_text: Annotated[str, Field(min_length=1, max_length=3500)]
+    constraint_text: Annotated[str, Field(max_length=1500)] = ""
+
+    @field_validator("plan_text", "constraint_text")
+    @classmethod
+    def valid_utf8(cls, value: str) -> str:
+        value.encode("utf-8")
+        return value
+
+    @field_validator("plan_text")
+    @classmethod
+    def nonblank_plan(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Provide a plan.")
+        return value
+
+
 class SchemaError(Model):
     pipeline_status: Literal["schema_failed"] = "schema_failed"
     detail: str
@@ -112,10 +130,11 @@ class AuditResponse(Model):
     pipeline_status: Literal[
         "completed", "fixture_unavailable", "parse_failed", "schema_failed",
         "evidence_failed", "parser_disabled", "invalid_override", "unsupported_version",
+        "provider_error", "incomplete", "normalization_failed", "parser_busy",
     ]
     detail: str | None = None
     case_id: str
-    synthetic: Literal[True] = True
+    synthetic: bool = True
     scope: str
     input_sha256: Digest
     schema_version: str

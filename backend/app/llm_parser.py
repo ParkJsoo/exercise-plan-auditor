@@ -159,6 +159,17 @@ class ExtractionFailure(ValueError):
         self.status = status
 
 
+def local_model_digest(client: httpx.Client, model: str) -> str:
+    response = client.get("/api/tags")
+    response.raise_for_status()
+    for entry in response.json()["models"]:
+        if entry["name"] == model and entry.get("digest"):
+            if entry.get("remote_host") or entry.get("remote_model") or model.endswith("-cloud"):
+                break
+            return entry["digest"]
+    raise ValueError("지정한 로컬 모델이 설치되어 있지 않습니다.")
+
+
 def canonical_input(raw: ExtractedInput) -> AuditInput:
     def normalize(model):
         if isinstance(model, list):

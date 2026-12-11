@@ -13,7 +13,7 @@ import httpx
 
 from backend.app.evidence import json_hash, sha256, source_hash
 from backend.app.llm_parser import (
-    CONTEXT_TOKENS, OUTPUT_TOKENS, PARSER_VERSION, PROMPT, SCHEMA, ExtractionFailure, parse_sources,
+    CONTEXT_TOKENS, OUTPUT_TOKENS, PARSER_VERSION, PROMPT, SCHEMA, ExtractionFailure, local_model_digest, parse_sources,
 )
 from backend.app.rules import audit
 from backend.app.schemas import Case, RULESET_VERSION, SCHEMA_VERSION, SCOPE
@@ -56,17 +56,6 @@ def load_sources(root: Path, split: str) -> list[Case]:
         ):
             raise ValueError("사례 분할, 버전 또는 원문 해시가 다릅니다.")
     return cases
-
-
-def local_model_digest(client: httpx.Client, model: str) -> str:
-    response = client.get("/api/tags")
-    response.raise_for_status()
-    for entry in response.json()["models"]:
-        if entry["name"] == model and entry.get("digest"):
-            if entry.get("remote_host") or entry.get("remote_model") or model.endswith("-cloud"):
-                break
-            return entry["digest"]
-    raise ValueError("지정한 로컬 모델이 설치되어 있지 않습니다.")
 
 
 def score_case(client: httpx.Client, model: str, case: Case) -> dict:

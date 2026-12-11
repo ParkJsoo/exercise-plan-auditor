@@ -8,10 +8,11 @@ export type Finding = Schema["Finding"];
 export type Span = Schema["Span"];
 export type RuleDefinition = Schema["RuleDefinition"];
 export type ReplayRequest = Schema["ReplayRequest"];
-export type StructuredRequest = Schema["StructuredRequest"];
-export type OverrideRequest = Schema["OverrideRequest"];
+export type TextAuditRequest = Schema["TextAuditRequest"];
 
-async function api<T>(path: string, signal: AbortSignal, input?: ReplayRequest | StructuredRequest): Promise<T> {
+async function api<T>(
+  path: string, signal: AbortSignal, input?: ReplayRequest | TextAuditRequest,
+): Promise<T> {
   const response = await fetch(`/api/v1/${path}`, input ? {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -28,5 +29,5 @@ async function api<T>(path: string, signal: AbortSignal, input?: ReplayRequest |
 export const fetchCases = (signal: AbortSignal) => api<DemoCase[]>("cases", signal);
 export const fetchRules = (signal: AbortSignal) => api<Schema["Ruleset"][]>("rulesets", signal);
 export const replay = (input: ReplayRequest, signal: AbortSignal) => api<Audit>("audits", signal, input);
-export const checkStructured = (input: StructuredRequest, signal: AbortSignal) =>
-  api<Audit>("audits/structured", signal, input);
+export const checkText = (input: TextAuditRequest, signal: AbortSignal) =>
+  api<Audit>("audits/text", signal, input);

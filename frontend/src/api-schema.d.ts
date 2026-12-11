@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audits/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Text Audit */
+        post: operations["text_audit_api_v1_audits_text_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audits": {
         parameters: {
             query?: never;
@@ -106,7 +123,7 @@ export interface components {
              * Pipeline Status
              * @enum {string}
              */
-            pipeline_status: "completed" | "fixture_unavailable" | "parse_failed" | "schema_failed" | "evidence_failed" | "parser_disabled" | "invalid_override" | "unsupported_version";
+            pipeline_status: "completed" | "fixture_unavailable" | "parse_failed" | "schema_failed" | "evidence_failed" | "parser_disabled" | "invalid_override" | "unsupported_version" | "provider_error" | "incomplete" | "normalization_failed" | "parser_busy";
             /** Detail */
             detail?: string | null;
             /** Case Id */
@@ -114,9 +131,8 @@ export interface components {
             /**
              * Synthetic
              * @default true
-             * @constant
              */
-            synthetic?: true;
+            synthetic?: boolean;
             /** Scope */
             scope: string;
             /** Input Sha256 */
@@ -702,6 +718,16 @@ export interface components {
             synthetic?: true;
             input: components["schemas"]["AuditInput"];
         };
+        /** TextAuditRequest */
+        TextAuditRequest: {
+            /** Plan Text */
+            plan_text: string;
+            /**
+             * Constraint Text
+             * @default
+             */
+            constraint_text?: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -769,6 +795,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Ruleset"][];
+                };
+            };
+        };
+    };
+    text_audit_api_v1_audits_text_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TextAuditRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchemaError"];
                 };
             };
         };

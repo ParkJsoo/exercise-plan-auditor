@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Audit } from "../src/api";
+import type { Audit, TextAuditRequest } from "../src/api";
 
 test("fixture audit shows source evidence and retains reproducible API results", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -9,6 +9,8 @@ test("fixture audit shows source evidence and retains reproducible API results",
   await page.getByRole("button", { name: "검사 실행" }).click();
   await expect(page.getByRole("status").filter({ hasText: "검사 완료" })).toBeVisible();
   await expect(page.getByRole("button", { name: /다운로드/ })).toHaveCount(0);
+  await expect(page.getByText(/JSON|구조화 값 수정|원문 편집/)).toHaveCount(0);
+  await expect(page.getByRole("textbox")).toHaveCount(0);
   await expect(page.getByRole("region", { name: "검사 요약" })).toContainText("30분");
   const firstFinding = page.locator(".finding-button").first();
   await expect(firstFinding).toContainText("TIME-02");
@@ -79,68 +81,6 @@ test("shows the size of a filtered list and offers a direct route back to all fi
   await expect(page.locator(".finding-button")).toHaveCount(10);
 });
 
-test("can restore an edited fixture from its failure message and run again", async ({ page }) => {
-  await page.goto("/");
-  await page.getByText("원문 편집", { exact: true }).click();
-  const original = page.getByRole("textbox", { name: "이용 조건", exact: true });
-  const originalText = await original.inputValue();
-  await original.fill(`${originalText} `);
-  const run = page.getByRole("button", { name: "검사 실행" });
-  await run.click();
-  await expect(page.getByRole("alert")).toContainText("일치하는 저장 추출 응답이 없습니다");
-  await original.clear();
-  await expect(run).toBeDisabled();
-  await page.getByRole("button", { name: "예제 원문 복원", exact: true }).click();
-  await expect(run).toBeFocused();
-  await expect(original).toHaveValue(originalText);
-  await expect(page.getByRole("alert")).toHaveCount(0);
-  await run.press("Enter");
-  await expect(page.getByRole("status").filter({ hasText: "검사 완료" })).toBeVisible();
-});
-
-test("modified original rejects a stale replay, while a structure correction preserves its origin", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("combobox", { name: "예제 선택" }).selectOption({ label: "20분 제한 · 초과" });
-  await page.getByRole("button", { name: "검사 실행" }).click();
-  await expect(page.getByRole("button", { name: "위반 1" })).toBeVisible();
-  await page.getByText("구조화 입력", { exact: true }).click();
-  await page.getByText("구조화 값 수정", { exact: true }).click();
-  await page.getByLabel("새 값 (JSON, 시간은 ms)").fill("2400000");
-  await page.getByLabel("수정 이유").fill("가상 가용 시간을 40분으로 수정");
-  await page.getByRole("button", { name: "수정 후 검사" }).click();
-  await expect(page.getByRole("button", { name: "위반 0" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "규칙 판정" })).toBeFocused();
-  await expect(page.getByRole("region", { name: "구조화 입력" })
-    .getByText("세션 가용 시간 · 사용자 수정", { exact: true })).toBeVisible();
-  await page.getByRole("combobox", { name: "필드" }).selectOption("plan.occurrences_per_week");
-  await page.getByLabel("새 값 (JSON, 시간은 ms)").fill('"three"');
-  await page.getByLabel("수정 이유").fill("주간 횟수 수정");
-  await page.getByRole("button", { name: "수정 후 검사" }).click();
-  await expect(page.getByRole("alert")).toContainText("수정할 값");
-  await expect(page.getByRole("alert")).toBeFocused();
-  await page.getByLabel("새 값 (JSON, 시간은 ms)").fill("2");
-  await page.getByRole("button", { name: "수정 후 검사" }).click();
-  await expect(page.getByRole("button", { name: "위반 0" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "구조화 입력" })
-    .getByText("세션 가용 시간 · 사용자 수정", { exact: true })).toBeVisible();
-  await page.getByText("원문 편집", { exact: true }).click();
-  const original = page.getByRole("textbox", { name: "이용 조건", exact: true });
-  await original.fill(`${await original.inputValue()} `);
-  await expect(page.getByText("아래는 이전 검사 결과입니다")).toBeVisible();
-  await page.getByRole("button", { name: "검사 실행" }).click();
-  await expect(page.getByRole("alert")).toContainText("일치하는 저장 추출 응답이 없습니다");
-  await expect(page.getByRole("region", { name: "규칙 판정" })).toHaveCount(0);
-
-  await page.getByText("JSON 직접 입력", { exact: true }).click();
-  await page.getByRole("button", { name: "JSON 검사" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "검사 완료" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "규칙 판정" })).toBeFocused();
-  await expect(page.getByText("현재 결과의 출처는 직접 작성한 JSON입니다.")).toBeVisible();
-  const structure = page.getByRole("textbox", { name: "구조화 JSON", exact: true });
-  await structure.fill(`${await structure.inputValue()} `);
-  await expect(page.getByText("아래는 이전 검사 결과입니다")).toBeVisible();
-});
-
 test("cancels an in-flight audit and a late response does not replace the new result", async ({ page }) => {
   let release!: () => void;
   let awaiting!: () => void;
@@ -183,6 +123,8 @@ test("keeps selection, execution, and results in keyboard and mobile reading ord
   await expect(page.getByRole("region", { name: "검사 요약" })).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "가상 사례" })).toHaveCount(0);
   await page.keyboard.press("Tab");
+  await expect(page.getByRole("radio", { name: "예제로 검사" })).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(example).toBeFocused();
   await example.selectOption("demo-time-cap-01");
   await expect(example).toBeFocused();
@@ -205,13 +147,142 @@ test("keeps selection, execution, and results in keyboard and mobile reading ord
   await finding.focus();
   await page.keyboard.press("Enter");
   await expect(finding).toHaveAttribute("aria-expanded", "false");
-  await page.locator(".structure-disclosure > summary").focus();
-  await expect(page.locator(".structure-disclosure > summary")).toHaveCSS("outline-offset", "-4px");
   for (const width of [320, 390, 889]) {
     await page.setViewportSize({ width, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     expect((await page.getByRole("heading", { level: 1 }).boundingBox())!.y).toBeLessThan(65);
   }
+});
+
+const textAudit: Audit = {
+  run_id: "live-ui-test",
+  case_id: "live",
+  synthetic: false,
+  scope: "adult_nonclinical_aerobic_v1",
+  input_sha256: "test-input",
+  schema_version: "1.0.0",
+  parser_mode: "live",
+  ruleset_version: "0.1.0",
+  pipeline_status: "completed",
+  plan_text: "🏃 주 3회 걷기. 본운동 20분.",
+  constraint_text: "",
+  result: {
+    session_elapsed_ms: { status: "known", value: 1200000, calculation: "20분", field_paths: [] },
+    weekly_elapsed_ms: { status: "known", value: 3600000, calculation: "20분 × 3", field_paths: [] },
+    findings: [{
+      rule_id: "INT-01", status: "insufficient", severity: "needs_information",
+      basis: "input_contract", field_paths: [], facts: {}, message: "운동 강도가 명시되지 않았습니다.",
+      evidence: [{ source_id: "plan_text", quote: "본운동 20분", start: 11, end: 18, source_sha256: "test-source" }],
+    }],
+  },
+};
+
+test("checks typed text, shows original evidence, and distinguishes an unavailable local parser", async ({ page }) => {
+  const requests: TextAuditRequest[] = [];
+  await page.route("**/api/v1/audits/text", async (route) => {
+    const request: TextAuditRequest = route.request().postDataJSON();
+    requests.push(request);
+    const result: Audit = requests.length === 1 ? textAudit : {
+      ...textAudit,
+      pipeline_status: "parser_disabled",
+      plan_text: request.plan_text,
+      constraint_text: request.constraint_text,
+      result: null,
+      detail: "이 기기의 운동계획 해석 모델을 사용할 수 없습니다.",
+    };
+    await route.fulfill({ json: result });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const example = page.getByRole("radio", { name: "예제로 검사" });
+  const ownPlan = page.getByRole("radio", { name: "내 계획 검사" });
+  const plan = page.getByRole("textbox", { name: "운동계획 (필수)" });
+  const conditions = page.getByRole("textbox", { name: "이용 조건 (선택)" });
+  const run = page.getByRole("button", { name: "검사 실행" });
+  await expect(example).toBeChecked();
+  await page.keyboard.press("Tab");
+  await expect(example).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(ownPlan).toBeChecked();
+  await page.keyboard.press("Tab");
+  await expect(plan).toBeFocused();
+  await expect(run).toBeDisabled();
+  await plan.fill("   ");
+  await expect(run).toBeDisabled();
+  await plan.fill("🏃".repeat(3500));
+  await expect(plan).toHaveAttribute("aria-invalid", "false");
+  await expect(run).toBeEnabled();
+  await plan.fill("🏃".repeat(3501));
+  await expect(plan).toHaveAttribute("aria-invalid", "true");
+  await expect(run).toBeDisabled();
+  const originalPlan = textAudit.plan_text!;
+  await plan.fill(originalPlan);
+  await conditions.fill("가".repeat(1501));
+  await expect(conditions).toHaveAttribute("aria-invalid", "true");
+  await expect(run).toBeDisabled();
+  await conditions.clear();
+  await run.press("Enter");
+  await expect(page.getByRole("heading", { name: "규칙 판정" })).toBeFocused();
+  await expect(page.getByRole("status").filter({ hasText: "검사 완료" })).toContainText("정보 부족 1건");
+  expect(requests).toEqual([{ plan_text: originalPlan, constraint_text: "" }]);
+  await expect(page.getByRole("region", { name: "구조화 입력" })).toHaveCount(0);
+  await expect(page.getByText("JSON 직접 입력", { exact: true })).toHaveCount(0);
+
+  const evidence = page.getByRole("button", { name: "계획 원문 본운동 20분" });
+  await evidence.click();
+  await expect(page.locator("mark").filter({ hasText: "본운동 20분" })).toBeFocused();
+  await page.getByRole("button", { name: "판정으로 돌아가기" }).click();
+  await expect(evidence).toBeFocused();
+
+  const changedPlan = "주 1회 실내 자전거";
+  await plan.fill(changedPlan);
+  const changedConditions = " \n ";
+  await conditions.fill(changedConditions);
+  await expect(page.getByText("아래는 이전 검사 결과입니다")).toBeVisible();
+  const source = page.getByRole("region", { name: "원문", exact: true });
+  await expect(source).toContainText("본운동 20분");
+  await expect(source).not.toContainText(changedPlan);
+  await run.click();
+  await expect(page.getByRole("alert")).toContainText("이 기기의 운동계획 해석 모델을 사용할 수 없습니다");
+  await expect(page.getByRole("alert")).toBeFocused();
+  await expect(page.getByRole("status").filter({ hasText: "판정 미실행" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "규칙 판정" })).toHaveCount(0);
+  expect(requests[1]).toEqual({ plan_text: changedPlan, constraint_text: changedConditions });
+
+  await example.check();
+  await expect(page.getByRole("combobox", { name: "예제 선택" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await ownPlan.check();
+  await expect(plan).toHaveValue(changedPlan);
+  await expect(conditions).toHaveValue(changedConditions);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("cancels a typed-plan request without applying a late result", async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/v1/audits/text", async (route) => {
+    await pending;
+    await route.fulfill({ json: textAudit }).catch(() => {});
+  });
+  try {
+    await page.goto("/");
+    await page.getByRole("radio", { name: "내 계획 검사" }).check();
+    const plan = page.getByRole("textbox", { name: "운동계획 (필수)" });
+    await plan.fill(textAudit.plan_text!);
+    const sent = page.waitForRequest((request) => request.url().endsWith("/api/v1/audits/text"));
+    await page.getByRole("button", { name: "검사 실행" }).click();
+    await sent;
+    await page.getByRole("button", { name: "결과 기다리기 중단" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "결과 대기 중단됨" })).toBeVisible();
+    await expect(page.getByText("로컬 모델이 처리 중이면 작업이 끝난 뒤 다시 검사할 수 있습니다.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "검사 실행" })).toBeFocused();
+    await expect(plan).toHaveValue(textAudit.plan_text!);
+  } finally {
+    release();
+  }
+  await page.unrouteAll({ behavior: "wait" });
+  await expect(page.getByRole("region", { name: "규칙 판정" })).toHaveCount(0);
 });
 
 test("recovers from a case load failure and handles an empty case list", async ({ page }) => {
@@ -231,40 +302,51 @@ test("recovers from a case load failure and handles an empty case list", async (
   await expect(page.getByRole("button", { name: "검사 실행" })).toBeDisabled();
 });
 
-test("clears a prior source jump when the replacement audit arrives", async ({ page }) => {
-  let release!: () => void;
-  const pending = new Promise<void>((resolve) => { release = resolve; });
-  await page.route("**/api/v1/audits/structured", async (route) => {
-    await pending;
-    await route.continue();
-  });
+test("moves from read-only example evidence to the text form without losing a draft", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("combobox", { name: "예제 선택" }).selectOption("demo-time-cap-01");
-  await page.getByRole("button", { name: "검사 실행" }).click();
-  await page.getByText("구조화 입력", { exact: true }).click();
-  await page.getByText("JSON 직접 입력", { exact: true }).click();
-  await page.getByRole("button", { name: "JSON 검사" }).click();
-  await expect(page.getByText("아래는 이전 검사 결과입니다")).toBeVisible();
-  await page.getByRole("button", { name: "계획 원문 본운동 20분", exact: true }).click();
-  await expect(page.getByRole("button", { name: "판정으로 돌아가기" })).toBeVisible();
-  release();
-  await expect(page.getByText("현재 결과의 출처는 직접 작성한 JSON입니다.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "판정으로 돌아가기" })).toHaveCount(0);
-  await expect(page.locator("mark")).toHaveCount(0);
+  const example = page.getByRole("radio", { name: "예제로 검사" });
+  const ownPlan = page.getByRole("radio", { name: "내 계획 검사" });
+  const run = page.getByRole("button", { name: "검사 실행" });
+  const enterPlan = page.getByRole("button", { name: "내 계획 입력하기" });
+  const original = page.getByRole("region", { name: "원문", exact: true });
+  const plan = page.getByRole("textbox", { name: "운동계획 (필수)" });
+  await expect(original).toContainText("주 3회 걷기");
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+  await expect(page.getByText(/JSON|구조화 값 수정|원문 편집/)).toHaveCount(0);
+  await run.click();
+  await expect(page.getByRole("heading", { name: "규칙 판정" })).toBeVisible();
+  await enterPlan.click();
+  await expect(ownPlan).toBeChecked();
+  await expect(plan).toBeFocused();
+  await expect(plan).toHaveValue("");
+  await expect(page.getByText(/JSON|구조화 값 수정|원문 편집/)).toHaveCount(0);
+  await plan.fill("내 운동계획 입력 중");
+  await example.check();
+  await expect(page.getByRole("heading", { name: "규칙 판정" })).toBeVisible();
+  await enterPlan.click();
+  await expect(plan).toBeFocused();
+  await expect(plan).toHaveValue("내 운동계획 입력 중");
 });
 
 test("keeps the original precision of a numeric violation in the UI", async ({ page }) => {
+  const result = textAudit.result!;
+  const audit: Audit = {
+    ...textAudit,
+    result: {
+      ...result,
+      findings: [{
+        rule_id: "INT-02", status: "violation", severity: "error",
+        basis: "scale_definition", field_paths: [],
+        facts: { kind: "rpe", value: 10.0001, unit: "rpe", lower: 0, upper: 10 },
+        message: "수치가 확인된 척도 범위를 벗어납니다.",
+      }],
+    },
+  };
+  await page.route("**/api/v1/audits/text", (route) => route.fulfill({ json: audit }));
   await page.goto("/");
-  await page.getByRole("combobox", { name: "예제 선택" }).selectOption("demo-rpe-01");
+  await page.getByRole("radio", { name: "내 계획 검사" }).check();
+  await page.getByRole("textbox", { name: "운동계획 (필수)" }).fill(textAudit.plan_text!);
   await page.getByRole("button", { name: "검사 실행" }).click();
-  await page.getByText("구조화 입력", { exact: true }).click();
-  await page.getByText("구조화 값 수정", { exact: true }).click();
-  await page.getByRole("combobox", { name: "필드" }).selectOption("plan.session.intensity");
-  await page.getByLabel("새 값 (JSON, 시간은 ms)").fill(JSON.stringify({
-    kind: "rpe", value: 10.0001, unit: "rpe", scale_name: "0-10",
-  }));
-  await page.getByLabel("수정 이유").fill("척도 상한과 가까운 강도 값");
-  await page.getByRole("button", { name: "수정 후 검사" }).click();
   await expect(page.getByRole("button", { name: /INT-02.*위반/ })).toHaveAttribute("aria-expanded", "true");
   const facts = page.locator("#finding-INT-02 .facts");
   await expect(facts).toContainText("강도 값10.0001");

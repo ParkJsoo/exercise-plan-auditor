@@ -7,14 +7,6 @@ export const statuses = {
   not_applicable: { label: "해당 없음", icon: "–" },
 } satisfies Record<Finding["status"], { label: string; icon: string }>;
 
-export const datumStatuses: Record<string, string> = {
-  known: "명시됨",
-  missing: "미기재",
-  unknown: "미정",
-  ambiguous: "모호함",
-  not_applicable: "해당 없음",
-};
-
 const fieldNames: Record<string, string> = {
   "constraints.max_session_elapsed_ms": "세션 가용 시간",
   "constraints.min_occurrences_per_week": "최소 주간 횟수",
@@ -114,15 +106,4 @@ export function HighlightedText({ value, spans }: { value: string; spans: Span[]
       <mark data-start={start} data-end={end} tabIndex={-1}>{chars.slice(start, end).join("")}</mark>
     </span>
   ))}{chars.slice(ranges.at(-1)!.end).join("")}</>;
-}
-
-export function stripEvidence(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(stripEvidence);
-  if (value !== null && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).filter(([key]) => key !== "evidence")
-        .map(([key, child]) => [key, stripEvidence(child)]),
-    );
-  }
-  return value;
 }

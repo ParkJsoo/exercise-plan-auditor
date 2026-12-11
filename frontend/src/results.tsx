@@ -1,58 +1,5 @@
 import type { Audit, Finding, RuleDefinition, Span } from "./api";
-import { datumStatuses, displayFact, elapsedLabel, fieldName, statuses } from "./presentation";
-
-const phases = { warmup: "준비", main: "본운동", cooldown: "정리", rest: "휴식" };
-
-function DatumStatus({ status }: { status: string }) {
-  return <span className="unresolved">{datumStatuses[status] ?? status}</span>;
-}
-
-export function Structure({ audit }: { audit: Audit | null }) {
-  const input = audit?.effective_input?.structure;
-  if (!input) return <p className="empty">검사가 완료되면 구조화 값과 계산식을 표시합니다.</p>;
-  const { constraints, plan } = input;
-  const session = plan.session;
-  const intensity = session.intensity.value;
-  const count = plan.occurrences_per_week.value;
-  const cap = constraints.max_session_elapsed_ms.value;
-  return <>
-    <dl className="data-list">
-      <div><dt>주간 횟수</dt><dd>{count == null ? <DatumStatus status={plan.occurrences_per_week.status} /> : `${count}회`}</dd></div>
-      <div><dt>가용 시간</dt><dd>{cap == null ? <DatumStatus status={constraints.max_session_elapsed_ms.status} /> : elapsedLabel(cap)}</dd></div>
-      <div><dt>활동</dt><dd>{session.activities.value?.join(", ") ?? <DatumStatus status={session.activities.status} />}</dd></div>
-      <div><dt>강도</dt><dd>{intensity ? [
-        intensity.kind === "hrmax_percent" ? "HRmax" : intensity.kind === "hrr_percent" ? "HRR" :
-          intensity.kind === "rpe" ? intensity.scale_name ?? "RPE" : null,
-        intensity.value,
-        intensity.unit === "rpe" ? null : intensity.unit,
-      ].filter((item) => item != null).join(" ") : <DatumStatus status={session.intensity.status} />}</dd></div>
-    </dl>
-    {session.stages.value && <ul className="stages">
-      {session.stages.value.map((stage, index) => <li key={index}>
-        <span>{phases[stage.phase]}</span>
-        {stage.kind === "fixed"
-          ? stage.duration_ms.value != null ? elapsedLabel(stage.duration_ms.value) : <DatumStatus status={stage.duration_ms.status} />
-          : <span>{stage.interval.repeats.value ?? "?"}회 × {stage.interval.work_ms.value != null
-            ? elapsedLabel(stage.interval.work_ms.value) : "?"} 운동</span>}
-      </li>)}
-    </ul>}
-    {audit?.result && <dl className="derivation">
-      <div><dt>세션 계산식</dt><dd>{audit.result.session_elapsed_ms.calculation}</dd></div>
-      <div><dt>주간 계산식</dt><dd>{audit.result.weekly_elapsed_ms.calculation}</dd></div>
-    </dl>}
-    {audit && Boolean(audit.overrides?.length) && <ul className="overrides">
-      {audit.overrides?.map((record) => <li key={record.override_id}>
-        <strong>{fieldName(record.field_path)} · 사용자 수정</strong>
-        <span>{record.reason}</span>
-        <code>{JSON.stringify(record.new_value)}</code>
-      </li>)}
-    </ul>}
-    <details className="json-details">
-      <summary>검사 입력 JSON 보기</summary>
-      <pre tabIndex={0}>{JSON.stringify(audit.effective_input?.structure, null, 2)}</pre>
-    </details>
-  </>;
-}
+import { displayFact, fieldName, statuses } from "./presentation";
 
 export function Findings({
   audit, findings, openRule, definitions, onToggle, onSource,
