@@ -253,3 +253,69 @@ test("강도 숫자는 확인한 척도 없이 동일한 뜻으로 처리하지 
     expect(blockers(user, changed).some((finding) => finding.title === "강도 척도 확인 필요")).toBe(false);
   }
 });
+
+
+test("확인된 재활 제한은 회원의 우선 목표를 바꿔도 해제되지 않는다", () => {
+  for (const goal of ["fitness", "body_composition", "strength", "hypertrophy"] as const) {
+    const user = { ...rehabMember(), goal };
+    user.rehab!.maxSessionsPerWeek = 2;
+    const plan = generatePlan(user, "2026-12-11", 1);
+    expect(plan.goal).toBe(goal);
+    expect(plan.sessions).toHaveLength(2);
+    expect(plan.sessions.every((session) => session.exercises.every((ex) => ["squat", "chair-squat"].includes(ex.cardId)))).toBe(true);
+    expect(blockers(user, plan)).toEqual([]);
+    const outside = editPlan(plan, (draft) => { draft.sessions[0].exercises.push(makeExercise("walk")); });
+    expect(blockers(user, outside).some((finding) => finding.title === "확인된 허용 운동 밖")).toBe(true);
+    expect(() => finalizePlan(user, outside, reviewPlan(user, outside), "확인자")).toThrow();
+    const session = plan.sessions[0], exercise = session.exercises[0];
+    const alternatives = proposeAlternatives(user, plan, { scope: "exercise", objective: "replace_exercise", sessionId: session.id, exerciseId: exercise.id, reason: "허용된 다른 변형", goal: "움직임 목적" });
+    expect(alternatives).toHaveLength(1);
+    expect(alternatives[0].plan.sessions[0].exercises[0].cardId).toBe("chair-squat");
+    expect(blockers(user, alternatives[0].plan)).toEqual([]);
+  }
+});
+
+test("재활 확인이 미완료인 경우 목표를 변경해도 일반 자동 구성으로 우회할 수 없다", () => {
+  const user = { ...rehabMember(), goal: "strength" as const };
+  user.rehab!.status = "unknown";
+  expect(() => generatePlan(user, "2026-12-11", 1)).toThrow("프로토콜");
+  const general = generatePlan({ ...user, rehab: null }, "2026-12-11", 1);
+  expect(blockers(user, general).some((finding) => finding.memberField === "rehab")).toBe(true);
+  expect(blockers(user, general).some((finding) => finding.title === "확인된 허용 운동 밖")).toBe(true);
+  expect(() => finalizePlan(user, general, reviewPlan(user, general), "확인자")).toThrow();
+});
+
+test("명시된 세션 단축 목표시간을 충족하는 후보만 제공한다", () => {
+  const user = { ...member(), goal: "fitness" as const, minutes: 45 }, plan = generatePlan(user, "2026-12-11", 1), session = plan.sessions[0];
+  for (const targetMinutes of [25, 20, 15, 20.1, 20.2, 20.3, 23.7]) {
+    const options = proposeAlternatives(user, plan, { scope: "session", objective: "shorten_session", targetMinutes, sessionId: session.id, reason: "수업 시간 조정", goal: "운동 종류·휴식 유지" });
+    expect(options).toHaveLength(1);
+    const after = options[0].plan.sessions[0];
+    expect(sessionMinutes(after)).toBeLessThanOrEqual(targetMinutes);
+    expect(after.exercises.map((ex) => [ex.cardId, ex.restSeconds])).toEqual(session.exercises.map((ex) => [ex.cardId, ex.restSeconds]));
+    expect(options[0].objective).toBe("shorten_session");
+    expect(options[0].targetMinutes).toBe(targetMinutes);
+    expect(options[0].plan.sessions.slice(1)).toEqual(plan.sessions.slice(1));
+  }
+  for (const targetMinutes of [0, -1, Number.NaN, 1, 60]) {
+    expect(proposeAlternatives(user, plan, { scope: "session", objective: "shorten_session", targetMinutes, sessionId: session.id, reason: "시간 조정", goal: "운동 종류 유지" })).toEqual([]);
+  }
+});
+
+test("지원하지 않는 자유 목적과 범위 불일치를 임의 단축으로 처리하지 않는다", () => {
+  const user = member(), plan = generatePlan(user, "2026-12-11", 1), session = plan.sessions[0];
+  expect(proposeAlternatives(user, plan, { scope: "session", objective: "manual", sessionId: session.id, reason: "시간 늘리기", goal: "운동 종류 유지" })).toEqual([]);
+  expect(proposeAlternatives(user, plan, { scope: "session", objective: "replace_exercise", sessionId: session.id, reason: "운동 변경", goal: "운동 종류 유지" })).toEqual([]);
+  expect(proposeAlternatives(user, plan, { scope: "week", objective: "reschedule_week", targetMinutes: 20, week: 0, reason: "시간 줄이기", goal: "회복 유지" })).toEqual([]);
+});
+
+test("세션 목표시간도 목표와 무관하게 남아 있는 재활 고정 용량을 줄일 수 없다", () => {
+  const user = { ...rehabMember(), goal: "strength" as const }, plan = generatePlan(user, "2026-12-11", 1), session = plan.sessions[0];
+  const request = { scope: "session" as const, objective: "shorten_session" as const, targetMinutes: 1, sessionId: session.id, reason: "시간 제한", goal: "허용 범위" };
+  expect(proposeAlternatives(user, plan, request)).toEqual([]);
+  user.rehab!.allowed[0].minSets = 1;
+  const permitted = proposeAlternatives(user, plan, request);
+  expect(permitted).toHaveLength(1);
+  expect(sessionMinutes(permitted[0].plan.sessions[0])).toBeLessThanOrEqual(1);
+  expect(blockers(user, permitted[0].plan)).toEqual([]);
+});
