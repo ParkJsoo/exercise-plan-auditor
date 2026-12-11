@@ -44,6 +44,16 @@ Changing any characters, spaces, or line endings in the source prevents replay o
 
 The API lists cases and rulesets (`GET /api/v1/cases`, `GET /api/v1/rulesets`), replays stored extractions (`POST /api/v1/audits`), and audits direct structured inputs (`POST /api/v1/audits/structured`). Replay verifies the source and response hashes and returns excerpt offsets in Unicode code points. Direct input evidence uses JSON Pointers.
 
+## Local AI extraction
+
+A model installed in Ollama can extract values from development or validation sources and pass them to the existing rules engine. The runner uses the dataset folder's `manifest.json` and the selected split's `cases.json`.
+
+```sh
+.venv/bin/python -m evals.llm_audit --corpus /path/to/corpus --split development --model YOUR_LOCAL_MODEL
+```
+
+Use `--split validation` for validation cases, `--case-id` to run one case, and `--port` for an Ollama server on a different local port. The runner records extraction and evidence failures as execution statuses. Run records are saved under `artifacts/llm-parser/` by default. [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs)
+
 ## Verify
 
 ```sh

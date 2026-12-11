@@ -44,6 +44,16 @@ npm --prefix frontend run dev
 
 API에는 가상 사례 및 규칙집 목록(`GET /api/v1/cases`, `GET /api/v1/rulesets`), 저장된 추출 응답 재생(`POST /api/v1/audits`), 직접 구조 입력(`POST /api/v1/audits/structured`)이 있습니다. 재생 경로는 원문과 응답 해시를 확인하고 Unicode 코드 포인트 기준 인용 위치를 반환합니다. 직접 입력의 출처는 JSON Pointer입니다.
 
+## 로컬 AI 원문 추출
+
+Ollama에 설치한 로컬 모델로 개발용 또는 검증용 원문을 구조화하고 기존 규칙 엔진에 전달할 수 있습니다. 실행기는 데이터셋 폴더의 `manifest.json`과 선택한 분할의 `cases.json`을 사용합니다.
+
+```sh
+.venv/bin/python -m evals.llm_audit --corpus /path/to/corpus --split development --model YOUR_LOCAL_MODEL
+```
+
+검증용 실행은 `--split validation`을 사용합니다. 한 사례를 확인하려면 `--case-id`를, 별도 포트의 Ollama를 사용하려면 `--port`를 지정합니다. 추출 또는 근거 검증에 실패하면 그 상태를 기록합니다. 실행 기록은 기본적으로 `artifacts/llm-parser/`에 저장됩니다. [Ollama 구조화 출력](https://docs.ollama.com/capabilities/structured-outputs)
+
 ## 검증
 
 ```sh

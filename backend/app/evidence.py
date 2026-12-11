@@ -6,7 +6,7 @@ from collections import defaultdict
 from decimal import Decimal
 from fractions import Fraction
 
-from .schemas import AuditInput, Datum, Model, Provenance, Quote, Span
+from .schemas import AuditInput, Datum, Model, Provenance, Quantity, Quote, Span
 
 
 def sha256(data: bytes) -> str:
@@ -57,8 +57,20 @@ def fields(value: Model | list, pointer: str = "", path: str = ""):
             yield from fields(child, f"{pointer}/{index}", f"{path}[{index}]")
 
 
+TIME_UNIT_MS = {"ms": 1, "s": 1000, "min": 60_000, "h": 3_600_000}
+
+
+def quantity_to_ms(quantity: Quantity) -> int:
+    multiplier = TIME_UNIT_MS.get(quantity.unit)
+    if multiplier is None:
+        raise EvidenceError("지원하는 시간 단위는 ms, s, min, h입니다.")
+    normalized = Fraction(Decimal(str(quantity.value))) * multiplier
+    if normalized.denominator != 1:
+        raise EvidenceError("시간을 정수 밀리초로 표현할 수 없습니다.")
+    return int(normalized)
+
+
 def validate_quantities(data: AuditInput, *, extracted: bool = False) -> None:
-    multipliers = {"ms": 1, "s": 1000, "min": 60_000, "h": 3_600_000}
     for path, _, datum in fields(data):
         if not path.endswith("_ms"):
             continue
@@ -67,8 +79,7 @@ def validate_quantities(data: AuditInput, *, extracted: bool = False) -> None:
             continue
         if quantity is None and not extracted:
             continue
-        multiplier = multipliers.get(quantity.unit) if quantity else None
-        if multiplier is None or Fraction(Decimal(str(quantity.value))) * multiplier != datum.value:
+        if quantity is None or quantity_to_ms(quantity) != datum.value:
             raise EvidenceError(f"{path}의 원래 단위와 밀리초 값이 일치하지 않습니다.")
 
 

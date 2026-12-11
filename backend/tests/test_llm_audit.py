@@ -1,0 +1,179 @@
+import json
+
+import httpx
+import pytest
+
+from backend.app.evidence import sha256, source_hash
+from backend.app.llm_parser import SCHEMA
+from backend.app.schemas import Case
+from evals.llm_audit import load_sources, local_model_digest, run, score_case
+from test_contract import CASES, fixture
+
+
+def source_case():
+    return next(case for case in CASES if case.case_id == "demo-time-cap-01")
+
+
+def model_answer():
+    def original_quantities(node):
+        if isinstance(node, list):
+            return [original_quantities(item) for item in node]
+        if not isinstance(node, dict):
+            return node
+        for key, value in node.items():
+            if key.endswith("_ms") and isinstance(value, dict) and value["status"] == "known":
+                value["value"] = value.pop("original_quantity")
+            else:
+                node[key] = original_quantities(value)
+        return node
+
+    return original_quantities(fixture(source_case().case_id).model_dump(mode="json"))
+
+
+def model_response(structured):
+    return {"done": True, "done_reason": "stop", "message": {"content": json.dumps(structured, ensure_ascii=False)}}
+
+
+def client_for(handler):
+    return httpx.Client(base_url="http://127.0.0.1:11434", transport=httpx.MockTransport(handler))
+
+
+def test_inference_receives_original_sources_and_passes_grounded_data_to_rules():
+    case = source_case()
+
+    def handler(request):
+        assert request.url.path == "/api/chat"
+        body = json.loads(request.content)
+        assert body["format"] == SCHEMA and body["stream"] is False
+        assert "tools" not in body
+        assert json.loads(body["messages"][1]["content"]) == {
+            "constraint_text": case.constraint_text, "plan_text": case.plan_text,
+        }
+        return httpx.Response(200, json=model_response(model_answer()))
+
+    with client_for(handler) as client:
+        result = score_case(client, "local-test", case)
+    assert result["pipeline_status"] == "completed"
+    assert result["result"]["session_elapsed_ms"]["value"] == 1_800_000
+    cap = result["extracted_snapshot"]["constraints"]["max_session_elapsed_ms"]
+    assert cap["value"] == 1_200_000
+    assert cap["original_quantity"] == {"value": 20, "unit": "min"}
+    finding = next(item for item in result["result"]["findings"] if item["rule_id"] == "TIME-02")
+    assert finding["status"] == "violation"
+    assert any(span["quote"] == "20분까지" for span in finding["evidence"])
+
+
+@pytest.mark.parametrize(("variant", "expected"), [
+    ("unreachable", "provider_error"),
+    ("incomplete", "incomplete"),
+    ("invalid_json", "parse_failed"),
+    ("missing_field", "schema_failed"),
+    ("unsupported_unit", "normalization_failed"),
+    ("false_quote", "evidence_failed"),
+    ("different_time_in_real_quote", "evidence_failed"),
+    ("different_count_in_real_quote", "evidence_failed"),
+    ("duplicate_numeric_key", "parse_failed"),
+])
+def test_parser_failure_never_emits_rule_results(variant, expected):
+    reply = model_answer()
+    cap = reply["constraints"]["max_session_elapsed_ms"]
+    if variant == "missing_field":
+        del reply["plan"]["occurrences_per_week"]
+    if variant == "unsupported_unit":
+        cap["value"]["unit"] = "weeks"
+    if variant == "false_quote":
+        cap["evidence"][0]["quote"] = "원문에 없는 인용"
+    if variant == "different_time_in_real_quote":
+        cap["value"]["value"] = 40
+    if variant == "different_count_in_real_quote":
+        reply["plan"]["occurrences_per_week"]["value"] = 4
+    envelope = model_response(reply)
+    if variant == "incomplete":
+        envelope["done_reason"] = "length"
+    if variant == "invalid_json":
+        envelope["message"]["content"] = "결과는 다음과 같습니다. {"
+    if variant == "duplicate_numeric_key":
+        envelope["message"]["content"] = envelope["message"]["content"].replace('"value": 20', '"value": 20, "value": 40', 1)
+
+    with client_for(lambda _request: httpx.Response(
+        503 if variant == "unreachable" else 200, json=envelope,
+    )) as client:
+        record = score_case(client, "local-test", source_case())
+    assert record["pipeline_status"] == expected
+    assert "result" not in record and "extracted_snapshot" not in record
+
+
+def test_an_unrecognized_time_label_does_not_interrupt_following_cases():
+    reply = model_answer()
+    cap = reply["constraints"]["max_session_elapsed_ms"]
+    cap["evidence"][0]["quote"] = "20 mın까지"
+    raw = source_case()
+    case = raw.model_copy(update={"constraint_text": raw.constraint_text.replace("20분", "20 mın")})
+    with client_for(lambda _request: httpx.Response(200, json=model_response(reply))) as client:
+        record = score_case(client, "local-test", case)
+    assert record["pipeline_status"] == "evidence_failed"
+    assert "result" not in record
+
+
+def write_fixture(tmp_path, case):
+    (tmp_path / "development").mkdir()
+    source = json.dumps([case.model_dump()]).encode()
+    (tmp_path / "development/cases.json").write_bytes(source)
+    meta = {
+        "scope": case.scope, "schema_version": "1.0.0",
+        "input_hash_algorithm": "utf8-length-prefix-sha256-v1", "dataset_version": case.dataset_version,
+        "splits": {"development": {
+            "sha256": {"cases.json": sha256(source)},
+            "cases": {case.case_id: {
+                "family_id": case.family_id,
+                "input_sha256": source_hash(case.constraint_text, case.plan_text),
+            }},
+        }},
+    }
+    (tmp_path / "manifest.json").write_text(json.dumps(meta))
+
+
+def test_source_loader_does_not_require_gold_or_open_holdout(tmp_path):
+    case = source_case()
+    write_fixture(tmp_path, case)
+    assert load_sources(tmp_path, "development") == [case]
+    with pytest.raises(ValueError, match="개발·검증 분할"):
+        load_sources(tmp_path, "holdout")
+    original = tmp_path / "development/cases.json"
+    original.write_bytes(original.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="해시"):
+        load_sources(tmp_path, "development")
+
+
+def test_mislabeled_case_never_reaches_parser(tmp_path):
+    holdout = Case.model_validate({**source_case().model_dump(), "split": "holdout"})
+    write_fixture(tmp_path, holdout)
+    with pytest.raises(ValueError, match="분할"):
+        load_sources(tmp_path, "development")
+
+
+def test_cloud_alias_is_rejected_even_when_the_name_looks_local():
+    with client_for(lambda _request: httpx.Response(200, json={
+        "models": [{"name": "local-test", "digest": "abc", "remote_model": "cloud-model"}],
+    })) as client:
+        with pytest.raises(ValueError, match="로컬 모델"):
+            local_model_digest(client, "local-test")
+
+
+def test_run_retains_status_and_ignores_provider_thinking(tmp_path):
+    envelope = model_response(model_answer())
+    envelope["message"]["thinking"] = "Do not include in audit artifacts."
+
+    def handler(request):
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": "local-test", "digest": "model-digest"}]})
+        return httpx.Response(200, json=envelope)
+
+    with client_for(handler) as client:
+        assert run(client, "local-test", [source_case()], tmp_path) == {"completed": 1}
+    directory, = tmp_path.iterdir()
+    manifest = json.loads((directory / "manifest.json").read_bytes())
+    assert manifest["model_digest"] == "model-digest"
+    assert manifest["split"] == "development"
+    assert json.loads((directory / "summary.json").read_bytes())["total"] == 1
+    assert "Do not include" not in (directory / "cases.jsonl").read_text()
