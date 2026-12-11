@@ -102,7 +102,7 @@ def ollama_schema() -> dict:
 
 
 SCHEMA = ollama_schema()
-PARSER_VERSION = "ollama-0.2.5"
+PARSER_VERSION = "ollama-0.2.6"
 CONTEXT_TOKENS = 8192
 OUTPUT_TOKENS = 1500
 PROMPT = """일반 성인의 유산소 운동계획을 검사하기 전에 원문을 구조화하세요.

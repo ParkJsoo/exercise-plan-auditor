@@ -25,6 +25,9 @@ def test_fixed_stages_preserve_original_order_and_different_units():
     ("마지막 휴식은 생략하지 않는다", "known", True),
     ("마지막 휴식은 포함할지 미정이다", "unknown", None),
     ("마지막 휴식 여부 미정", "unknown", None),
+    ("최종 세트 후에는 쉬지 않는다", "known", False),
+    ("마지막 운동 뒤 바로 쉬지 않는다", "known", False),
+    ("마지막 반복 뒤에는 휴식을 취한다", "known", True),
 ])
 def test_interval_repeats_and_final_rest_have_separate_evidence(final, status, included):
     text = f"주 3회 걷기. 준비 15초, 45초 운동과 20초 휴식을 2회 반복하고 {final}. 정리 2분."
@@ -42,6 +45,45 @@ def test_interval_repeats_and_final_rest_have_separate_evidence(final, status, i
 def test_optional_final_rest_is_not_fixed(final):
     text = f"준비 15초, 45초 운동과 20초 휴식을 2회 반복. 마지막 휴식은 {final}. 정리 2분."
     assert exact_stages(text) is None
+
+
+@pytest.mark.parametrize("final", [
+    "마지막 운동 뒤에는 쉰다, 아니면 바로 정리한다.",
+    "마지막 반복 뒤에는 휴식을 취한다. 마지막 세트 뒤 쉴지는 미정이다.",
+])
+def test_alternative_or_separate_unresolved_final_rest_is_not_fixed(final):
+    assert exact_stages(f"준비 15초. 운동 45초와 휴식 20초를 2회 반복한다. {final} 정리 2분.") is None
+
+
+def test_a_single_named_interval_with_explicitly_no_rest_keeps_its_shape():
+    plan = "준비 2분. 인터벌: 운동 75초를 1회만 실시하고 휴식 없이 마친다. 정리 1분."
+    value = exact_stages(plan)["value"][1]
+    assert value["kind"] == "interval"
+    assert value["interval"]["repeats"]["value"] == 1
+    assert value["interval"]["work_ms"]["value"] == {"value": 75, "unit": "s"}
+    assert value["interval"]["rest_ms"]["status"] == "not_applicable"
+    assert value["interval"]["includes_final_rest"]["value"] is False
+    assert exact_stages(plan.replace("1회만", "3회")) is None
+    assert exact_stages(plan.replace("마친다.", "마친다, 또는 2회 한다.")) is None
+
+
+def test_custom_scale_preserves_its_own_limits_and_literal_source():
+    phrase = "개인 강도 척도는 2~7점이며 점수는 8점이다."
+    parsed = exact_intensity(phrase)
+    assert parsed["value"] == {
+        "kind": "rpe", "value": 8, "unit": "rpe", "scale_name": "개인 강도 척도", "lower": 2, "upper": 7,
+    }
+    assert parsed["evidence"][0]["quote"] in phrase
+    assert exact_intensity(phrase.replace("8점", "8점 또는 5점")) is None
+    assert exact_intensity(phrase.replace("8점", "8점쯤")) is None
+    assert exact_intensity(phrase.replace("8점", "8점/10점")) is None
+
+
+def test_an_unrelated_weekly_alternative_does_not_hide_explicit_intensity():
+    parsed = exact_intensity("주 2회 또는 4회, 본운동 강도는 가볍게.")
+    assert parsed["value"]["kind"] == "qualitative"
+    assert exact_intensity("강도는 가볍게, 또는 힘들게 걷는다.") is None
+    assert exact_intensity("회복 주간에는 가볍게 걷는다, 보통은 더 힘들게 걷는다.") is None
 
 
 @pytest.mark.parametrize(("phrase", "kind", "amount", "scale"), [

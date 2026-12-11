@@ -32,11 +32,24 @@ INTERVAL = re.compile(
     rf"(?:휴식\s*(?P<rest_after>{TIME})|(?P<rest_before>{TIME})\s*휴식)"
     rf"\s*(?:를|을)?\s*(?P<count>{NUMBER})\s*회\s*반복", re.IGNORECASE,
 )
+NO_REST_INTERVAL = re.compile(
+    rf"인터벌(?:은|는)?\s*[:：]?\s*(?:운동\s*)?(?P<work_after>{TIME})\s*(?:운동)?(?:을|를)?\s*"
+    rf"(?P<count>{NUMBER})\s*회(?:만)?\s*(?:반복|실시|진행|한다|하고)(?:한다|하고|한\s*뒤)?"
+    r"[, ]*\s*(?P<no_rest>휴식\s*없이|쉬지\s*않고)\s*(?:끝낸다|마친다|다음\s*단계로\s*넘어간다)"
+    r"(?=[ \t]*(?:[.!;。\n]|$))",
+    re.IGNORECASE,
+)
+FINAL_ROUND = r"(?:마지막|최종)\s*(?:세트|운동|반복|구간|회차)(?:의|가|을|를)?\s*(?:뒤|후|직후|마친\s*뒤|끝난\s*뒤)"
 FINAL_REST = re.compile(
     r"(?:마지막|최종)\s*휴식(?:은|을|도)?\s*(?P<setting>"
     r"(?:(?:(?:포함|생략)\s*(?:할지|하는지|여부)|여부)\s*)?미정(?:이다|임)?|"
     r"(?:포함|생략|제외)하지\s*않(?:는다|음|다)|"
     r"(?:포함|생략|제외)(?:한다|함)?|불포함)(?=\s*(?:$|[,.!?;。]))"
+)
+FINAL_REST_ACTION = re.compile(
+    rf"{FINAL_ROUND}(?:에는|에|엔)?\s*(?:바로\s*)?(?P<setting>쉬지\s*않(?:는다|음|다)"
+    r"|쉬지\s*않고\s*(?:바로\s*)?정리(?:운동)?(?:를)?\s*(?:한다|시작한다)"
+    r"|휴식(?:은|이)?\s*없(?:다|음)|쉰다|휴식(?:을)?\s*(?:한다|취한다))(?=[ \t]*(?:$|[.!;。\n]))",
 )
 WEEKLY_COUNT = re.compile(rf"주(?:간)?\s*(?P<count>{NUMBER})\s*회")
 WEEK_SCOPE = (
@@ -112,6 +125,12 @@ TOTAL_LABEL = re.compile(r"합계|총\s*$|누적|모두\s*합[쳐해]|합치면"
 TOTAL_LIMIT = re.compile(r"목표|상한|하한|최대|최소|제한")
 WEEKLY_OR_SESSION_SCOPE = re.compile(rf"(?P<weekly>{WEEK_SCOPE})|세션|회당|매회|매번|한\s*번|{PHASE}", re.IGNORECASE)
 INTENSITIES = (
+    (re.compile(
+        rf"(?P<scale>(?:자체|개인|사용자\s*정의)\s*(?:강도\s*)?척도)(?:는|의|에서)?\s*[:：]?\s*"
+        rf"(?:범위(?:는|가)?\s*)?(?P<lower>{NUMBER})\s*점?\s*(?:~|∼|–|—|부터|-)\s*(?P<upper>{NUMBER})\s*점?"
+        rf"\s*(?:까지)?\s*(?:이며|이고|에서|[.,;])?\s*(?:본운동\s*)?(?:설정|기록|강도|수치|값|점수)(?:은|는|로)?\s*"
+        rf"(?P<num>{NUMBER})\s*점(?:이다|입니다|으로\s*적었다)?(?=[ \t]*(?:$|[.!;。\n]))",
+    ), "custom_scale"),
     (re.compile(rf"(?P<basis>HRmax|HRR|심박수)(?:의)?\s*(?P<num>{NUMBER})\s*%", re.IGNORECASE),
      "percent"),
     (re.compile(
@@ -300,25 +319,40 @@ def unique_measure(
 
 
 def final_rest(text: str) -> dict | None:
-    matches = list(FINAL_REST.finditer(text))
+    matches = sorted(
+        [*FINAL_REST.finditer(text), *FINAL_REST_ACTION.finditer(text)], key=lambda match: match.start(),
+    )
     if not matches:
-        return None if re.search(r"(?:마지막|최종)\s*휴식", text) else missing()
+        return None if re.search(rf"(?:마지막|최종)\s*휴식|{FINAL_ROUND}", text) else missing()
+    if any(
+        not any(match.start() <= reference.start() < match.end() for match in matches)
+        for reference in re.finditer(rf"(?:마지막|최종)\s*휴식|{FINAL_ROUND}", text)
+    ):
+        return None
     detail = matches[0]
-    state = detail["setting"]
-    if any(other["setting"] != state for other in matches[1:]):
+
+    def included(match):
+        state = match["setting"]
+        if "미정" in state:
+            return None
+        if match.re is FINAL_REST_ACTION:
+            return "않" not in state and "없" not in state
+        return state in ("포함", "포함한다", "포함함") or state.startswith(("생략하지", "제외하지"))
+
+    value = included(detail)
+    if any(included(other) != value for other in matches[1:]):
         return {
             "status": "ambiguous", "value": None, "reason": "마지막 휴식 포함 여부가 여러 가지로 쓰였습니다.",
             "evidence": [known(text, item.span(), None)["evidence"][0] for item in matches],
         }
-    if "미정" in state:
+    if value is None:
         result = known(text, detail.span(), None)
         return {**result, "status": "unknown", "reason": "최종 휴식의 포함 여부가 미정입니다."}
-    included = state in ("포함", "포함한다", "포함함") or state.startswith(("생략하지", "제외하지"))
-    return known(text, detail.span(), included)
+    return known(text, detail.span(), value)
 
 
 def exact_stages(text: str) -> dict | None:
-    intervals = list(INTERVAL.finditer(text))
+    intervals = [*INTERVAL.finditer(text), *NO_REST_INTERVAL.finditer(text)]
     if len(intervals) > 1:
         return None
     interval = intervals[0] if intervals else None
@@ -340,12 +374,20 @@ def exact_stages(text: str) -> dict | None:
         last = final_rest(text)
         if last is None:
             return None
-        work = "work_after" if interval["work_after"] is not None else "work_before"
-        rest = "rest_after" if interval["rest_after"] is not None else "rest_before"
+        if interval.re is NO_REST_INTERVAL:
+            if number(interval["count"]) != 1 or last["status"] != "missing":
+                return None
+            work = "work_after"
+            rest = {"status": "not_applicable", "value": None, "reason": "한 번의 운동만 하고 휴식 없이 끝납니다."}
+            last = known(text, interval.span("no_rest"), False)
+        else:
+            work = "work_after" if interval["work_after"] is not None else "work_before"
+            rest_group = "rest_after" if interval["rest_after"] is not None else "rest_before"
+            rest = known(text, interval.span(rest_group), time_value(interval[rest_group]))
         stages.append((interval.span(), {"kind": "interval", "phase": "main", "interval": {
             "repeats": known(text, interval.span(), number(interval["count"])),
             "work_ms": known(text, interval.span(work), time_value(interval[work])),
-            "rest_ms": known(text, interval.span(rest), time_value(interval[rest])),
+            "rest_ms": rest,
             "includes_final_rest": last,
         }}))
     phases = [stage["phase"] for _, stage in stages]
@@ -367,11 +409,15 @@ def exact_intensity(text: str) -> dict | None:
             start, end = match.span()
             if any(start < other_end and other_start < end for (other_start, other_end), _ in found):
                 continue
-            left, right = statement(text, match)
+            left, right = statement(text, match, CLAUSE_END if kind == "qualitative" else SENTENCE_END)
             if not exact_value(left, right) or CONTRAST.search(left + right) or re.search(r"준비|정리", left + right):
                 continue
-            if kind == "qualitative" and not re.search(r"강도|본운동|진행", left + right + match[0]):
-                continue
+            if kind == "qualitative":
+                _, sentence_tail = statement(text, match)
+                if not re.search(r"강도|본운동|진행|걷는다|달린다|운동한다", left + right + match[0]):
+                    continue
+                if re.search(r"(?:,|[·])\s*(?:또는|아니면|아니라|대신|보통은|평소에는|다른\s*날)", sentence_tail):
+                    continue
             if kind == "percent":
                 basis = {"hrmax": "hrmax_percent", "hrr": "hrr_percent"}.get(match["basis"].lower(), "unspecified")
                 value = {"kind": basis, "value": number(match["num"]), "unit": "%"}
@@ -379,8 +425,10 @@ def exact_intensity(text: str) -> dict | None:
                 value = {"kind": kind, "value": match[0], "unit": None}
             else:
                 value = {"kind": "rpe", "value": number(match["num"]), "unit": "rpe"}
-                if kind == "scale":
+                if kind in {"scale", "custom_scale"}:
                     value["scale_name"] = match["scale"]
+                if kind == "custom_scale":
+                    value.update(lower=number(match["lower"]), upper=number(match["upper"]))
             found.append(((start, end), value))
     if len(found) == 1:
         span, value = found[0]
