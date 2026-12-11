@@ -1,12 +1,14 @@
-import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import type { Audit } from "../src/api";
 
-test("fixture audit highlights the original Korean spans and exports reproducible results", async ({ page }) => {
+test("fixture audit shows source evidence and retains reproducible API results", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.getByRole("combobox", { name: "예제 선택" }).selectOption({ label: "20분 제한 · 초과" });
+  const response = page.waitForResponse((result) => result.url().endsWith("/api/v1/audits"));
   await page.getByRole("button", { name: "검사 실행" }).click();
   await expect(page.getByRole("status").filter({ hasText: "검사 완료" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /다운로드/ })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "검사 요약" })).toContainText("30분");
   const firstFinding = page.locator(".finding-button").first();
   await expect(firstFinding).toContainText("TIME-02");
@@ -33,19 +35,12 @@ test("fixture audit highlights the original Korean spans and exports reproducibl
   await expect(page.locator("mark").filter({ hasText: "세션 전체 30분" })).toBeFocused();
   await expect(page.getByRole("button", { name: "위반 1" })).toBeVisible();
 
-  const download = page.waitForEvent("download");
-  const exportButton = page.getByRole("button", { name: "결과 JSON 다운로드" });
-  await exportButton.click();
-  const file = await download;
-  expect(file.suggestedFilename()).toMatch(/^audit-demo-time-cap-01-[a-f0-9]{12}\.json$/);
-  await expect(exportButton).toBeFocused();
-  await expect(page.getByRole("status").filter({ hasText: "다운로드" })).toContainText("다운로드를 시작했습니다");
-  const body = JSON.parse(await readFile(await file.path(), "utf-8"));
+  const body: Audit = await (await response).json();
   expect(body.synthetic).toBe(true);
   expect(body.pipeline_status).toBe("completed");
-  expect(body.extracted_snapshot.input_sha256).toBe(body.input_sha256);
-  expect(body.result.findings).toHaveLength(10);
-  expect(body.result.findings.find((finding: { rule_id: string }) => finding.rule_id === "TIME-02").facts)
+  expect(body.extracted_snapshot?.input_sha256).toBe(body.input_sha256);
+  expect(body.result?.findings).toHaveLength(10);
+  expect(body.result?.findings.find((finding) => finding.rule_id === "TIME-02")?.facts)
     .toEqual({ max_session_elapsed_ms: 1200000, session_elapsed_ms: 1800000 });
 });
 
@@ -65,7 +60,6 @@ test("distinguishes normal, missing information, rest applicability, and extract
   await page.getByRole("button", { name: "검사 실행" }).click();
   await expect(page.getByRole("alert")).toContainText("중간에 끝난");
   await expect(page.getByRole("status").filter({ hasText: "추출 실패" })).toContainText("판정 미실행");
-  await expect(page.getByRole("button", { name: "결과 JSON 다운로드" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /TIME-02/ })).toHaveCount(0);
 });
 
@@ -135,7 +129,7 @@ test("modified original rejects a stale replay, while a structure correction pre
   await expect(page.getByText("아래는 이전 검사 결과입니다")).toBeVisible();
   await page.getByRole("button", { name: "검사 실행" }).click();
   await expect(page.getByRole("alert")).toContainText("일치하는 저장 추출 응답이 없습니다");
-  await expect(page.getByRole("button", { name: "결과 JSON 다운로드" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "규칙 판정" })).toHaveCount(0);
 
   await page.getByText("JSON 직접 입력", { exact: true }).click();
   await page.getByRole("button", { name: "JSON 검사" }).click();
@@ -144,7 +138,7 @@ test("modified original rejects a stale replay, while a structure correction pre
   await expect(page.getByText("현재 결과의 출처는 직접 작성한 JSON입니다.")).toBeVisible();
   const structure = page.getByRole("textbox", { name: "구조화 JSON", exact: true });
   await structure.fill(`${await structure.inputValue()} `);
-  await expect(page.getByRole("button", { name: "결과 JSON 다운로드" })).toHaveCount(0);
+  await expect(page.getByText("아래는 이전 검사 결과입니다")).toBeVisible();
 });
 
 test("cancels an in-flight audit and a late response does not replace the new result", async ({ page }) => {
@@ -168,7 +162,7 @@ test("cancels an in-flight audit and a late response does not replace the new re
   await started;
   await page.getByRole("button", { name: "검사 취소", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "검사 취소됨" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "결과 JSON 다운로드" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "규칙 판정" })).toHaveCount(0);
   await page.getByRole("combobox", { name: "예제 선택" }).selectOption({ label: "20분 제한 · 충족" });
   await page.getByRole("button", { name: "검사 실행" }).click();
   await expect(page.getByRole("button", { name: "위반 0" })).toBeVisible();

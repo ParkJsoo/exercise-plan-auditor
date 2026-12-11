@@ -1,4 +1,4 @@
-import type { Audit, Derived, Finding, Span } from "./api";
+import type { Derived, Finding, Span } from "./api";
 
 export const statuses = {
   violation: { label: "위반", icon: "×" },
@@ -125,14 +125,4 @@ export function stripEvidence(value: unknown): unknown {
     );
   }
   return value;
-}
-
-export function downloadAudit(audit: Audit) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(audit, null, 2)], { type: "application/json" }));
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  const caseName = audit.case_id.replace(/[^a-z0-9_-]+/gi, "-");
-  anchor.download = `audit-${caseName}-${audit.run_id.slice(0, 12)}.json`;
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

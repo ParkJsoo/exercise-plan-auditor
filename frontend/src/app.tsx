@@ -5,7 +5,7 @@ import {
   type Audit, type DemoCase, type Finding, type OverrideRequest, type RuleDefinition, type Span,
   type StructuredRequest,
 } from "./api";
-import { downloadAudit, duration, fieldName, HighlightedText, statuses, stripEvidence } from "./presentation";
+import { duration, fieldName, HighlightedText, statuses, stripEvidence } from "./presentation";
 import { Findings, Structure } from "./results";
 
 type Draft = { constraint_text: string; plan_text: string };
@@ -31,7 +31,6 @@ export function App() {
   const [openRule, setOpenRule] = useState<string | null>(null);
   const [filter, setFilter] = useState<Finding["status"] | null>(null);
   const [focusedEvidence, setFocusedEvidence] = useState<Span | null>(null);
-  const [exportedRun, setExportedRun] = useState<string | null>(null);
   const [structureText, setStructureText] = useState("");
   const [auditedStructureText, setAuditedStructureText] = useState<string | null>(null);
   const [acceptedOverrides, setAcceptedOverrides] = useState<OverrideRequest[]>([]);
@@ -103,7 +102,6 @@ export function App() {
     setOpenRule(null);
     setFilter(null);
     clearEvidence();
-    setExportedRun(null);
     setStructureText("");
     setAuditedStructureText(null);
     setAcceptedOverrides([]);
@@ -119,7 +117,6 @@ export function App() {
     setError("");
     setPhase("running");
     clearEvidence();
-    setExportedRun(null);
     try {
       const next = await execute(controller.signal);
       if (request.current !== controller) return;
@@ -288,14 +285,6 @@ export function App() {
         {result && audit && <section className="panel results-panel" aria-labelledby="results-heading">
           <div className="panel-heading">
             <h2 id="results-heading" ref={resultsHeading} tabIndex={-1}>규칙 판정</h2>
-            {!isPrevious && phase === "completed" &&
-              <button className="secondary export" type="button" onClick={() => {
-                downloadAudit(audit);
-                setExportedRun(audit.run_id);
-              }}>결과 JSON 다운로드</button>}
-          </div>
-          <div className="export-feedback" role="status">
-            {!isPrevious && exportedRun === audit.run_id && "검사 결과 JSON 다운로드를 시작했습니다."}
           </div>
           <section className="metrics" aria-label="검사 요약">
             <div><span>세션 경과 시간</span><strong>{duration(result.session_elapsed_ms)}</strong></div>
