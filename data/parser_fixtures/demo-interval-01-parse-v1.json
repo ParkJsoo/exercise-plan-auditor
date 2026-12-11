@@ -1,0 +1,222 @@
+{
+  "constraints": {
+    "max_session_elapsed_ms": {
+      "status": "missing",
+      "value": null
+    },
+    "min_occurrences_per_week": {
+      "status": "missing",
+      "value": null
+    },
+    "max_occurrences_per_week": {
+      "status": "missing",
+      "value": null
+    },
+    "unavailable_equipment": {
+      "status": "known",
+      "value": [
+        "트레드밀"
+      ],
+      "evidence": [
+        {
+          "source_id": "constraint_text",
+          "quote": "트레드밀은 이용할 수 없다"
+        }
+      ]
+    },
+    "excluded_activities": {
+      "status": "known",
+      "value": [
+        "수영"
+      ],
+      "evidence": [
+        {
+          "source_id": "constraint_text",
+          "quote": "수영은 제외"
+        }
+      ]
+    }
+  },
+  "plan": {
+    "occurrences_per_week": {
+      "status": "known",
+      "value": 2,
+      "evidence": [
+        {
+          "source_id": "plan_text",
+          "quote": "주 2회"
+        }
+      ]
+    },
+    "declared_weekly_elapsed_ms": {
+      "status": "known",
+      "value": 1200000,
+      "evidence": [
+        {
+          "source_id": "plan_text",
+          "quote": "주간 전체 20분"
+        }
+      ],
+      "original_quantity": {
+        "value": 20,
+        "unit": "min"
+      }
+    },
+    "session": {
+      "stages": {
+        "status": "known",
+        "value": [
+          {
+            "kind": "fixed",
+            "phase": "warmup",
+            "duration_ms": {
+              "status": "known",
+              "value": 120000,
+              "evidence": [
+                {
+                  "source_id": "plan_text",
+                  "quote": "준비 2분"
+                }
+              ],
+              "original_quantity": {
+                "value": 2,
+                "unit": "min"
+              }
+            }
+          },
+          {
+            "kind": "interval",
+            "phase": "main",
+            "interval": {
+              "repeats": {
+                "status": "known",
+                "value": 3,
+                "evidence": [
+                  {
+                    "source_id": "plan_text",
+                    "quote": "3회 반복"
+                  }
+                ]
+              },
+              "work_ms": {
+                "status": "known",
+                "value": 60000,
+                "evidence": [
+                  {
+                    "source_id": "plan_text",
+                    "quote": "운동 60초"
+                  }
+                ],
+                "original_quantity": {
+                  "value": 60,
+                  "unit": "s"
+                }
+              },
+              "rest_ms": {
+                "status": "known",
+                "value": 30000,
+                "evidence": [
+                  {
+                    "source_id": "plan_text",
+                    "quote": "휴식 30초"
+                  }
+                ],
+                "original_quantity": {
+                  "value": 30,
+                  "unit": "s"
+                }
+              },
+              "includes_final_rest": {
+                "status": "known",
+                "value": false,
+                "evidence": [
+                  {
+                    "source_id": "plan_text",
+                    "quote": "마지막 휴식은 생략"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "kind": "fixed",
+            "phase": "cooldown",
+            "duration_ms": {
+              "status": "known",
+              "value": 120000,
+              "evidence": [
+                {
+                  "source_id": "plan_text",
+                  "quote": "정리 2분"
+                }
+              ],
+              "original_quantity": {
+                "value": 2,
+                "unit": "min"
+              }
+            }
+          }
+        ],
+        "evidence": [
+          {
+            "source_id": "plan_text",
+            "quote": "준비 2분. 운동 60초, 휴식 30초를 3회 반복하되 마지막 휴식은 생략한다. 정리 2분"
+          }
+        ]
+      },
+      "declared_elapsed_ms": {
+        "status": "known",
+        "value": 480000,
+        "evidence": [
+          {
+            "source_id": "plan_text",
+            "quote": "세션 전체 8분"
+          }
+        ],
+        "original_quantity": {
+          "value": 8,
+          "unit": "min"
+        }
+      },
+      "activities": {
+        "status": "known",
+        "value": [
+          "달리기"
+        ],
+        "evidence": [
+          {
+            "source_id": "plan_text",
+            "quote": "달리기"
+          }
+        ]
+      },
+      "required_equipment": {
+        "status": "known",
+        "value": [
+          "트레드밀"
+        ],
+        "evidence": [
+          {
+            "source_id": "plan_text",
+            "quote": "트레드밀이 필요"
+          }
+        ]
+      },
+      "intensity": {
+        "status": "known",
+        "value": {
+          "kind": "rpe",
+          "value": 12,
+          "unit": "rpe",
+          "scale_name": "Borg CR10"
+        },
+        "evidence": [
+          {
+            "source_id": "plan_text",
+            "quote": "Borg CR10 척도로 12"
+          }
+        ]
+      }
+    }
+  }
+}

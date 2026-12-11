@@ -1,7 +1,9 @@
 {
   "dataset_version": "0.1.0",
   "development": [
-    "walk-session-01"
+    "walk-session-01",
+    "interval-treadmill-01",
+    "rest-week-01"
   ],
   "validation": [],
   "holdout": []

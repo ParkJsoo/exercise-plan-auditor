@@ -1,0 +1,20 @@
+{
+  "version": "0.1.0",
+  "scope": "adult_nonclinical_aerobic_v1",
+  "rules": [
+    {"id":"DATA-01","version":"1.0.0","name":"입력 정합성","basis":"input_contract","required_fields":["plan.occurrences_per_week","plan.session.stages"],"applicability":"supplied_operands","source_ids":["input"],"test_case_ids":["demo-interval-01","demo-rest-week-01"]},
+    {"id":"TIME-01","version":"1.0.0","name":"세션 시간 합계","basis":"arithmetic","required_fields":["plan.session.declared_elapsed_ms","derived.session_elapsed_ms"],"applicability":"active_session_with_declared_elapsed","source_ids":["plan_text"],"test_case_ids":["demo-time-fit-01","demo-interval-01"]},
+    {"id":"TIME-02","version":"1.0.0","name":"세션 가용 시간","basis":"explicit_constraint","required_fields":["constraints.max_session_elapsed_ms","derived.session_elapsed_ms"],"applicability":"active_session_with_time_limit","source_ids":["constraint_text","plan_text"],"test_case_ids":["demo-time-fit-01","demo-time-cap-01"]},
+    {"id":"TIME-03","version":"1.0.0","name":"주간 시간 합계","basis":"arithmetic","required_fields":["plan.declared_weekly_elapsed_ms","derived.weekly_elapsed_ms"],"applicability":"declared_weekly_elapsed","source_ids":["plan_text"],"test_case_ids":["demo-interval-01","demo-rest-week-01"]},
+    {"id":"FREQ-01","version":"1.0.0","name":"주간 횟수 제약","basis":"explicit_constraint","required_fields":["plan.occurrences_per_week"],"applicability":"explicit_frequency_bound","source_ids":["constraint_text","plan_text"],"test_case_ids":["demo-rest-week-01"]},
+    {"id":"EQUIP-01","version":"1.0.0","name":"장비 제약","basis":"explicit_constraint","required_fields":["plan.session.required_equipment","constraints.unavailable_equipment"],"applicability":"active_session_with_equipment_exclusion","source_ids":["constraint_text","plan_text"],"test_case_ids":["demo-interval-01"]},
+    {"id":"TYPE-01","version":"1.0.0","name":"활동 제약","basis":"explicit_constraint","required_fields":["plan.session.activities","constraints.excluded_activities"],"applicability":"active_session_with_activity_exclusion","source_ids":["constraint_text","plan_text"],"test_case_ids":["demo-interval-01"]},
+    {"id":"INT-01","version":"1.0.0","name":"강도 기준 식별","basis":"scale_definition","required_fields":["plan.session.intensity"],"applicability":"active_session_with_numeric_intensity","source_ids":["plan_text"],"test_case_ids":["demo-rpe-01","demo-interval-01"]},
+    {"id":"INT-02","version":"1.0.0","name":"강도 단위·범위","basis":"scale_definition","required_fields":["plan.session.intensity"],"applicability":"active_session_with_identifiable_numeric_intensity","source_ids":["plan_text","borg_rpe","borg_cr10"],"test_case_ids":["demo-rpe-01","demo-interval-01"]},
+    {"id":"COMPLETE-01","version":"1.0.0","name":"최소 계획정보","basis":"input_contract","required_fields":["plan.occurrences_per_week"],"applicability":"active_session_or_rest_week","source_ids":["plan_text"],"test_case_ids":["demo-rpe-01","demo-rest-week-01"]}
+  ],
+  "sources": {
+    "borg_rpe": "https://borgperception.se/products/",
+    "borg_cr10": "https://borgperception.se/cr10stinstr/"
+  }
+}

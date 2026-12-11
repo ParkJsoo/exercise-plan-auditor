@@ -37,5 +37,31 @@
     "review_status": "author_checked",
     "dataset_version": "0.1.0",
     "split": "development"
+  },
+  {
+    "case_id": "demo-interval-01",
+    "family_id": "interval-treadmill-01",
+    "title": "인터벌 · 장비 및 주간 합계",
+    "synthetic": true,
+    "scope": "adult_nonclinical_aerobic_v1",
+    "constraint_text": "트레드밀은 이용할 수 없다. 수영은 제외한다.",
+    "plan_text": "주 2회 달리기. 트레드밀이 필요하다. 준비 2분. 운동 60초, 휴식 30초를 3회 반복하되 마지막 휴식은 생략한다. 정리 2분. 세션 전체 8분이며 주간 전체 20분이다. 본운동 강도는 Borg CR10 척도로 12다.",
+    "origin": "synthetic_project_authored_with_ai",
+    "review_status": "author_checked",
+    "dataset_version": "0.1.0",
+    "split": "development"
+  },
+  {
+    "case_id": "demo-rest-week-01",
+    "family_id": "rest-week-01",
+    "title": "휴식 주 · 최소 횟수 제약",
+    "synthetic": true,
+    "scope": "adult_nonclinical_aerobic_v1",
+    "constraint_text": "이 주에 주 1회 이상을 계획한다.",
+    "plan_text": "이번 주는 쉬는 주로 주 0회, 주간 전체 0분이다.",
+    "origin": "synthetic_project_authored_with_ai",
+    "review_status": "author_checked",
+    "dataset_version": "0.1.0",
+    "split": "development"
   }
 ]

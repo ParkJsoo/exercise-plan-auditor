@@ -66,6 +66,15 @@ class Intensity(Model):
     upper: Number | None = None
     scale_definition_id: Text | None = None
 
+    @model_validator(mode="after")
+    def consistent_value_type(self) -> Self:
+        if self.kind == "qualitative":
+            if not isinstance(self.value, str) or not self.value.strip():
+                raise ValueError("Qualitative intensity requires a nonblank description.")
+        elif isinstance(self.value, str):
+            raise ValueError("A numeric intensity requires a number. Use the field status for missing values.")
+        return self
+
 
 class FixedStage(Model):
     kind: Literal["fixed"]

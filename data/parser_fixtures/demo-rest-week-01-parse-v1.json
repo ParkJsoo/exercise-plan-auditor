@@ -1,0 +1,78 @@
+{
+  "constraints": {
+    "max_session_elapsed_ms": {
+      "status": "missing",
+      "value": null
+    },
+    "min_occurrences_per_week": {
+      "status": "known",
+      "value": 1,
+      "evidence": [
+        {
+          "source_id": "constraint_text",
+          "quote": "주 1회 이상"
+        }
+      ]
+    },
+    "max_occurrences_per_week": {
+      "status": "missing",
+      "value": null
+    },
+    "unavailable_equipment": {
+      "status": "missing",
+      "value": null
+    },
+    "excluded_activities": {
+      "status": "missing",
+      "value": null
+    }
+  },
+  "plan": {
+    "occurrences_per_week": {
+      "status": "known",
+      "value": 0,
+      "evidence": [
+        {
+          "source_id": "plan_text",
+          "quote": "주 0회"
+        }
+      ]
+    },
+    "declared_weekly_elapsed_ms": {
+      "status": "known",
+      "value": 0,
+      "evidence": [
+        {
+          "source_id": "plan_text",
+          "quote": "주간 전체 0분"
+        }
+      ],
+      "original_quantity": {
+        "value": 0,
+        "unit": "min"
+      }
+    },
+    "session": {
+      "stages": {
+        "status": "missing",
+        "value": null
+      },
+      "declared_elapsed_ms": {
+        "status": "missing",
+        "value": null
+      },
+      "activities": {
+        "status": "missing",
+        "value": null
+      },
+      "required_equipment": {
+        "status": "missing",
+        "value": null
+      },
+      "intensity": {
+        "status": "missing",
+        "value": null
+      }
+    }
+  }
+}
