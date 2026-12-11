@@ -1,0 +1,255 @@
+import { expect, test } from "@playwright/test";
+import {
+  addDays, applyAlternative, blankMember, editPlan, emptyPlan, filterSessions, finalizePlan, generatePlan,
+  makeExercise, proposeAlternatives, restorePlan, reviewIsCurrent, reviewPlan, sessionMinutes, totals,
+  type Fact, type Member, type Plan, type Rehab,
+} from "../src/studio/model";
+
+const confirmed = (value: string): Fact => ({ status: "confirmed", value, source: "합성 확인 기록", confirmedAt: "2026-12-11" });
+function member(): Member {
+  return { ...blankMember(), age: 32, goal: "hypertrophy", experience: "입문", activity: "주 2회 걷기",
+    equipment: ["의자", "밴드", "덤벨"], daysPerWeek: 3, minutes: 35, information: confirmed("본인과 확인"),
+    health: { ...confirmed(""), status: "not_applicable" }, restrictions: { ...confirmed(""), status: "not_applicable" } };
+}
+function rehabMember(): Member {
+  const user = member(); user.goal = "rehab";
+  const allowed = (exerciseId: string) => ({ exerciseId, sets: 2, reps: 6, minutes: null, restSeconds: 60,
+    intensity: "담당자 확인: 0~10 노력 척도 3", instructions: "확인된 범위에서만 수행", load: "외부 부하 없음", adjustment: "통증이 새로 생기면 중단" });
+  user.rehab = { status: "confirmed", protocol: "합성 테스트용 허용표", version: "1", source: "합성 담당자 확인표", stage: "확인된 현 단계",
+    functionalStatus: "수행 동작 직접 확인", restrictions: "확인된 목록 밖의 동작 금지", progression: "기능 재확인 후 담당자가 변경", confirmedBy: "합성 확인자", confirmedAt: "2026-12-11", maxSessionsPerWeek: 3, allowed: [allowed("squat"), allowed("chair-squat")] };
+  return user;
+}
+const blockers = (user: Member, plan: Plan) => reviewPlan(user, plan).findings.filter((finding) => finding.blocking);
+
+test("완전한 성인 입력의 목표별 초안은 확인한 시간·횟수·장비를 지킨다", () => {
+  for (const goal of ["fitness", "body_composition", "strength", "hypertrophy"] as const) {
+    for (const minutes of [15, 25, 40]) {
+      const user = { ...member(), goal, minutes };
+      const plan = generatePlan(user, "2026-12-30", 4);
+      expect(plan.sessions).toHaveLength(12);
+      expect(blockers(user, plan)).toEqual([]);
+      expect(plan.sessions.every((session) => sessionMinutes(session) <= minutes)).toBe(true);
+      expect(plan.sessions.flatMap((session) => session.exercises).every((ex) => ex.equipment === "맨몸" || user.equipment.includes(ex.equipment))).toBe(true);
+    }
+  }
+  expect(() => generatePlan({ ...member(), minutes: 2 }, "2026-12-11", 1)).toThrow("후보가 없습니다");
+});
+
+test("회원 사실을 케이스의 기본값으로 확인 처리하지 않는다", () => {
+  const user = blankMember();
+  expect(user.information.status).toBe("unknown");
+  expect(() => generatePlan(user, "2026-12-11", 1)).toThrow();
+  const manual = emptyPlan(user, "2026-12-11");
+  expect(blockers(user, manual).some((finding) => finding.memberField === "information")).toBe(true);
+  expect(blockers({ ...member(), information: { ...confirmed("확인"), status: "conflict" } }, generatePlan(member(), "2026-12-11", 1)).some((finding) => finding.status === "conflict")).toBe(true);
+});
+
+test("회원·자료·계획·정책 입력 변경은 카운터 실수에도 과거 평가를 무효화한다", () => {
+  const user = member(), plan = generatePlan(user, "2026-12-11", 1), review = reviewPlan(user, plan, 2);
+  expect(reviewIsCurrent(review, user, plan, 2)).toBe(true);
+  expect(reviewIsCurrent(review, { ...user, minutes: 34 }, plan, 2)).toBe(false);
+  expect(reviewIsCurrent(review, user, plan, 3)).toBe(false);
+  const changed = structuredClone(plan); changed.sessions[0].exercises[1].reps = 9;
+  expect(reviewIsCurrent(review, user, changed, 2)).toBe(false);
+  expect(reviewIsCurrent({ ...review, policyVersion: "old" }, user, plan, 2)).toBe(false);
+  expect(() => finalizePlan(user, changed, review, "확인자", 2)).toThrow("다시 검토");
+});
+
+test("확정본은 이후 편집과 원본 참조 변경에도 보존된다", () => {
+  const user = member(), plan = generatePlan(user, "2026-12-11", 1);
+  const final = finalizePlan(user, plan, reviewPlan(user, plan), "담당 전문가");
+  const before = JSON.stringify(final);
+  const next = editPlan(plan, (draft) => { draft.sessions[0].exercises[1].reps = 7; });
+  user.activity = "변경됨"; plan.sessions[0].title = "다른 제목";
+  expect(JSON.stringify(final)).toBe(before);
+  expect(next.revision).toBe(2);
+  expect(final.plan.revision).toBe(1);
+  expect(Object.isFrozen(final.plan.sessions[0].exercises)).toBe(true);
+});
+
+test("확인자를 생략하거나 검사 의견을 지워 확정할 수 없다", () => {
+  const user = member(), plan = generatePlan(user, "2026-12-11", 1);
+  expect(() => finalizePlan(user, plan, reviewPlan(user, plan), " ")).toThrow("확인자");
+  const changed = { ...user, minutes: 1 };
+  const review = reviewPlan(changed, plan); review.findings = [];
+  expect(() => finalizePlan(changed, plan, review, "확인자")).toThrow("해결한 뒤");
+});
+
+test("원문 확인 전, 누락된 실행량과 장비, 잘못된 수치는 별개 확인 대상이다", () => {
+  const user = member(), plan = generatePlan(user, "2026-12-11", 1);
+  const imported = editPlan(plan, (draft) => {
+    draft.origin = "imported"; draft.sourceConfirmed = false;
+    draft.sessions[0].exercises[1].sets = null;
+    draft.sessions[0].exercises[1].restSeconds = Number.NaN;
+    draft.sessions[0].exercises[1].equipment = "미확인 장비";
+  });
+  const titles = blockers(user, imported).map((finding) => finding.title);
+  expect(titles).toContain("읽힌 계획 확인 대기");
+  expect(titles).toContain("실행량 확인 필요");
+  expect(titles).toContain("휴식 시간 확인 필요");
+  expect(titles).toContain("확인한 장비와 불일치");
+});
+
+test("일·달력 주·월·기간은 월 경계와 주 중간 시작에도 같은 세션을 사용한다", () => {
+  const user = { ...member(), daysPerWeek: 2 }, plan = generatePlan(user, "2026-12-30", 2);
+  expect(plan.sessions.map((session) => session.date)).toEqual(["2026-12-30", "2027-01-02", "2027-01-06", "2027-01-09"]);
+  expect(filterSessions(plan, "day", "2027-01-02")).toHaveLength(1);
+  expect(filterSessions(plan, "week", "2026-12-30")).toHaveLength(2);
+  const december = filterSessions(plan, "month", "2026-12-30"), january = filterSessions(plan, "month", "2027-01-01");
+  expect(december.length + january.length).toBe(plan.sessions.length);
+  expect(totals(december).minutes + totals(january).minutes).toBeCloseTo(totals(plan.sessions).minutes, 6);
+  const moved = editPlan(plan, (draft) => { draft.sessions[0].date = "2027-01-01"; });
+  expect(filterSessions(moved, "month", "2026-12-01")).toHaveLength(0);
+  expect(totals(moved.sessions)).toEqual(totals(plan.sessions));
+  expect(addDays("2028-02-28", 1)).toBe("2028-02-29");
+  expect(() => addDays("2026-02-30", 1)).toThrow();
+});
+
+test("휴식 주와 기간 밖 일정은 구분하고 같은 날짜의 두 세션도 두 회로 계산한다", () => {
+  const user = { ...member(), daysPerWeek: 1 }, plan = generatePlan(user, "2026-12-11", 2);
+  const rest = editPlan(plan, (draft) => { draft.sessions = [draft.sessions[0]]; });
+  expect(reviewPlan(user, rest).findings.some((finding) => finding.title === "2주는 휴식 주" && !finding.blocking)).toBe(true);
+  const duplicated = editPlan(plan, (draft) => { draft.sessions[1].date = draft.sessions[0].date; });
+  expect(blockers(user, duplicated).some((finding) => finding.title === "1주 횟수 제한 초과")).toBe(true);
+  const outside = editPlan(plan, (draft) => { draft.sessions[0].date = "2027-01-01"; });
+  expect(blockers(user, outside).some((finding) => finding.title === "일정이 계획 기간 밖")).toBe(true);
+});
+
+test("운동 대안은 같은 목적을 보존하고 부하는 다시 결정하며 다른 세션을 바꾸지 않는다", () => {
+  const user = member(), plan = generatePlan(user, "2026-12-11", 2), session = plan.sessions[0], exercise = session.exercises[1];
+  exercise.load = "기존 중량 30kg";
+  const alternatives = proposeAlternatives(user, plan, { scope: "exercise", sessionId: session.id, exerciseId: exercise.id, reason: "장비 선택 변경", goal: "하체 밀기" });
+  expect(alternatives.length).toBeGreaterThan(0);
+  const changed = applyAlternative(user, plan, alternatives[0]);
+  expect(changed.sessions.slice(1)).toEqual(plan.sessions.slice(1));
+  const replacement = changed.sessions[0].exercises.find((ex) => ex.id === exercise.id)!;
+  expect(replacement.purpose).toBe(exercise.purpose);
+  expect(replacement.load).not.toContain("30kg");
+  expect(changed.revision).toBe(plan.revision + 1);
+  expect(() => applyAlternative({ ...user, activity: "새 확인" }, plan, alternatives[0])).toThrow("다시 비교");
+  expect(() => applyAlternative(user, plan, alternatives[0], 1)).toThrow("다시 비교");
+});
+
+test("세션과 주간 대안은 대상 밖을 보존하고 되돌리기는 새 버전이다", () => {
+  const user = member(), plan = generatePlan(user, "2026-12-11", 2), session = plan.sessions[0];
+  const options = proposeAlternatives(user, plan, { scope: "session", sessionId: session.id, reason: "시간 줄이기", goal: "움직임 종류 유지" });
+  expect(options).toHaveLength(1);
+  const reduced = applyAlternative(user, plan, options[0]);
+  expect(sessionMinutes(reduced.sessions[0])).toBeLessThan(sessionMinutes(session));
+  expect(reduced.sessions.slice(1)).toEqual(plan.sessions.slice(1));
+  const restored = restorePlan(reduced, plan);
+  expect(restored.sessions).toEqual(plan.sessions);
+  expect(restored.revision).toBe(reduced.revision + 1);
+  const weekOptions = proposeAlternatives(user, plan, { scope: "week", week: 0, reason: "일정 이동", goal: "운동량 유지" });
+  expect(weekOptions.length).toBeGreaterThan(0);
+  const moved = applyAlternative(user, plan, weekOptions[0]);
+  expect(totals(moved.sessions)).toEqual(totals(plan.sessions));
+  expect(moved.sessions.slice(3)).toEqual(plan.sessions.slice(3));
+});
+
+test("대안 요청 목적·이유가 없거나 가능한 후보가 없으면 조작된 후보를 반환하지 않는다", () => {
+  const user = { ...member(), equipment: [] }, plan = generatePlan(user, "2026-12-11", 1);
+  expect(proposeAlternatives(user, plan, { scope: "session", sessionId: plan.sessions[0].id, reason: "", goal: "유지" })).toEqual([]);
+  const ex = plan.sessions[0].exercises.find((item) => item.cardId === "squat")!;
+  expect(proposeAlternatives(user, plan, { scope: "exercise", sessionId: plan.sessions[0].id, exerciseId: ex.id, reason: "다른 동작", goal: "하체 밀기" })).toEqual([]);
+});
+
+test("재활은 확인한 용량으로만 구성하고 준비·정리도 허용 밖에 추가하지 않는다", () => {
+  const user = rehabMember(), plan = generatePlan(user, "2026-12-11", 2);
+  expect(blockers(user, plan)).toEqual([]);
+  expect(plan.sessions.every((session) => session.exercises.length === 1 && session.exercises.every((ex) => ["squat", "chair-squat"].includes(ex.cardId)))).toBe(true);
+  expect(plan.sessions[0].exercises.map((ex) => ex.sets)).toEqual([2]);
+  const bad = editPlan(plan, (draft) => { draft.sessions[0].exercises[0].reps = 7; });
+  expect(blockers(user, bad).some((finding) => finding.title === "확인된 허용 용량·방법과 다름")).toBe(true);
+  const added = editPlan(plan, (draft) => { draft.sessions[0].exercises.push(makeExercise("warm-up")); });
+  expect(blockers(user, added).some((finding) => finding.title === "확인된 허용 운동 밖")).toBe(true);
+  const intensity = editPlan(plan, (draft) => { draft.sessions[0].exercises[0].intensity = "같은 숫자지만 다른 척도"; });
+  expect(blockers(user, intensity).some((finding) => finding.title === "확인된 허용 용량·방법과 다름")).toBe(true);
+});
+
+test("프로토콜 이름과 경과 날짜만으로 재활 생성·확정은 불가능하다", () => {
+  const user = rehabMember();
+  user.rehab = { ...user.rehab!, functionalStatus: "", allowed: [] };
+  expect(() => generatePlan(user, "2026-12-11", 1)).toThrow("프로토콜");
+  const manual = emptyPlan(user, "2026-12-11", 1);
+  expect(blockers(user, manual).some((finding) => finding.memberField === "rehab")).toBe(true);
+  const fullySpecified = rehabMember();
+  fullySpecified.rehab!.allowed[0].sets = null;
+  fullySpecified.rehab!.allowed[0].maxSets = 3;
+  expect(() => generatePlan(fullySpecified, "2026-12-11", 1)).toThrow("프로토콜");
+});
+
+test("체성분 확인값 버전만 바뀌어도 재평가가 필요하지만 운동 처방은 자동 변경되지 않는다", () => {
+  const user = { ...member(), goal: "body_composition" as const }, plan = generatePlan(user, "2026-12-11", 1);
+  const original = structuredClone(plan), review = reviewPlan(user, plan, 1);
+  expect(reviewIsCurrent(review, user, plan, 2)).toBe(false);
+  expect(plan).toEqual(original);
+  const updated = reviewPlan(user, plan, 2);
+  expect(updated.findings.some((finding) => finding.title === "체성분 재확인")).toBe(true);
+});
+
+
+test("재활 허용 운동을 중복하거나 확인된 고정 용량을 줄여 확정할 수 없다", () => {
+  const user = rehabMember(), plan = generatePlan(user, "2026-12-11", 1);
+  const duplicated = editPlan(plan, (draft) => {
+    const original = draft.sessions[0].exercises[0];
+    draft.sessions[0].exercises.push({ ...original, id: "another-id" });
+  });
+  expect(blockers(user, duplicated).some((finding) => finding.title === "세션 안 같은 운동 반복")).toBe(true);
+  expect(() => finalizePlan(user, duplicated, reviewPlan(user, duplicated), "담당자")).toThrow();
+  const reduced = editPlan(plan, (draft) => { draft.sessions[0].exercises[0].sets = 1; });
+  expect(blockers(user, reduced).some((finding) => finding.title === "확인된 허용 용량·방법과 다름")).toBe(true);
+  expect(proposeAlternatives(user, plan, { scope: "session", sessionId: plan.sessions[0].id, reason: "시간 줄이기", goal: "회복" })).toEqual([]);
+  const bounded = structuredClone(user); bounded.rehab!.allowed[0].minSets = 1;
+  expect(blockers(bounded, reduced)).toEqual([]);
+});
+
+test("재활 주당 허용 횟수와 보존 요청의 실제 이행을 구분한다", () => {
+  const user = rehabMember(), plan = generatePlan(user, "2026-12-11", 1);
+  user.rehab!.maxSessionsPerWeek = 2;
+  expect(blockers(user, plan).some((finding) => finding.title === "1주 재활 허용 횟수 초과")).toBe(true);
+  const general = { ...member(), goal: "fitness" as const, minutes: 45 };
+  const generalPlan = generatePlan(general, "2026-12-11", 1);
+  const options = proposeAlternatives(general, generalPlan, { scope: "session", sessionId: generalPlan.sessions[0].id, reason: "시간 단축", goal: "유산소 20분 유지" });
+  expect(options).toHaveLength(1);
+  expect(options[0].requestedGoal).toBe("유산소 20분 유지");
+  expect(options[0].preserved).not.toBe(options[0].requestedGoal);
+  expect(options[0].tradeoff).toContain("유산소 시간이 줄어");
+});
+
+
+test("다른 세션의 기존 충돌을 유지하면서 한 세션씩 수정할 수 있다", () => {
+  const user = { ...member(), goal: "fitness" as const, minutes: 45 };
+  const plan = generatePlan(user, "2026-12-11", 1);
+  const constrained = { ...user, minutes: 25 };
+  const options = proposeAlternatives(constrained, plan, { scope: "session", sessionId: plan.sessions[0].id, reason: "25분 제한 반영", goal: "운동 종류 유지" });
+  expect(options).toHaveLength(1);
+  expect(options[0].tradeoff).toContain("기존 충돌 2건");
+  const next = applyAlternative(constrained, plan, options[0]);
+  expect(blockers(constrained, next).filter((finding) => finding.title === "회당 시간 제한 초과")).toHaveLength(2);
+});
+
+test("재활 초안의 주당 횟수와 운동 대안은 확인한 허용표를 넘지 않는다", () => {
+  const user = rehabMember(); user.rehab!.maxSessionsPerWeek = 2;
+  const plan = generatePlan(user, "2026-12-11", 1);
+  expect(plan.sessions).toHaveLength(2);
+  const session = plan.sessions[0], exercise = session.exercises[0];
+  const options = proposeAlternatives(user, plan, { scope: "exercise", sessionId: session.id, exerciseId: exercise.id, reason: "같은 목적 다른 지지", goal: "확인된 허용범위" });
+  expect(options).toHaveLength(1);
+  const changed = applyAlternative(user, plan, options[0]);
+  expect(blockers(user, changed)).toEqual([]);
+  expect(changed.sessions[0].exercises[0].cardId).toBe("chair-squat");
+});
+
+
+test("강도 숫자는 확인한 척도 없이 동일한 뜻으로 처리하지 않는다", () => {
+  const user = member(), plan = generatePlan(user, "2026-12-11", 1);
+  for (const intensity of ["RPE 6", "70%", "6"]) {
+    const changed = editPlan(plan, (draft) => { draft.sessions[0].exercises[1].intensity = intensity; });
+    expect(blockers(user, changed).some((finding) => finding.title === "강도 척도 확인 필요")).toBe(true);
+  }
+  for (const intensity of ["RPE 0~10 중 6", "HRmax 70%", "HRR 70%"]) {
+    const changed = editPlan(plan, (draft) => { draft.sessions[0].exercises[1].intensity = intensity; });
+    expect(blockers(user, changed).some((finding) => finding.title === "강도 척도 확인 필요")).toBe(false);
+  }
+});

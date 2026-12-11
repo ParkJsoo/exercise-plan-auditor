@@ -1,0 +1,368 @@
+/** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
+export const POLICY_VERSION = "studio-2026-12-11.1";
+export type FactStatus = "confirmed" | "unknown" | "not_applicable" | "conflict";
+export type Fact = { status: FactStatus; value: string; source: string; confirmedAt: string };
+export type Goal = "fitness" | "body_composition" | "strength" | "hypertrophy" | "rehab";
+export const GOAL_LABELS: Record<Goal, string> = {
+  fitness: "체력 증진", body_composition: "체성분 관리", strength: "근력", hypertrophy: "근비대", rehab: "운동 복귀 · 확인된 재활 범위",
+};
+export type Kind = "resistance" | "aerobic" | "mobility";
+export type Exercise = {
+  id: string; cardId: string; name: string; purpose: string; kind: Kind; equipment: string;
+  sets: number | null; reps: number | null; minutes: number | null; restSeconds: number | null;
+  intensity: string; load: string; instructions: string; adjustment: string; sourceQuote: string;
+};
+export type AllowedExercise = {
+  exerciseId: string; name?: string; kind?: Kind; purpose?: string; equipment?: string;
+  sets?: number | null; reps?: number | null; minutes?: number | null; restSeconds?: number | null;
+  minSets?: number | null; minReps?: number | null; minMinutes?: number | null;
+  maxSets?: number | null; maxReps?: number | null; maxMinutes?: number | null;
+  intensity: string; instructions: string; load?: string; adjustment?: string;
+};
+export type Rehab = {
+  status: FactStatus; protocol: string; version: string; source: string; stage: string;
+  functionalStatus: string; restrictions: string; progression: string; confirmedBy: string;
+  confirmedAt: string; maxSessionsPerWeek?: number | null; allowed: AllowedExercise[];
+};
+export type Member = {
+  revision: number; age: number | null; goal: Goal; experience: string; activity: string;
+  equipment: string[]; daysPerWeek: number | null; minutes: number | null;
+  health: Fact; restrictions: Fact; information: Fact; rehab: Rehab | null;
+};
+export type Session = { id: string; date: string; title: string; exercises: Exercise[] };
+export type Plan = {
+  id: string; revision: number; startDate: string; weeks: number; timezone: string; goal: Goal;
+  sessions: Session[]; checkpoint: string; progression: string; sourceText: string;
+  sourceConfirmed: boolean; origin: "generated" | "imported" | "manual";
+};
+export type Finding = {
+  id: string; status: "conflict" | "unknown" | "unsupported" | "option" | "clear";
+  blocking: boolean; title: string; detail: string; memberField?: string; sessionId?: string; exerciseId?: string;
+};
+export type Review = { key: string; policyVersion: string; reviewedAt: string; findings: Finding[] };
+export type AlternativeRequest = {
+  scope: "exercise" | "session" | "week"; sessionId?: string; exerciseId?: string; week?: number;
+  reason: string; goal: string;
+};
+export type Alternative = {
+  id: string; baseKey: string; scope: AlternativeRequest["scope"]; title: string; reason: string;
+  requestedGoal: string; preserved: string; changed: string; tradeoff: string; plan: Plan;
+};
+export type FinalizedPlan = {
+  id: string; confirmedAt: string; confirmedBy: string; member: Member; plan: Plan; review: Review; bodyRevision: number;
+};
+export type Card = { id: string; name: string; purpose: string; kind: Kind; equipment: string; instructions: string };
+export const CARDS: Card[] = [
+  { id: "squat", name: "맨몸 스쿼트", purpose: "하체 밀기", kind: "resistance", equipment: "맨몸", instructions: "발을 안정적으로 지지하고 전문가가 확인한 편안한 범위에서 앉았다 일어납니다." },
+  { id: "chair-squat", name: "의자 앉았다 일어나기", purpose: "하체 밀기", kind: "resistance", equipment: "의자", instructions: "움직이지 않는 의자를 사용해 앉았다 일어납니다. 지지와 가동 범위를 현장에서 확인합니다." },
+  { id: "goblet-squat", name: "덤벨 고블릿 스쿼트", purpose: "하체 밀기", kind: "resistance", equipment: "덤벨", instructions: "덤벨을 몸 가까이 유지하고 확인한 가동 범위에서 앉았다 일어납니다." },
+  { id: "bridge", name: "힙 브리지", purpose: "엉덩관절 펴기", kind: "resistance", equipment: "맨몸", instructions: "발로 바닥을 지지하고 허리를 과도하게 젖히지 않으며 엉덩이를 들어 올립니다." },
+  { id: "dumbbell-hinge", name: "덤벨 힙 힌지", purpose: "엉덩관절 펴기", kind: "resistance", equipment: "덤벨", instructions: "중립을 유지할 수 있는 범위에서 엉덩이를 뒤로 보내고 일어납니다. 동작을 먼저 지도받습니다." },
+  { id: "wall-push", name: "벽 밀기", purpose: "상체 밀기", kind: "resistance", equipment: "맨몸", instructions: "안정적인 벽을 짚고 몸통을 유지하며 팔을 굽혔다 폅니다. 발 위치로 난이도를 조절합니다." },
+  { id: "push-up", name: "지지 높이 조절 푸시업", purpose: "상체 밀기", kind: "resistance", equipment: "맨몸", instructions: "안정적인 지지면과 높이를 전문가가 선택하고 몸통을 유지하며 팔을 굽혔다 폅니다." },
+  { id: "band-row", name: "밴드 로우", purpose: "상체 당기기", kind: "resistance", equipment: "밴드", instructions: "밴드와 고정점의 안전을 확인한 뒤 팔꿈치를 몸 뒤쪽으로 당깁니다." },
+  { id: "dumbbell-row", name: "덤벨 로우", purpose: "상체 당기기", kind: "resistance", equipment: "덤벨", instructions: "안정적으로 몸을 지지하고 몸통을 돌리지 않으며 덤벨을 당깁니다." },
+  { id: "bird-dog", name: "버드독", purpose: "몸통 조절", kind: "resistance", equipment: "맨몸", instructions: "네발 기기에서 몸통을 유지하며 가능한 범위로 팔 또는 다리를 뻗습니다." },
+  { id: "dead-bug", name: "데드버그", purpose: "몸통 조절", kind: "resistance", equipment: "맨몸", instructions: "누운 상태에서 몸통을 유지할 수 있는 범위로 팔 또는 다리를 천천히 움직입니다." },
+  { id: "walk", name: "걷기", purpose: "유산소 활동", kind: "aerobic", equipment: "맨몸", instructions: "평탄하고 안전한 공간에서 대화 가능한 속도로 시작하고 반응을 확인합니다." },
+  { id: "cycle", name: "고정식 자전거", purpose: "유산소 활동", kind: "aerobic", equipment: "자전거", instructions: "안장 위치를 맞추고 가벼운 저항으로 시작하여 호흡과 불편 여부를 확인합니다." },
+  { id: "warm-up", name: "준비 움직임", purpose: "준비", kind: "mobility", equipment: "맨몸", instructions: "본운동 동작을 편안한 범위와 낮은 노력으로 연습합니다." },
+  { id: "cool-down", name: "정리 움직임", purpose: "정리", kind: "mobility", equipment: "맨몸", instructions: "활동 속도를 낮추고 호흡과 불편 여부를 확인합니다." },
+];
+const id = () => globalThis.crypto.randomUUID();
+const clone = <T>(value: T): T => structuredClone(value);
+export const blankFact = (): Fact => ({ status: "unknown", value: "", source: "", confirmedAt: "" });
+export function blankMember(): Member {
+  return { revision: 1, age: null, goal: "fitness", experience: "", activity: "", equipment: [], daysPerWeek: null,
+    minutes: null, health: blankFact(), restrictions: blankFact(), information: blankFact(), rehab: null };
+}
+export function validDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+export function addDays(date: string, days: number): string {
+  if (!validDate(date) || !Number.isInteger(days)) throw new Error("유효한 날짜와 일수를 입력하세요.");
+  const value = new Date(`${date}T00:00:00Z`); value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+export function daysBetween(start: string, end: string): number {
+  return (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000;
+}
+export function emptyPlan(member: Member, startDate: string, weeks = 4): Plan {
+  if (!validDate(startDate) || !Number.isInteger(weeks) || weeks < 1 || weeks > 8) throw new Error("시작일과 1~8주 기간을 확인하세요.");
+  return { id: id(), revision: 1, startDate, weeks, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Seoul",
+    goal: member.goal, sessions: [], checkpoint: addDays(startDate, 6),
+    progression: "첫 주가 끝나기 전 수행 가능 여부·노력도·회복·불편과 환경 변화를 확인합니다. 이후 주차의 부하는 자동으로 증가하지 않습니다.",
+    sourceText: "", sourceConfirmed: true, origin: "manual" };
+}
+export function makeExercise(cardId = "squat"): Exercise {
+  const card = CARDS.find((candidate) => candidate.id === cardId);
+  return { id: id(), cardId, name: card?.name ?? "직접 입력 운동", purpose: card?.purpose ?? "", kind: card?.kind ?? "resistance",
+    equipment: card?.equipment ?? "맨몸", sets: card?.kind === "resistance" || !card ? 2 : null,
+    reps: card?.kind === "resistance" || !card ? 8 : null, minutes: card?.kind === "resistance" || !card ? null : 5,
+    restSeconds: card?.kind === "resistance" || !card ? 60 : 0,
+    intensity: card?.kind === "aerobic" ? "대화가 가능한 노력으로 시작, 첫 수행에서 전문가 확인" : card?.kind === "mobility" ? "편안한 범위에서 호흡이 가쁘지 않은 낮은 노력으로 수행" : "시작 옵션: 자각적 노력 0~10 중 4~6, 첫 수행에서 전문가 확인",
+    load: "가벼운 부하로 동작을 확인한 뒤 목표 반복을 정확한 형태로 수행할 부하를 전문가가 선택합니다. 첫 세션 반응을 보고 조정합니다.",
+    instructions: card?.instructions ?? "", adjustment: "새롭거나 악화되는 불편, 예상과 다른 반응이 있으면 해당 운동을 중단하고 담당자와 수행 범위를 재확인합니다.", sourceQuote: "" };
+}
+function available(member: Member, card: Card): boolean { return card.equipment === "맨몸" || member.equipment.includes(card.equipment); }
+function allowedExercise(allowed: AllowedExercise): Exercise {
+  const exercise = makeExercise(allowed.exerciseId);
+  return { ...exercise, name: allowed.name || exercise.name, purpose: allowed.purpose || exercise.purpose, kind: allowed.kind || exercise.kind,
+    equipment: allowed.equipment || exercise.equipment, sets: allowed.sets ?? null, reps: allowed.reps ?? null, minutes: allowed.minutes ?? null,
+    restSeconds: allowed.restSeconds ?? null, intensity: allowed.intensity, instructions: allowed.instructions,
+    load: allowed.load ?? "담당자가 확인한 부하 범위를 그대로 따릅니다. 새로운 중량은 임의로 결정하지 않습니다.",
+    adjustment: allowed.adjustment ?? "허용 조건을 벗어나거나 반응이 달라지면 진행을 멈추고 담당자에게 재확인합니다." };
+}
+export function sessionMinutes(session: Session): number {
+  return session.exercises.reduce((total, ex, index) => {
+    const active = ex.kind === "resistance" ? ((ex.sets ?? 0) * (ex.reps ?? 0) * 3 / 60) : (ex.minutes ?? 0);
+    const rest = ex.kind === "resistance" ? Math.max(0, (ex.sets ?? 0) - 1) * (ex.restSeconds ?? 0) / 60 : (ex.restSeconds ?? 0) / 60;
+    return total + active + rest + (index ? 0.5 : 0);
+  }, 0);
+}
+export function totals(sessions: Session[]): { sessions: number; minutes: number; sets: number; aerobicMinutes: number } {
+  return { sessions: sessions.length, minutes: sessions.reduce((sum, session) => sum + sessionMinutes(session), 0),
+    sets: sessions.reduce((sum, session) => sum + session.exercises.reduce((n, ex) => n + (ex.kind === "resistance" ? ex.sets ?? 0 : 0), 0), 0),
+    aerobicMinutes: sessions.reduce((sum, session) => sum + session.exercises.reduce((n, ex) => n + (ex.kind === "aerobic" ? ex.minutes ?? 0 : 0), 0), 0) };
+}
+export function generatePlan(member: Member, startDate: string, weeks = 4): Plan {
+  const plan = emptyPlan(member, startDate, weeks); plan.origin = "generated";
+  if (!Number.isInteger(member.daysPerWeek) || (member.daysPerWeek ?? 0) < 1 || (member.daysPerWeek ?? 8) > 7 || !Number.isFinite(member.minutes) || (member.minutes ?? 0) <= 0) {
+    throw new Error("확인한 주당 횟수(1~7회)와 회당 시간을 입력하세요.");
+  }
+  if (member.age === null || member.age < 18) throw new Error("현재 자동 초안은 성인 범위입니다. 나이를 확인하거나 직접 계획을 구성하세요.");
+  const rehab = member.goal === "rehab";
+  if (rehab && (!member.rehab || rehabIssues(member.rehab).length)) throw new Error("프로토콜의 출처·현재 단계·기능·허용 운동과 실행량을 확인한 뒤 구성하세요.");
+  const frequency = rehab ? Math.min(member.daysPerWeek!, member.rehab!.maxSessionsPerWeek!) : member.daysPerWeek!;
+  for (let week = 0; week < weeks; week++) {
+    for (let day = 0; day < frequency; day++) {
+      const session: Session = { id: id(), date: addDays(startDate, week * 7 + Math.floor(day * 7 / frequency)), title: `${week + 1}주 · ${day + 1}회`, exercises: [] };
+      if (rehab) {
+        // Allowed rows are alternatives, not a requirement to perform every listed variant.
+        const groups = new Map<string, AllowedExercise[]>();
+        for (const row of member.rehab!.allowed) { const purpose = allowedExercise(row).purpose; groups.set(purpose, [...(groups.get(purpose) ?? []), row]); }
+        session.exercises = [...groups.values()].map((rows) => allowedExercise(rows[day % rows.length]));
+      } else {
+        const strength = member.goal === "strength" || member.goal === "hypertrophy";
+        const main = [day % 2 ? "bridge" : member.equipment.includes("덤벨") ? "goblet-squat" : member.equipment.includes("의자") ? "chair-squat" : "squat", "wall-push",
+          member.equipment.includes("밴드") ? "band-row" : member.equipment.includes("덤벨") ? "dumbbell-row" : "bird-dog"];
+        const warm = makeExercise("warm-up"); warm.minutes = 3;
+        const cool = makeExercise("cool-down"); cool.minutes = 2;
+        session.exercises = [warm, ...main.map((cardId) => { const ex = makeExercise(cardId); ex.reps = member.goal === "strength" ? 6 : member.goal === "hypertrophy" ? 10 : 8; return ex; }), cool];
+        if (!strength) {
+          const aerobic = makeExercise(member.equipment.includes("자전거") && day % 2 ? "cycle" : "walk");
+          aerobic.minutes = Math.max(1, Math.min(20, Math.floor(member.minutes! - sessionMinutes(session) - 0.5)));
+          session.exercises.splice(session.exercises.length - 1, 0, aerobic);
+        }
+        // Reduce only optional draft volume; preserve each movement and recovery. Never silently exceed the limit.
+        while (sessionMinutes(session) > member.minutes!) {
+          const reducible = session.exercises.find((ex) => ex.kind === "aerobic" && (ex.minutes ?? 0) > 1);
+          if (reducible) { reducible.minutes!--; continue; }
+          const sets = session.exercises.find((ex) => ex.kind === "resistance" && (ex.sets ?? 0) > 1);
+          if (sets) { sets.sets!--; continue; }
+          break;
+        }
+        if (sessionMinutes(session) > member.minutes!) throw new Error("현재 시간 안에 준비·본운동·정리를 담는 후보가 없습니다. 시간을 늘리거나 직접 세션을 구성하세요.");
+      }
+      plan.sessions.push(session);
+    }
+  }
+  if (rehab) plan.progression = member.rehab!.progression;
+  return plan;
+}
+export function editPlan(plan: Plan, update: (draft: Plan) => void): Plan {
+  const next = clone(plan); update(next); next.id = plan.id; next.revision = plan.revision + 1; return next;
+}
+export function reviewKey(member: Member, plan: Plan, bodyRevision = 0): string {
+  // Compare the complete input as well as counters: caller mistakes cannot revive stale results.
+  return JSON.stringify({ policy: POLICY_VERSION, member, plan, bodyRevision });
+}
+export function reviewIsCurrent(review: Review | null, member: Member, plan: Plan, bodyRevision = 0): boolean {
+  return !!review && review.key === reviewKey(member, plan, bodyRevision) && review.policyVersion === POLICY_VERSION;
+}
+function finitePositive(value: number | null | undefined): value is number { return typeof value === "number" && Number.isFinite(value) && value > 0; }
+function wholePositive(value: number | null | undefined): value is number { return finitePositive(value) && Number.isInteger(value); }
+function factReady(fact: Fact, allowNA = false): boolean {
+  return (fact.status === "confirmed" || (allowNA && fact.status === "not_applicable")) && !!fact.source.trim() && validDate(fact.confirmedAt) && (allowNA && fact.status === "not_applicable" || !!fact.value.trim());
+}
+function ambiguousIntensity(value: string): boolean {
+  const range = /(?:0\s*[~–—-]\s*10|6\s*[~–—-]\s*20)/.test(value);
+  if (/\d/.test(value) && /RPE|자각적?\s*노력|노력\s*척도/i.test(value) && !range) return true;
+  if (/%/.test(value) && !/HRmax|HRR|최대\s*심박|심박\s*예비|1\s*RM|최대\s*반복/i.test(value)) return true;
+  return /^\s*\d+(?:\.\d+)?\s*$/.test(value);
+}
+function rehabIssues(rehab: Rehab): string[] {
+  const issues: string[] = [];
+  if (rehab.status !== "confirmed") issues.push("프로토콜 확인 상태");
+  for (const field of ["protocol", "version", "source", "stage", "functionalStatus", "restrictions", "progression", "confirmedBy"] as const) if (!rehab[field].trim()) issues.push(field);
+  if (!validDate(rehab.confirmedAt)) issues.push("확인일");
+  if (!wholePositive(rehab.maxSessionsPerWeek) || rehab.maxSessionsPerWeek > 7) issues.push("허용 주당 횟수");
+  if (!rehab.allowed.length) issues.push("허용 운동");
+  const ids = new Set<string>();
+  for (const allowed of rehab.allowed) {
+    const ex = allowedExercise(allowed);
+    if (!allowed.exerciseId || ids.has(allowed.exerciseId)) issues.push("허용 운동의 중복/식별");
+    ids.add(allowed.exerciseId);
+    if (!ex.name.trim() || !ex.purpose.trim() || !ex.intensity.trim() || ambiguousIntensity(ex.intensity) || !ex.instructions.trim()) issues.push(`${ex.name}의 강도·척도·수행 범위`);
+    if (ex.kind === "resistance" ? !wholePositive(ex.sets) || !wholePositive(ex.reps) : !finitePositive(ex.minutes)) issues.push(`${ex.name}의 실행량`);
+    if (ex.restSeconds === null || !Number.isFinite(ex.restSeconds) || ex.restSeconds < 0) issues.push(`${ex.name}의 휴식`);
+    if ((allowed.minSets != null && (!wholePositive(allowed.minSets) || (ex.sets ?? 0) < allowed.minSets)) ||
+      (allowed.minReps != null && (!wholePositive(allowed.minReps) || (ex.reps ?? 0) < allowed.minReps)) ||
+      (allowed.minMinutes != null && (!finitePositive(allowed.minMinutes) || (ex.minutes ?? 0) < allowed.minMinutes))) issues.push(`${ex.name}의 용량 하한`);
+    if ((allowed.maxSets != null && (!wholePositive(allowed.maxSets) || (ex.sets ?? 0) > allowed.maxSets)) ||
+      (allowed.maxReps != null && (!wholePositive(allowed.maxReps) || (ex.reps ?? 0) > allowed.maxReps)) ||
+      (allowed.maxMinutes != null && (!finitePositive(allowed.maxMinutes) || (ex.minutes ?? 0) > allowed.maxMinutes))) issues.push(`${ex.name}의 용량 상한`);
+  }
+  return issues;
+}
+export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review {
+  const findings: Finding[] = [];
+  const add = (status: Finding["status"], blocking: boolean, title: string, detail: string, location: Partial<Finding> = {}) => {
+    findings.push({ id: `finding-${findings.length + 1}`, status, blocking, title, detail, ...location });
+  };
+  if (!wholePositive(member.age) || member.age! > 120) add("unknown", true, "나이 확인 필요", "실제 나이를 확인하세요.", { memberField: "age" });
+  else if (member.age! < 18) add("unsupported", true, "성인 외 자동 추천은 지원 밖", "청소년·아동 경로의 콘텐츠와 절차는 검증 전입니다.", { memberField: "age" });
+  for (const field of ["information", "health", "restrictions"] as const) {
+    const fact = member[field];
+    if (!factReady(fact, field !== "information")) add(fact.status === "conflict" ? "conflict" : "unknown", true,
+      `${{ information: "회원 정보", health: "현재 증상·건강 관련 확인", restrictions: "운동 제한" }[field]} 확인 필요`, "확인 상태·출처·확인일을 기록하세요. 미확인과 해당 없음은 다릅니다.", { memberField: field });
+  }
+  if (!member.experience.trim() || !member.activity.trim()) add("unknown", true, "경험·현재 활동 확인 필요", "운동 경험과 현재 활동을 입력하세요.", { memberField: "experience" });
+  if (!wholePositive(member.daysPerWeek) || member.daysPerWeek! > 7 || !finitePositive(member.minutes)) add("unknown", true, "횟수·시간 확인 필요", "주당 1~7회와 회당 가능한 시간을 입력하세요.");
+  if (plan.goal !== member.goal) add("conflict", true, "회원 목표와 계획 목표가 다름", "목표에 맞게 계획을 수정하거나 새 초안을 구성하세요.");
+  if (!validDate(plan.startDate) || !Number.isInteger(plan.weeks) || plan.weeks < 1 || plan.weeks > 8) add("unknown", true, "계획 기간 확인 필요", "유효한 시작일과 1~8주 범위를 사용하세요.");
+  if (!validDate(plan.checkpoint) || !plan.progression.trim()) add("unknown", true, "재확인 시점·진행 조건 필요", "일정만으로 증량하지 않고 반응과 조건을 확인할 시점을 정하세요.");
+  if (!plan.sourceConfirmed) add("unknown", true, "읽힌 계획 확인 대기", "원문과 항목·단위·강도를 대조하고 누락을 직접 수정한 뒤 확인하세요.");
+  if (!plan.sessions.length) add("unknown", true, "실행할 세션이 없음", "세션과 운동 항목을 추가하세요.");
+  const rehab = member.goal === "rehab" ? member.rehab : null;
+  if (member.goal === "rehab") {
+    if (!rehab || rehabIssues(rehab).length) add(rehab?.status === "conflict" ? "conflict" : "unknown", true, "필수 재활 정보 확인 필요", "출처·버전·현재 단계·기능·허용 실행량·휴식·강도·제한·진행 조건·확인자를 모두 기록하세요.", { memberField: "rehab" });
+    add("option", false, "담당자가 제공한 허용 범위만 검사", "제품이 프로토콜 자체의 타당성이나 재활 단계를 추천하지 않습니다. 허용 범위의 수기 구성과 명시 충돌 검사입니다.");
+  }
+  if (member.restrictions.status === "confirmed" && member.restrictions.value.trim() && member.goal !== "rehab") {
+    add("unknown", true, "서술형 제한의 적용 범위 확인 필요", "서술형 건강 제한을 자동으로 해석해 해제할 수 없습니다. 담당자가 확인한 허용 운동·용량을 재활 범위에 입력하거나 실제 제한이 없음을 출처와 함께 정정하세요.", { memberField: "restrictions" });
+  }
+  const sessionIds = new Set<string>(), exerciseIds = new Set<string>();
+  for (const session of plan.sessions) {
+    const loc = { sessionId: session.id };
+    if (sessionIds.has(session.id)) add("conflict", true, "세션 식별자 중복", "중복 세션을 다시 추가하세요.", loc); sessionIds.add(session.id);
+    if (!validDate(session.date) || !validDate(plan.startDate) || daysBetween(plan.startDate, session.date) < 0 || daysBetween(plan.startDate, session.date) >= plan.weeks * 7) add("conflict", true, "일정이 계획 기간 밖", "세션 날짜를 계획 시작일부터 기간 마지막 날 사이로 옮기세요.", loc);
+    if (!session.exercises.length) add("unknown", true, "빈 세션", "운동을 추가하거나 휴식일이면 세션을 삭제하세요.", loc);
+    if (finitePositive(member.minutes) && sessionMinutes(session) > member.minutes) add("conflict", true, "회당 시간 제한 초과", `휴식·전환 포함 약 ${sessionMinutes(session).toFixed(1)}분 / 확인한 상한 ${member.minutes}분. 반복당 3초, 운동 간 전환 30초의 추정입니다.`, loc);
+    const names = new Set<string>();
+    for (const ex of session.exercises) {
+      const exLoc = { ...loc, exerciseId: ex.id };
+      if (exerciseIds.has(ex.id)) add("conflict", true, "운동 식별자 중복", "복사한 항목은 새 식별자로 추가하세요.", exLoc); exerciseIds.add(ex.id);
+      if (!ex.name.trim() || !ex.purpose.trim() || !ex.instructions.trim() || !ex.adjustment.trim() || !ex.intensity.trim() || !ex.load.trim()) add("unknown", true, "운동 실행 정보 부족", "목적·수행 설명·강도와 척도·부하 결정 방법·조절 조건을 입력하세요.", exLoc);
+      if (ambiguousIntensity(ex.intensity)) add("unknown", true, "강도 척도 확인 필요", "RPE는 0~10 또는 6~20 등 사용 척도, 백분율은 HRmax·HRR·1RM 등 기준을 명시하세요. 숫자만으로 다른 척도로 변환하지 않습니다.", exLoc);
+      if (ex.kind === "resistance" ? !wholePositive(ex.sets) || !wholePositive(ex.reps) : !finitePositive(ex.minutes)) add("unknown", true, "실행량 확인 필요", "저항운동은 양의 정수 세트·반복, 시간 운동은 양의 시간을 입력하세요.", exLoc);
+      if (ex.restSeconds === null || !Number.isFinite(ex.restSeconds) || ex.restSeconds < 0) add("unknown", true, "휴식 시간 확인 필요", "휴식이 없으면 0, 미확인이면 빈 값으로 구분하세요.", exLoc);
+      if (!ex.equipment.trim()) add("unknown", true, "장비 확인 필요", "필요한 장비를 입력하세요.", exLoc);
+      else if (ex.equipment !== "맨몸" && !member.equipment.includes(ex.equipment)) add("conflict", true, "확인한 장비와 불일치", `${ex.name}에 필요한 ${ex.equipment} 장비를 확인하거나 대체하세요.`, exLoc);
+      if (names.has(ex.cardId || ex.name)) add(rehab ? "conflict" : "option", !!rehab, "세션 안 같은 운동 반복", rehab ? "허용 운동을 여러 항목으로 나누면 확인한 세션 용량을 초과할 수 있습니다. 하나의 항목으로 합쳐 확인한 범위에서 구성하세요." : "의도한 구성인지 확인하세요. 중복 자체를 위험이나 오류로 단정하지 않습니다.", exLoc); names.add(ex.cardId || ex.name);
+      if (rehab) {
+        const allowed = rehab.allowed.find((row) => row.exerciseId === ex.cardId);
+        if (!allowed) add("conflict", true, "확인된 허용 운동 밖", `${ex.name}은 담당자가 확인한 허용 목록에 없습니다.`, exLoc);
+        else {
+          const expected = allowedExercise(allowed);
+          if (ex.kind !== expected.kind || ex.name !== expected.name || ex.equipment !== expected.equipment || ex.purpose !== expected.purpose ||
+            (ex.sets ?? 0) < (allowed.minSets ?? expected.sets ?? 0) || (ex.sets ?? 0) > (allowed.maxSets ?? expected.sets ?? 0) || (ex.reps ?? 0) < (allowed.minReps ?? expected.reps ?? 0) || (ex.reps ?? 0) > (allowed.maxReps ?? expected.reps ?? 0) ||
+            (ex.minutes ?? 0) < (allowed.minMinutes ?? expected.minutes ?? 0) || (ex.minutes ?? 0) > (allowed.maxMinutes ?? expected.minutes ?? 0) || ex.intensity !== expected.intensity || ex.instructions !== expected.instructions ||
+            ex.load !== expected.load || ex.adjustment !== expected.adjustment || ex.restSeconds !== expected.restSeconds) {
+            add("conflict", true, "확인된 허용 용량·방법과 다름", "강도·척도·가동 범위·휴식·부하는 확인값을 유지하고 실행량 상한을 넘지 않아야 합니다. 명시 하한·상한이 없으면 확인한 실행량 그대로 유지합니다. 변경 허용은 담당자에게 다시 확인하세요.", exLoc);
+          }
+        }
+      }
+    }
+  }
+  if (validDate(plan.startDate)) for (let week = 0; week < plan.weeks; week++) {
+    const sessions = plan.sessions.filter((session) => { const day = daysBetween(plan.startDate, session.date); return day >= week * 7 && day < (week + 1) * 7; });
+    if (wholePositive(member.daysPerWeek) && sessions.length > member.daysPerWeek) add("conflict", true, `${week + 1}주 횟수 제한 초과`, `${sessions.length}회 / 확인한 상한 ${member.daysPerWeek}회. 같은 날 여러 세션도 각각 계산합니다.`);
+    if (rehab && wholePositive(rehab.maxSessionsPerWeek) && sessions.length > rehab.maxSessionsPerWeek) add("conflict", true, `${week + 1}주 재활 허용 횟수 초과`, `${sessions.length}회 / 담당자가 확인한 상한 ${rehab.maxSessionsPerWeek}회.`);
+    if (sessions.length === 0) add("option", false, `${week + 1}주는 휴식 주`, "전체 기간 중 세션이 없는 구간입니다. 의도한 휴식 주인지 확인하세요.");
+    if (sessions.length && sessions.length < (member.daysPerWeek ?? 0)) add("option", false, `${week + 1}주 활동 횟수 확인`, "가능한 횟수보다 적게 구성했습니다. 목표와 지속 가능성을 검토하세요.");
+  }
+  if (member.goal === "body_composition") add("option", false, "체성분 재확인", "확인된 측정일·조건이 있는 수치만 비교합니다. 체성분만으로 부하·통증 원인·기능·재활 단계를 정하지 않습니다.");
+  if (!findings.some((finding) => finding.blocking)) add("clear", false, "확인한 명시 조건에서 충돌 없음", "계산·일정·실행 항목·입력 제한을 검사했습니다. 추천 품질·개별 적합성·임상 안전성 검증이 아닙니다.");
+  return { key: reviewKey(member, plan, bodyRevision), policyVersion: POLICY_VERSION, reviewedAt: new Date().toISOString(), findings };
+}
+export function filterSessions(plan: Plan, view: "day" | "week" | "month" | "period", anchor: string): Session[] {
+  if (view !== "period" && !validDate(anchor)) return [];
+  let start = anchor, end = anchor;
+  if (view === "week") { const weekday = new Date(`${anchor}T00:00:00Z`).getUTCDay(); start = addDays(anchor, -((weekday + 6) % 7)); end = addDays(start, 6); }
+  return plan.sessions.filter((session) => view === "period" || view === "month" ? view === "period" || session.date.slice(0, 7) === anchor.slice(0, 7) : session.date >= start && session.date <= end).sort((a, b) => a.date.localeCompare(b.date));
+}
+export function proposeAlternatives(member: Member, plan: Plan, request: AlternativeRequest, bodyRevision = 0): Alternative[] {
+  if (!request.reason.trim() || !request.goal.trim()) return [];
+  const proposals: Alternative[] = [];
+  const baseKey = reviewKey(member, plan, bodyRevision);
+  const push = (title: string, changed: string, tradeoff: string, candidate: Plan) => {
+    // Preserve unrelated unresolved findings so users can fix multiple sessions one at a time.
+    const signature = (finding: Finding) => JSON.stringify([finding.title, finding.detail, finding.memberField, finding.sessionId, finding.exerciseId]);
+    const before = new Set(reviewPlan(member, plan, bodyRevision).findings.filter((finding) => finding.status === "conflict").map(signature));
+    const conflicts = reviewPlan(member, candidate, bodyRevision).findings.filter((finding) => finding.status === "conflict");
+    if (conflicts.some((finding) => !before.has(signature(finding)))) return;
+    if (conflicts.length) tradeoff += ` 대상 밖 기존 충돌 ${conflicts.length}건이 남아 있으며 확정 전에 해결해야 합니다.`;
+    const preserved = request.scope === "exercise" ? "선택 운동의 움직임 목적과 대상 밖 세션" : request.scope === "session" ? "운동 종류·순서·휴식과 대상 밖 세션" : "운동 종류·실행량·세션 간격과 대상 밖 주차";
+    proposals.push({ id: id(), baseKey, scope: request.scope, title, reason: request.reason, requestedGoal: request.goal, preserved, changed, tradeoff, plan: candidate });
+  };
+  const session = plan.sessions.find((item) => item.id === request.sessionId);
+  if (request.scope === "exercise" && session) {
+    const exercise = session.exercises.find((item) => item.id === request.exerciseId);
+    if (!exercise) return [];
+    for (const card of CARDS.filter((card) => card.id !== exercise.cardId && card.purpose === exercise.purpose && available(member, card))) {
+      let replacement = { ...makeExercise(card.id), id: exercise.id, sets: exercise.sets, reps: exercise.reps, minutes: exercise.minutes, restSeconds: exercise.restSeconds };
+      if (member.goal === "rehab") {
+        const allowed = member.rehab?.allowed.find((row) => row.exerciseId === card.id);
+        if (!allowed) continue;
+        replacement = { ...allowedExercise(allowed), id: exercise.id };
+      }
+      const next = editPlan(plan, (draft) => { draft.sessions.find((item) => item.id === session.id)!.exercises = session.exercises.map((item) => item.id === exercise.id ? replacement : clone(item)); });
+      push(`${exercise.name} → ${card.name}`, `운동·장비: ${exercise.equipment} → ${replacement.equipment}. 같은 목적 ${exercise.purpose} 유지.`, "동작 난이도와 부하를 현장에서 다시 정합니다. 기존 중량을 복사하지 않습니다.", next);
+    }
+  } else if (request.scope === "session" && session) {
+    const next = editPlan(plan, (draft) => {
+      const target = draft.sessions.find((item) => item.id === session.id)!;
+      for (const ex of target.exercises) {
+        if (ex.kind === "resistance" && (ex.sets ?? 0) > 1) ex.sets!--;
+        else if (ex.kind === "aerobic" && (ex.minutes ?? 0) > 2) ex.minutes = Math.max(2, Math.floor(ex.minutes! * 0.75));
+      }
+    });
+    const after = next.sessions.find((item) => item.id === session.id)!;
+    if (sessionMinutes(after) < sessionMinutes(session)) push("세션 분량 줄이기", `동작과 휴식 유지, 예상 ${sessionMinutes(session).toFixed(1)} → ${sessionMinutes(after).toFixed(1)}분.`, "세트 또는 유산소 시간이 줄어듭니다. 같은 운동 효과를 보장하지 않습니다.", next);
+  } else if (request.scope === "week" && Number.isInteger(request.week) && validDate(plan.startDate)) {
+    const week = request.week!;
+    if (week < 0 || week >= plan.weeks) return [];
+    const start = addDays(plan.startDate, week * 7);
+    const selected = plan.sessions.filter((item) => daysBetween(start, item.date) >= 0 && daysBetween(start, item.date) < 7).sort((a, b) => a.date.localeCompare(b.date));
+    for (const shift of [1, -1]) {
+      if (!selected.length) break;
+      const shifted = selected.map((session) => addDays(session.date, shift));
+      if (shifted.some((date) => daysBetween(start, date) < 0 || daysBetween(start, date) >= 7)) continue;
+      const next = editPlan(plan, (draft) => { selected.forEach((session, i) => { draft.sessions.find((item) => item.id === session.id)!.date = shifted[i]; }); });
+      push(`${week + 1}주 일정 ${shift > 0 ? "하루 뒤" : "하루 앞"}로`, `해당 주의 ${selected.length}개 세션 날짜만 이동합니다.`, "운동·실행량·세션 간격을 유지합니다. 바뀐 날짜의 실제 가능 여부를 확인하세요.", next);
+    }
+  }
+  return proposals;
+}
+export function applyAlternative(member: Member, plan: Plan, alternative: Alternative, bodyRevision = 0): Plan {
+  if (alternative.baseKey !== reviewKey(member, plan, bodyRevision)) throw new Error("대안 생성 뒤 정보나 계획이 바뀌었습니다. 현재 계획으로 대안을 다시 비교하세요.");
+  const next = clone(alternative.plan); next.id = plan.id; next.revision = plan.revision + 1; return next;
+}
+export function restorePlan(current: Plan, previous: Plan): Plan {
+  if (current.id !== previous.id) throw new Error("같은 계획의 이전 초안만 복원할 수 있습니다.");
+  const restored = clone(previous); restored.revision = current.revision + 1; return restored;
+}
+function freeze<T>(value: T): T {
+  if (value && typeof value === "object") { Object.freeze(value); for (const item of Object.values(value)) freeze(item); } return value;
+}
+export function finalizePlan(member: Member, plan: Plan, review: Review | null, confirmedBy: string, bodyRevision = 0): FinalizedPlan {
+  if (!confirmedBy.trim()) throw new Error("확인자 이름 또는 식별명을 입력하세요.");
+  if (!reviewIsCurrent(review, member, plan, bodyRevision)) throw new Error("회원 정보나 계획이 바뀌었습니다. 현재 버전을 다시 검토하세요.");
+  // Recompute blockers so callers cannot remove a finding to bypass finalization.
+  const verified = reviewPlan(member, plan, bodyRevision);
+  if (verified.findings.some((finding) => finding.blocking)) throw new Error("충돌·필수 정보 부족·지원 밖 항목을 해결한 뒤 확정하세요.");
+  return freeze({ id: id(), confirmedAt: new Date().toISOString(), confirmedBy: confirmedBy.trim(), member: clone(member), plan: clone(plan), review: clone(verified), bodyRevision });
+}
