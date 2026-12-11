@@ -16,7 +16,7 @@ from .schemas import (
 
 from .source_cues import (
     COUNT_QUOTE, COUNT_VALUES, KOREAN_COUNT, TIME_QUOTE, UNIT_LABELS, decimal_token, explicit_fields,
-    session_amount_spans, weekly_amount_spans,
+    required_equipment, session_amount_spans, weekly_amount_spans,
 )
 
 
@@ -102,7 +102,7 @@ def ollama_schema() -> dict:
 
 
 SCHEMA = ollama_schema()
-PARSER_VERSION = "ollama-0.2.4"
+PARSER_VERSION = "ollama-0.2.5"
 CONTEXT_TOKENS = 8192
 OUTPUT_TOKENS = 1500
 PROMPT = """일반 성인의 유산소 운동계획을 검사하기 전에 원문을 구조화하세요.
@@ -291,6 +291,11 @@ def parse_sources(
         raise ExtractionFailure("parse_failed", "모델 응답을 JSON으로 해석할 수 없습니다.") from error
     try:
         raw = ExtractedInput.model_validate(restore_cues(extracted, cues))
+        equipment = raw.plan.session.required_equipment
+        if equipment.status == "missing":
+            declaration = required_equipment(plan_text)
+            if declaration:
+                raw.plan.session.required_equipment = type(equipment).model_validate(declaration)
     except ValidationError as error:
         first = error.errors(include_input=False, include_context=False)[0]
         path = ".".join(str(part) for part in first["loc"])

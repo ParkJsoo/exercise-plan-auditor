@@ -4,6 +4,8 @@ from collections.abc import Callable
 from decimal import Decimal
 import re
 
+from .rules import EQUIPMENT_TERMS
+
 
 NUMBER = r"(?<![\d.,])([+\-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)"
 UNIT_LABELS = {
@@ -80,6 +82,21 @@ SCHEDULE_ACTIVITY = re.compile(
     rf"(?P<activity>(?:(?P<modifier>[가-힣]+)\s+)?(?:{ACTIVITY_TERM}))"
     r"(?:(?:을|를)?\s*(?:한다|실시한다|진행한다)|(?:이다|로\s*한다))?"
     r"(?=\s*(?:[.!?;。\n]|$))",
+)
+EQUIPMENT_NAME = "|".join(re.escape(term) for term in sorted(EQUIPMENT_TERMS, key=len, reverse=True))
+EQUIPMENT_TOKEN = re.compile(EQUIPMENT_NAME, re.IGNORECASE)
+EQUIPMENT_MENTION = re.compile(
+    rf"(?<![\w-])(?:{EQUIPMENT_NAME})(?![a-zA-Z0-9_-])"
+    r"|필요|필수|장비|예시|예를\s*들|가정|실제로는|맨몸|대안|선택|챙긴|가져[온올]|사용한다"
+    r"|지난\s*(?:주|달|번)|이전|과거|다음\s*(?:주|달|번)|추후|나중에|다른\s*(?:계획|세션|주)",
+    re.IGNORECASE,
+)
+EQUIPMENT_LIST = rf"(?:{EQUIPMENT_NAME})(?:\s*(?:,|·|와|과|및)\s*(?:{EQUIPMENT_NAME}))*"
+REQUIRED_EQUIPMENT = re.compile(
+    rf"(?:(?:필요|필수)\s*장비\s*[:：]\s*(?P<label>{EQUIPMENT_LIST})"
+    rf"|(?P<subject>{EQUIPMENT_LIST})(?:이|가|은|는)?\s*필요(?:하다|합니다|함)?)"
+    r"(?=[ \t]*(?:[.!;。\n]|$))",
+    re.IGNORECASE,
 )
 CAP = re.compile(
     rf"(?:(?:상한은?|최대)\s*(?P<before>{TIME})|(?P<after>{TIME})\s*(?:까지|이내))",
@@ -232,6 +249,30 @@ def scheduled_activity(text: str) -> dict | None:
     ):
         return None
     return known(text, match.span("activity"), [match["activity"]])
+
+
+def required_equipment(text: str) -> dict | None:
+    declarations = []
+    for match in REQUIRED_EQUIPMENT.finditer(text):
+        left, right = statement(text, match)
+        if not left.strip() and not right.strip():
+            declarations.append(match)
+    if not declarations:
+        return None
+    if any(
+        not any(declaration.start() <= mention.start() < declaration.end() for declaration in declarations)
+        for mention in EQUIPMENT_MENTION.finditer(text)
+    ):
+        return None
+    names = {}
+    evidence = []
+    for declaration in declarations:
+        previous_count = len(names)
+        for match in EQUIPMENT_TOKEN.finditer(declaration["label"] or declaration["subject"]):
+            names.setdefault(match[0].casefold(), match[0])
+        if len(names) > previous_count:
+            evidence.append(known(text, declaration.span(), None)["evidence"][0])
+    return {"status": "known", "value": list(names.values()), "evidence": evidence}
 
 
 def unique_measure(

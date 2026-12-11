@@ -1,7 +1,8 @@
 import pytest
 
 from backend.app.source_cues import (
-    exact_intensity, exact_stages, explicit_fields, scheduled_activity, session_amount_spans, weekly_amount_spans,
+    exact_intensity, exact_stages, explicit_fields, required_equipment, scheduled_activity, session_amount_spans,
+    weekly_amount_spans,
 )
 
 
@@ -186,6 +187,30 @@ def test_scheduled_activity_preserves_the_source_wording(text, activity):
 ])
 def test_scheduled_activity_leaves_uncertain_or_multiple_activities_to_model(text):
     assert scheduled_activity(text) is None
+
+
+def test_equipment_declarations_preserve_names_and_quotes():
+    text = "필요 장비: Treadmill과로잉 머신. 실내 자전거가 필요합니다."
+    datum = required_equipment(text)
+    assert datum["value"] == ["Treadmill", "로잉 머신", "실내 자전거"]
+    assert [ref["quote"] for ref in datum["evidence"]] == ["필요 장비: Treadmill과로잉 머신", "실내 자전거가 필요합니다"]
+
+
+@pytest.mark.parametrize("text", [
+    "트레드밀이 필요하지 않다.",
+    "트레드밀이 필요하다?",
+    "트레드밀 또는 로잉 머신이 필요하다.",
+    "트레드밀이 필요하다. 수영 모자도 필요하다.",
+    "트레드밀이 필요하다. 예시: 로잉 머신이 필요하다.",
+    "트레드밀이 필요하다. 실내 자전거는 아직 미정이다.",
+    "트레드밀이 필요하다. 매트도 챙긴다.",
+    "예시로만 적는다. 트레드밀이 필요하다. 실제로는 맨몸으로 한다.",
+    "지난주 계획. 트레드밀이 필요하다. 이번 주 계획. 주 3회 걷기.",
+    "이번 주 계획. 주 3회 걷기. 다음 주 계획. 트레드밀이 필요하다.",
+    "트레드밀에서 걷기 20분.",
+])
+def test_equipment_leaves_mixed_or_unconfirmed_requirements_to_model(text):
+    assert required_equipment(text) is None
 
 
 def test_phase_specific_or_negated_intensity_requires_model():

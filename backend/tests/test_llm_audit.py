@@ -141,6 +141,53 @@ def test_activity_omitted_by_model_is_read_from_a_development_schedule():
     assert activity["evidence"][0]["quote"] == "수중 걷기"
 
 
+def test_explicit_required_equipment_is_checked_even_when_model_omits_it():
+    case = source_case().model_copy(update={
+        "constraint_text": source_case().constraint_text + " 트레드밀은 이용할 수 없다.",
+        "plan_text": source_case().plan_text + " 트레드밀이 필요하다.",
+    })
+    answer = model_answer()
+    answer["constraints"]["unavailable_equipment"] = {
+        "status": "known", "value": ["트레드밀"],
+        "evidence": [{"source_id": "constraint_text", "quote": "트레드밀은 이용할 수 없다"}],
+    }
+    answer["plan"]["session"]["required_equipment"] = {"status": "missing", "value": None}
+    with client_for(lambda _: httpx.Response(200, json=model_response(without_cues(case, answer)))) as client:
+        record = score_case(client, "local-test", case)
+    assert record["pipeline_status"] == "completed"
+    data = record["extracted_snapshot"]["plan"]["session"]["required_equipment"]
+    assert data["value"] == ["트레드밀"]
+    finding = next(item for item in record["result"]["findings"] if item["rule_id"] == "EQUIP-01")
+    assert finding["status"] == "violation"
+    assert {(ref["source_id"], ref["quote"]) for ref in finding["evidence"]} == {
+        ("constraint_text", "트레드밀은 이용할 수 없다"), ("plan_text", "트레드밀이 필요하다"),
+    }
+
+
+def test_model_equipment_list_is_kept_when_other_equipment_is_also_present():
+    case = source_case().model_copy(update={
+        "constraint_text": source_case().constraint_text + " 매트는 이용할 수 없다.",
+        "plan_text": source_case().plan_text + " 트레드밀이 필요하다. 매트도 챙긴다.",
+    })
+    answer = model_answer()
+    answer["constraints"]["unavailable_equipment"] = {
+        "status": "known", "value": ["매트"],
+        "evidence": [{"source_id": "constraint_text", "quote": "매트는 이용할 수 없다"}],
+    }
+    answer["plan"]["session"]["required_equipment"] = {
+        "status": "known", "value": ["트레드밀", "매트"],
+        "evidence": [
+            {"source_id": "plan_text", "quote": "트레드밀이 필요하다"},
+            {"source_id": "plan_text", "quote": "매트도 챙긴다"},
+        ],
+    }
+    with client_for(lambda _: httpx.Response(200, json=model_response(without_cues(case, answer)))) as client:
+        record = score_case(client, "local-test", case)
+    assert record["pipeline_status"] == "completed"
+    assert record["extracted_snapshot"]["plan"]["session"]["required_equipment"]["value"] == ["트레드밀", "매트"]
+    assert next(item for item in record["result"]["findings"] if item["rule_id"] == "EQUIP-01")["status"] == "violation"
+
+
 @pytest.mark.parametrize("quote_is_weekly", [True, False])
 def test_weekly_time_quote_must_cite_the_amount_in_the_weekly_clause(quote_is_weekly):
     case = source_case().model_copy(update={
