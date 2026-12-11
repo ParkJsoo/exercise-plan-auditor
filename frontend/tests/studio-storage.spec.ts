@@ -1,0 +1,176 @@
+import { expect, test } from "@playwright/test";
+import { blankMember, emptyPlan, finalizePlan, generatePlan, makeExercise, reviewPlan, type Fact, type Member } from "../src/studio/model";
+import { loadWorkspace, MAX_WORKSPACE_BYTES, saveWorkspace, WORKSPACE_STORAGE_KEY, type SavedWorkspace } from "../src/studio/storage";
+
+class MemoryStorage implements Storage {
+  records = new Map<string, string>(); writes = 0; error: Error | null = null;
+  get length() { return this.records.size; }
+  clear() { this.records.clear(); }
+  key(index: number) { return [...this.records.keys()][index] ?? null; }
+  getItem(key: string) { if (this.error) throw this.error; return this.records.get(key) ?? null; }
+  removeItem(key: string) { this.records.delete(key); }
+  setItem(key: string, value: string) { if (this.error) throw this.error; this.records.set(key, value); this.writes++; }
+}
+function blank(): SavedWorkspace {
+  const member = blankMember();
+  return { version: 1, setup: { mode: "new", source: "", startDate: "2026-12-11", weeks: 4 }, member, plan: emptyPlan(member, "2026-12-11", 4), body: null, bodyRevision: 0, finals: [] };
+}
+const confirmed = (value: string): Fact => ({ status: "confirmed", value, source: "합성 확인 기록", confirmedAt: "2026-12-11" });
+function complete(): SavedWorkspace {
+  const member: Member = { ...blankMember(), age: 35, goal: "strength", daysPerWeek: 2, minutes: 30,
+    experience: "합성 입문", activity: "주 2회 걷기", information: confirmed("확인됨"),
+    health: { ...confirmed(""), status: "not_applicable" }, restrictions: { ...confirmed(""), status: "not_applicable" } };
+  const plan = generatePlan(member, "2026-12-11", 1);
+  const snapshot = finalizePlan(member, plan, reviewPlan(member, plan, 1), "합성 확인자", 1);
+  const body = { measuredOn: "2026-12-10", device: "합성 장비", conditions: "합성 조건", confirmedBy: "합성 확인자", confirmedAt: "2026-12-11T10:00:00Z",
+    source: "image" as const, values: [{ metric: "weight", value: 70.2, unit: "kg", page: 1, region: "왼쪽 위" }] };
+  return { version: 1, setup: { mode: "new", source: "", startDate: "2026-12-11", weeks: 1 }, member, plan, body, bodyRevision: 1, finals: [{ snapshot, body }] };
+}
+
+test("불러오기는 빈 저장소에 쓰지 않고 미완료 초안을 그대로 복원한다", () => {
+  const storage = new MemoryStorage();
+  expect(loadWorkspace(storage)).toBeNull(); expect(storage.writes).toBe(0);
+  const value = blank();
+  value.plan!.sessions.push({ id: "incomplete", date: "", title: "", exercises: [{ ...makeExercise(), sets: null, intensity: "" }] });
+  value.member.rehab = { status: "unknown", protocol: "", version: "", source: "", stage: "", functionalStatus: "", restrictions: "", progression: "", confirmedBy: "", confirmedAt: "", allowed: [] };
+  saveWorkspace(storage, value);
+  const loaded = loadWorkspace(storage)!;
+  expect(loaded).toEqual(value); expect(storage.writes).toBe(1);
+  expect(loaded.member).not.toBe(value.member);
+  expect(loaded.plan!.sessions[0].exercises[0].sets).toBeNull();
+  expect(loaded.member.information.status).toBe("unknown");
+});
+
+test("선택 확인값과 이전 확정본은 보존하고 현재 평가는 저장하지 않는다", () => {
+  const storage = new MemoryStorage(), value = complete();
+  saveWorkspace(storage, value);
+  const loaded = loadWorkspace(storage)!;
+  expect(loaded).toEqual(value);
+  expect(Object.hasOwn(loaded, "review")).toBe(false);
+  expect(Object.isFrozen(loaded.finals[0].snapshot.plan.sessions[0])).toBe(true);
+  expect(Object.isFrozen(loaded.finals[0].body)).toBe(true);
+  loaded.plan!.sessions[0].title = "새 초안 제목";
+  expect(loaded.finals[0].snapshot.plan.sessions[0].title).not.toBe("새 초안 제목");
+  expect(storage.getItem(WORKSPACE_STORAGE_KEY)).not.toContain("data:image");
+});
+
+test("과거 정책의 확정본을 새 승인으로 바꾸지 않는다", () => {
+  const storage = new MemoryStorage(), value = structuredClone(complete());
+  value.finals[0].snapshot.review.policyVersion = "historical-policy-v0";
+  value.finals[0].snapshot.review.key = "historical-key";
+  saveWorkspace(storage, value);
+  expect(loadWorkspace(storage)!.finals[0].snapshot.review.policyVersion).toBe("historical-policy-v0");
+});
+
+test("손상 JSON·알 수 없는 버전·잘못된 scalar와 enum을 거부한다", () => {
+  const storage = new MemoryStorage();
+  for (const raw of ["{", "null", "[]", "true", JSON.stringify({ ...blank(), version: 2 })]) {
+    storage.setItem(WORKSPACE_STORAGE_KEY, raw);
+    expect(() => loadWorkspace(storage)).toThrow();
+  }
+  const corruptions: Array<(value: any) => void> = [
+    v => { v.setup.mode = "auto"; }, v => { v.setup.source = null; }, v => { v.setup.weeks = "4"; }, v => { delete v.setup; },
+    v => { v.member.age = "35"; }, v => { v.member.goal = "diagnosis"; }, v => { v.member.information.status = "approved"; },
+    v => { delete v.member.activity; }, v => { v.member.equipment = [null]; }, v => { v.bodyRevision = -1; },
+    v => { v.plan.sessions = {}; }, v => { v.plan.sourceConfirmed = 1; }, v => { v.plan.origin = "ai-confirmed"; },
+    v => { v.body.source = "remote"; }, v => { v.body.values[0].metric = "strength"; },
+    v => { v.finals[0].snapshot.review.findings[0].blocking = "no"; },
+  ];
+  for (const corrupt of corruptions) {
+    const value = structuredClone(complete()); corrupt(value);
+    storage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(value));
+    expect(() => loadWorkspace(storage)).toThrow();
+  }
+});
+
+test("알려진 키만 저장해 원본·미리보기·현재 평가가 끼어드는 것을 막는다", () => {
+  const storage = new MemoryStorage();
+  for (const corrupt of [
+    (v: any) => { v.preview = "blob:temporary"; },
+    (v: any) => { v.body.original = "data:image/png;base64,AAAA"; },
+    (v: any) => { v.review = v.finals[0].snapshot.review; },
+    (v: any) => { v.member.health.__proto__ = { injected: true }; },
+  ]) {
+    const value = structuredClone(complete()); corrupt(value);
+    expect(() => saveWorkspace(storage, value)).toThrow();
+  }
+  expect(storage.writes).toBe(0);
+});
+
+test("용량·항목 수·문자 수 한도와 비유한 수치를 저장 전에 검사한다", () => {
+  const storage = new MemoryStorage(), previous = blank(); saveWorkspace(storage, previous);
+  const original = storage.getItem(WORKSPACE_STORAGE_KEY);
+  const invalidNumber = blank(); invalidNumber.member.age = Number.NaN;
+  expect(() => saveWorkspace(storage, invalidNumber)).toThrow();
+  const tooMany = blank(); tooMany.member.equipment = Array(101).fill("장비");
+  expect(() => saveWorkspace(storage, tooMany)).toThrow();
+  const tooLong = blank(); tooLong.member.activity = "가".repeat(32769);
+  expect(() => saveWorkspace(storage, tooLong)).toThrow();
+  const huge = complete(); huge.finals = Array.from({ length: 50 }, () => structuredClone(huge.finals[0]));
+  for (const final of huge.finals) final.snapshot.review.key = "가".repeat(20000);
+  expect(() => saveWorkspace(storage, huge)).toThrow("2 MB");
+  expect(storage.getItem(WORKSPACE_STORAGE_KEY)).toBe(original);
+  expect(storage.writes).toBe(1);
+  storage.records.set(WORKSPACE_STORAGE_KEY, " ".repeat(MAX_WORKSPACE_BYTES + 1));
+  expect(() => loadWorkspace(storage)).toThrow("2 MB");
+});
+
+test("저장 공간 부족·접근 불가에서도 이전 저장을 부분 덮어쓰지 않는다", () => {
+  const storage = new MemoryStorage(); saveWorkspace(storage, blank());
+  const original = storage.records.get(WORKSPACE_STORAGE_KEY);
+  const quota = new Error("quota"); quota.name = "QuotaExceededError"; storage.error = quota;
+  expect(() => saveWorkspace(storage, complete())).toThrow("공간이 부족");
+  expect(storage.records.get(WORKSPACE_STORAGE_KEY)).toBe(original); expect(storage.writes).toBe(1);
+  storage.error = new Error("denied");
+  expect(() => saveWorkspace(storage, complete())).toThrow("사용할 수 없습니다");
+  expect(() => loadWorkspace(storage)).toThrow("접근할 수 없습니다");
+  expect(storage.records.get(WORKSPACE_STORAGE_KEY)).toBe(original);
+});
+
+
+test("계획 생성 전 원문·선택 경로·날짜·기간도 미완료 상태 그대로 복원한다", () => {
+  const storage = new MemoryStorage(), value = blank();
+  value.plan = null;
+  value.setup = { mode: "import", source: "합성 계획 원문\n걷기 20분", startDate: "", weeks: 0 };
+  saveWorkspace(storage, value);
+  expect(loadWorkspace(storage)).toEqual(value);
+  expect(loadWorkspace(storage)!.plan).toBeNull();
+});
+
+
+test("확인된 체성분의 손상 값은 현재 자료와 이전 확정본에서 모두 거부한다", () => {
+  const storage = new MemoryStorage();
+  const corruptions: Array<(body: NonNullable<SavedWorkspace["body"]>) => void> = [
+    b => { b.measuredOn = "not-a-date"; }, b => { b.measuredOn = "2026-02-30"; },
+    b => { b.confirmedBy = " "; }, b => { b.confirmedAt = "2026-12-11"; },
+    b => { b.confirmedAt = "2026-02-30T10:00:00Z"; }, b => { b.values = []; },
+    b => { b.values[0].value = -70; }, b => { b.values[0].value = 0; },
+    b => { b.values[0].metric = "height"; }, b => { b.values[0].unit = "%"; },
+    b => { b.values.push({ ...b.values[0] }); },
+    b => { b.values[0] = { ...b.values[0], metric: "fatPercent", unit: "%", value: 101 }; },
+    b => { b.values[0].page = 0; }, b => { b.values[0].region = ""; },
+  ];
+  for (const corrupt of corruptions) {
+    for (const location of ["current", "final"] as const) {
+      const value = structuredClone(complete());
+      corrupt(location === "current" ? value.body! : value.finals[0].body!);
+      storage.records.set(WORKSPACE_STORAGE_KEY, JSON.stringify(value));
+      expect(() => loadWorkspace(storage)).toThrow("형식");
+    }
+  }
+  const valid = complete();
+  valid.body = { ...valid.body!, source: "manual", values: [{ metric: "fatPercent", value: 100, unit: "%", page: null, region: "수기 입력" }] };
+  saveWorkspace(storage, valid);
+  expect(loadWorkspace(storage)!.body).toEqual(valid.body);
+});
+
+test("저장 자료 내부 확정본 식별자 중복으로 과거 내용이 소실되지 않는다", () => {
+  const storage = new MemoryStorage(), value = structuredClone(complete());
+  const duplicate = structuredClone(value.finals[0]);
+  duplicate.snapshot.plan.sessions[0].title = "같은 식별자의 다른 내용";
+  value.finals.push(duplicate);
+  storage.records.set(WORKSPACE_STORAGE_KEY, JSON.stringify(value));
+  expect(() => loadWorkspace(storage)).toThrow("형식");
+  expect(() => saveWorkspace(storage, value)).toThrow("형식");
+  expect(storage.writes).toBe(0);
+});

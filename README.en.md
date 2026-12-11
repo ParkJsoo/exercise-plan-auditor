@@ -1,12 +1,14 @@
-# Exercise Plan Auditor
+# Exercise Plan Studio
 
 [한국어](README.md)
 
-A local tool for checking calculated times, explicit constraints, intensity notation, and missing information in synthetic aerobic exercise plans for adults. It supports one week with a single repeated session template. The checks cover defined software rules. Clinical safety, individual exercise dosage, and training outcomes are outside its evaluation scope.
+A local tool for exercise professionals to compose draft plans from confirmed member conditions, import and edit existing plans, compare alternatives, review changes, and finalize member-facing plans. The current interface is in Korean.
 
-## Run locally
+It provides adult fitness, body composition, strength, and hypertrophy drafts, plus composition within a professional-supplied rehabilitation envelope. Drafts use local exercise cards and composition rules, not generative AI prescriptions. Checks cover explicit conditions, calculations, and execution details; they do not certify recommendation quality, individual suitability, or clinical safety.
 
-Use Python 3.12 or newer and Node.js 22.12 or newer. Once the dependencies are installed, audits run without an internet connection or an API key.
+## Run
+
+Requires Python 3.12+ and Node.js 22.12+.
 
 ```sh
 python3 -m venv .venv
@@ -14,58 +16,64 @@ python3 -m venv .venv
 npm --prefix frontend ci
 ```
 
-Start the API from the repository root in one terminal.
+Start the API and web app in two terminals, then open the [plan workspace](http://127.0.0.1:5174).
 
 ```sh
 .venv/bin/python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8002
 ```
 
-Start the web app in a second terminal and open the [audit workspace](http://127.0.0.1:5174). The API schema is available in the [OpenAPI documentation](http://127.0.0.1:8002/docs).
-
 ```sh
 npm --prefix frontend run dev
 ```
 
-## Use the workspace
+[API documentation](http://127.0.0.1:8002/docs) is available locally. After installing dependencies, general planning needs no internet connection or API key. Automatic body composition reading requires Swift, Vision, and PDFKit on macOS; manual entry remains available elsewhere.
 
-1. Choose an example under **Audit an example** (`예제로 검사`). To audit your own plan, open **Audit my plan** (`내 계획 검사`), paste your plan, and add any constraints. When ready, select **Run audit** (`검사 실행`).
-2. Review violations and rules with insufficient information. Expand a rule to see its calculation and source excerpts. Activate an excerpt to jump to its source, then choose **Back to finding** (`판정으로 돌아가기`) to return to the same excerpt button.
-3. Edit your plan and run the audit again to check changes. The workspace shows the execution status if extraction or evidence verification stops.
+## Compose a plan
 
-### Run with local AI
+1. Choose **Create from a case** or **Review an existing plan**.
+2. Enter actual age, goal, experience/activity, time, frequency, equipment, and health/restriction information. Distinguish confirmed, unknown, not applicable, and conflicting information, with sources and confirmation dates. Selecting a case does not populate member facts.
+3. Choose a start date and 1–8-week duration, then compose a draft or add sessions manually. Existing text supports a bounded notation reader: `YYYY-MM-DD` date headings and one exercise per line, with Korean set, repetition, minute, and rest-second notation. Missing values, ranges, and compound units require manual correction. This is not unrestricted natural-language understanding.
+4. Edit dates, exercises, doses, intensity/scales, rest, load-selection procedures, execution instructions, and adjustment conditions. Day, calendar week, month, and period views share one plan. Frequency limits and weekly alternatives use seven-day intervals from the start date.
+5. Give a reason and desired preserved goal when comparing exercise, session, or weekly alternatives. Compare the requested goal with the actually preserved items and changes. Applying or undoing an alternative creates a new revision and reruns checks.
+6. Review the current plan and resolve conflicts, required missing information, and unsupported conditions. After reviewing execution details, enter the reviewer and finalize the member plan. Print the selected snapshot or save it through the browser's PDF printer.
 
-Start Ollama and specify a model installed locally. The following commands serve the built interface and API together at `http://127.0.0.1:5184`.
+Changing member information, confirmed measurements, or the plan invalidates earlier reviews for finalization. Earlier finalized snapshots retain their original information and plans. Session duration estimates include three seconds per repetition, between-set rest, and 30 seconds between exercises; actual duration may differ. Unknown doses are not displayed as zero.
+
+## Rehabilitation and optional measurements
+
+Rehabilitation composition requires a professional-confirmed protocol source/version, current stage, function and concurrent procedures, allowed exercises with exact doses, rest, intensity and execution conditions, weekly session cap, and reassessment conditions. Availability and rehabilitation-authorized frequency are separate. Allowed movements with the same purpose can be compared as alternatives. The product does not validate protocols or automatically determine stages, progression, or exercise clearance. It does not prescribe from diagnosis names or elapsed postoperative time alone.
+
+InBody/body composition input is optional. Compare PNG, JPEG, or single-page PDF candidates with the original, correct them manually, and use only confirmed values. See [supported formats, local processing, and limitations](public-docs/en/body-input.md). Measurements do not determine strength, pain causes, rehabilitation stages, or exercise clearance.
+
+## Storage and recovery
+
+Work is held only in browser memory by default. **Save work on this device** stores the current draft, confirmed member information, confirmed body measurements, and earlier finalized snapshots in that browser's site data. Original reports and previews are excluded. Saving is manual; save again after edits. **Load saved work** replaces the current draft with the saved copy and clears its active review. Earlier finalized snapshots are retained.
+
+Do not enter or save real health information on shared devices. Local storage does not replace an authenticated, encrypted record service. Remove saved work by clearing this site's browser data. Without saving, print/save finalized plans as PDF before refreshing or closing. Local non-retention and external provider policies are separate; the current optional report reader sends no data to external AI services.
+
+## Legacy aerobic checker and local AI
+
+The [legacy checker](http://127.0.0.1:5174/?legacy=1) remains available separately. It checks time, rest, equipment, intensity notation, and explicit restrictions for a single adult aerobic session repeated weekly. It is separate from the new multi-session planning and finalization flow.
+
+To use Ollama with a local model already installed, run the following. This command does not buy or download a model.
 
 ```sh
 npm --prefix frontend run build
-AUDITOR_SERVE_WEB=1 AUDITOR_OLLAMA_MODEL=qwen3:4b-instruct-2507-q4_K_M \
+AUDITOR_SERVE_WEB=1 AUDITOR_OLLAMA_MODEL=YOUR_LOCAL_MODEL \
   .venv/bin/python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 5184
 ```
 
-Set `AUDITOR_OLLAMA_PORT` if Ollama listens on a port other than 11434. Example audits are available without a configured model. Text input goes to Ollama on this device, and the app does not save it to files. Plans can contain up to 3,500 characters and constraints up to 1,500.
+Use **Check my plan** at `http://127.0.0.1:5184/?legacy=1`. The limit is 3,500 characters for plans and 1,500 for conditions; the app does not save these inputs to files. Set `AUDITOR_OLLAMA_PORT` if Ollama uses a port other than 11434. Without a model, only example replay is available. Failures and withheld results remain explicit; legacy parser verification does not establish new-plan recommendation quality.
 
-## Supported checks
-
-- Calculate elapsed time across fixed stages and non-nested intervals and compare it against declared session, available, and weekly durations.
-- Check explicit weekly frequency bounds and equipment and activity exclusions. Unresolved label equivalence yields insufficient information.
-- Distinguish HRmax percentage, HRR percentage, bpm, RPE, and qualitative intensity. The Borg CR10 check has no fixed upper limit of 10. [Borg products](https://borgperception.se/products/), [CR10 instructions](https://borgperception.se/cr10stinstr/)
-- Report violation, insufficient information, satisfied, or not applicable for each rule. A rest week gives zero weekly elapsed time and still checks any explicit minimum frequency.
-
-The API lists synthetic cases and rulesets, replays example audits, and supports local text audits (`POST /api/v1/audits/text`) and direct structured audits. Local text audits and example replays return excerpt offsets in Unicode code points.
-
-## Local AI extraction
-
-A model installed in Ollama can extract values from development or validation sources and pass them to the existing rules engine. The runner uses the dataset folder's `manifest.json` and the selected split's `cases.json`.
-
-For supported Korean notation, the runner extracts clearly stated stage durations, interval repetitions, intensity scales, scheduled activities, and required equipment with their source excerpts. It distinguishes time calculated from stages from session and weekly totals stated in the source. The local model reads the remaining fields, and data that passes evidence checks goes to the rules engine.
+The existing evaluation runner remains available.
 
 ```sh
 .venv/bin/python -m evals.llm_audit --corpus /path/to/corpus --split development --model YOUR_LOCAL_MODEL
 ```
 
-Use `--split validation` for validation cases, `--case-id` to run one case, and `--port` for an Ollama server on a different local port. The runner records extraction and evidence failures as execution statuses. Run records are saved under `artifacts/llm-parser/` by default. [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs)
+Options include `--split validation`, `--case-id`, and `--port`. Default run artifacts are stored in `artifacts/llm-parser/`. Do not put real member information in public test data or ordinary logs.
 
-## Verify
+## Validation and current limitations
 
 ```sh
 .venv/bin/python -m pytest
@@ -74,4 +82,6 @@ npm --prefix frontend exec -- playwright install chromium
 npm --prefix frontend run test:e2e
 ```
 
-The browser tests start their own servers on ports 8002 and 5174. Both ports must be free. Set `AUDITOR_CHROME_PATH` to an installed Chrome executable to skip the Chromium download. The [development cases](data/cases/development.json) and [expected findings](data/gold/development.json) are synthetic regression fixtures.
+Browser tests start separate servers on API port 8014 and web port 5204. Override them with `STUDIO_TEST_API_PORT` and `STUDIO_TEST_WEB_PORT`. Set `AUDITOR_CHROME_PATH` to an installed Chrome executable to skip downloading Chromium.
+
+Software regression checks cover state/calendar consistency and synthetic tasks. Real professional workflows, recommendation quality, clinical outcomes, and actual body composition report accuracy require separate validation. Automatic recommendations for minors and rehabilitation-stage recommendations are unsupported. Narrative health restrictions are not automatically interpreted or cleared; professionals must adjust general drafts using confirmed load-selection procedures and observed responses.

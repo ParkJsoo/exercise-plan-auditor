@@ -3,7 +3,7 @@ import type { Audit, TextAuditRequest } from "../src/api";
 
 test("fixture audit shows source evidence and retains reproducible API results", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/?legacy=1");
   await page.getByRole("combobox", { name: "예제 선택" }).selectOption({ label: "20분 제한 · 초과" });
   const response = page.waitForResponse((result) => result.url().endsWith("/api/v1/audits"));
   await page.getByRole("button", { name: "검사 실행" }).click();
@@ -47,7 +47,7 @@ test("fixture audit shows source evidence and retains reproducible API results",
 });
 
 test("distinguishes normal, missing information, rest applicability, and extraction failure", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?legacy=1");
   await page.getByRole("combobox", { name: "예제 선택" }).selectOption({ label: "20분 제한 · 충족" });
   await page.getByRole("button", { name: "검사 실행" }).click();
   await expect(page.getByRole("button", { name: "위반 0" })).toBeVisible();
@@ -66,7 +66,7 @@ test("distinguishes normal, missing information, rest applicability, and extract
 });
 
 test("shows the size of a filtered list and offers a direct route back to all findings", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?legacy=1");
   await page.getByRole("combobox", { name: "예제 선택" }).selectOption("demo-time-cap-01");
   await page.getByRole("button", { name: "검사 실행" }).click();
   const filters = page.getByRole("group", { name: "판정 상태 필터" });
@@ -96,7 +96,7 @@ test("cancels an in-flight audit and a late response does not replace the new re
     await delayed;
     await route.fulfill({ response }).catch(() => {});
   });
-  await page.goto("/");
+  await page.goto("/?legacy=1");
   await page.getByRole("combobox", { name: "예제 선택" }).selectOption({ label: "20분 제한 · 초과" });
   await page.getByRole("button", { name: "검사 실행" }).click();
   await started;
@@ -113,7 +113,7 @@ test("cancels an in-flight audit and a late response does not replace the new re
 
 test("keeps selection, execution, and results in keyboard and mobile reading order", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/?legacy=1");
   const example = page.getByRole("combobox", { name: "예제 선택" });
   const run = page.getByRole("button", { name: "검사 실행" });
   const results = page.getByRole("region", { name: "규칙 판정" });
@@ -193,7 +193,7 @@ test("checks typed text, shows original evidence, and distinguishes an unavailab
     await route.fulfill({ json: result });
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/?legacy=1");
   const example = page.getByRole("radio", { name: "예제로 검사" });
   const ownPlan = page.getByRole("radio", { name: "내 계획 검사" });
   const plan = page.getByRole("textbox", { name: "운동계획 (필수)" });
@@ -266,7 +266,7 @@ test("cancels a typed-plan request without applying a late result", async ({ pag
     await route.fulfill({ json: textAudit }).catch(() => {});
   });
   try {
-    await page.goto("/");
+    await page.goto("/?legacy=1");
     await page.getByRole("radio", { name: "내 계획 검사" }).check();
     const plan = page.getByRole("textbox", { name: "운동계획 (필수)" });
     await plan.fill(textAudit.plan_text!);
@@ -287,7 +287,7 @@ test("cancels a typed-plan request without applying a late result", async ({ pag
 
 test("recovers from a case load failure and handles an empty case list", async ({ page }) => {
   await page.route("**/api/v1/cases", (route) => route.fulfill({ status: 503 }), { times: 1 });
-  await page.goto("/");
+  await page.goto("/?legacy=1");
   await expect(page.getByRole("alert")).toContainText("예제를 불러오지 못했습니다");
   await expect(page.getByRole("button", { name: "검사 실행" })).toBeDisabled();
   await page.getByRole("button", { name: "다시 불러오기" }).click();
@@ -303,7 +303,7 @@ test("recovers from a case load failure and handles an empty case list", async (
 });
 
 test("moves from read-only example evidence to the text form without losing a draft", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?legacy=1");
   const example = page.getByRole("radio", { name: "예제로 검사" });
   const ownPlan = page.getByRole("radio", { name: "내 계획 검사" });
   const run = page.getByRole("button", { name: "검사 실행" });
@@ -343,7 +343,7 @@ test("keeps the original precision of a numeric violation in the UI", async ({ p
     },
   };
   await page.route("**/api/v1/audits/text", (route) => route.fulfill({ json: audit }));
-  await page.goto("/");
+  await page.goto("/?legacy=1");
   await page.getByRole("radio", { name: "내 계획 검사" }).check();
   await page.getByRole("textbox", { name: "운동계획 (필수)" }).fill(textAudit.plan_text!);
   await page.getByRole("button", { name: "검사 실행" }).click();

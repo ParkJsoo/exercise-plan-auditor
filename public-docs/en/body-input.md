@@ -18,7 +18,7 @@ Editing confirmed measurements revokes their current confirmation. Confirm them 
 | Input | Current behavior | Limitations |
 |---|---|---|
 | PNG/JPEG | Preview and local OCR candidates | Accuracy for blur, camera angles, and all device models is not validated |
-| Single-page PDF | Local text reading or OCR and original comparison | Multiple pages are rejected; measurements from different dates are not merged automatically |
+| Single-page PDF | Local rendering/OCR and original comparison | Multiple pages are rejected; measurements from different dates are not merged automatically |
 | Manual entry | Date, value, unit, and reviewer recording | The user must verify the source |
 
 Automatic candidates are limited to height, weight, skeletal muscle mass, body fat mass, and body fat percentage. The reader handles a limited notation with an explicit metric, number, and unit on the same line. Separate table cells, segmental metrics, unsupported numeric formats, ranges, and conflicting units require manual confirmation. It does not convert units or reconstruct decimal points. Verification with synthetic notation does not establish accuracy for actual InBody reports or all device models.

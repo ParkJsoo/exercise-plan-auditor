@@ -1,0 +1,171 @@
+import { expect, test, type Page } from '@playwright/test';
+import { blankMember } from '../src/studio/model';
+import { readPlanText } from '../src/studio/importer';
+
+async function fillMember(page: Page, mode: 'new' | 'import' = 'new') {
+  await page.goto('/');
+  await page.getByRole('button', { name: mode === 'new' ? /케이스로 계획 만들기/ : /기존 계획 검토하기/ }).click();
+  await page.getByLabel('실제 나이', { exact: true }).fill('32');
+  await page.getByLabel('주당 가능 횟수', { exact: true }).fill('2');
+  await page.getByLabel('회당 가능 시간 (분)', { exact: true }).fill('35');
+  await page.getByLabel('운동 경험·수행 가능한 동작', { exact: true }).fill('합성: 입문, 동작 직접 확인');
+  await page.getByLabel('현재 활동·확인한 기능', { exact: true }).fill('합성: 주 2회 걷기');
+  await page.getByRole('checkbox', { name: '의자', exact: true }).check();
+  await page.getByRole('checkbox', { name: '덤벨', exact: true }).check();
+  await confirmMember(page);
+  await page.getByLabel('계획 시작일', { exact: true }).fill('2026-12-30');
+  await page.getByLabel('계획 기간 (주)', { exact: true }).fill('2');
+}
+async function confirmMember(page: Page) {
+  for (const name of ['기본 정보·환경', '현재 증상·건강 확인', '운동 제한']) {
+    await page.getByLabel(`확인 상태 · ${name}`, { exact: true }).selectOption(name === '기본 정보·환경' ? 'confirmed' : 'not_applicable');
+    await page.getByLabel(`출처 · ${name}`, { exact: true }).fill('합성 확인 기록');
+    await page.getByLabel(`확인일 · ${name}`, { exact: true }).fill('2026-12-11');
+  }
+  await page.getByLabel('내용 · 기본 정보·환경', { exact: true }).fill('환경·경험 직접 확인');
+}
+async function finish(page: Page) {
+  await page.getByRole('button', { name: '현재 계획 재검토', exact: true }).click();
+  await page.getByLabel('계획 확인자', { exact: true }).fill('합성 검증 담당자');
+  await page.getByRole('checkbox', { name: '실행량·제한·부하 결정 방법과 다음 확인 시점을 검토했습니다', exact: true }).check();
+  await expect(page.getByRole('button', { name: '회원용 계획 확정', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: '회원용 계획 확정', exact: true }).click();
+  await expect(page.locator('.member-output')).toContainText('전문가 확정');
+}
+
+test('새 케이스: 대안 적용·되돌리기·stale 차단·월 경계·이전 확정본 보존', async ({ page }) => {
+  await fillMember(page);
+  await page.getByRole('button', { name: '초안 구성하기', exact: true }).click();
+  await page.getByRole('button', { name: '현재 계획 재검토', exact: true }).click();
+  await page.getByLabel('세션 이름', { exact: true }).fill('수정한 첫 세션');
+  await expect(page.getByText('평가 갱신 필요 · 이전 결과', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '회원용 계획 확정', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: '세션 대안', exact: true }).click();
+  await page.getByLabel('바꾸려는 이유', { exact: true }).fill('시간 단축');
+  await page.getByRole('button', { name: '대안 찾기', exact: true }).click();
+  await expect(page.getByRole('region', { name: '대안 비교', exact: true })).toContainText('실제로 유지한 항목');
+  await page.getByRole('button', { name: '이 대안 적용·재검토', exact: true }).click();
+  await expect(page.getByText('현재 버전 검토 완료', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '대안 적용 전으로 되돌리고 재검토', exact: true }).click();
+  await page.getByRole('button', { name: '기간', exact: true }).click();
+  await expect(page.locator('.schedule-list li')).toHaveCount(4);
+  await page.getByRole('button', { name: '월', exact: true }).click();
+  await expect(page.locator('.schedule-list li')).toHaveCount(1);
+  await page.getByLabel('보기 기준일', { exact: true }).fill('2027-02-01');
+  await expect(page.getByRole('region', { name: '선택 세션 편집', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '기간', exact: true }).click();
+  await finish(page);
+  const before = await page.locator('.member-output').innerText();
+  await page.getByRole('button', { name: '초안 이어서 편집', exact: true }).click();
+  await page.getByLabel('세션 이름', { exact: true }).fill('확정 이후 새 초안');
+  await expect(page.getByRole('button', { name: '회원용 계획 확정', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: '확정본 1', exact: true }).click();
+  expect(await page.locator('.member-output').innerText()).toBe(before);
+  await page.getByRole('button', { name: '이 기기에 작업 저장', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('저장했습니다');
+  await page.getByRole('button', { name: '초안 이어서 편집', exact: true }).click();
+  await finish(page);
+  await page.getByRole('button', { name: '저장한 작업 불러오기', exact: true }).click();
+  await expect(page.getByRole('button', { name: '확정본 2', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '이 기기에 작업 저장', exact: true }).click();
+  await page.reload();
+  await page.getByRole('button', { name: '저장한 작업 불러오기', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('불러왔습니다');
+  await expect(page.getByRole('button', { name: '회원용 계획 확정', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: '확정본 2', exact: true }).click();
+  await page.locator('.saved-versions button').filter({ hasText: '확정본 1 ·' }).click();
+  expect(await page.locator('.member-output').innerText()).toBe(before);
+});
+
+test('기존 계획: 읽기 실패 복구와 수기 수정 후 대안·확정', async ({ page }) => {
+  await fillMember(page, 'import');
+  await page.getByRole('button', { name: '원문 읽고 확인하기', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('원문을 입력');
+  await page.getByLabel('기존 계획 원문', { exact: true }).fill('2026-12-30\n맨몸 스쿼트 2~3세트 8~12회; 휴식 60초');
+  await page.getByRole('button', { name: '이 기기에 작업 저장', exact: true }).click();
+  await page.reload();
+  await page.getByRole('button', { name: '저장한 작업 불러오기', exact: true }).click();
+  await expect(page.getByLabel('기존 계획 원문', { exact: true })).toHaveValue('2026-12-30\n맨몸 스쿼트 2~3세트 8~12회; 휴식 60초');
+  await expect(page.getByLabel('계획 시작일', { exact: true })).toHaveValue('2026-12-30');
+  await expect(page.getByLabel('계획 기간 (주)', { exact: true })).toHaveValue('2');
+  await page.getByRole('button', { name: '원문 읽고 확인하기', exact: true }).click();
+  await expect(page.getByLabel('세트', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('세트당 반복', { exact: true })).toHaveValue('');
+  for (const [label, value] of Object.entries({ '운동 목적': '하체 밀기', '세트': '2', '세트당 반복': '8', '강도·척도': '자각적 노력 0~10 중 4; 전문가 확인', '부하 또는 현장 부하 결정 방법': '외부 부하 없이 동작 확인 후 결정', '수행 설명': '편안한 범위에서 앉았다 일어나기', '조절·중단·재확인 조건': '불편하면 중단하고 담당자 확인' })) await page.getByLabel(label, { exact: true }).fill(value);
+  await page.getByRole('button', { name: '현재 계획 재검토', exact: true }).click();
+  await expect(page.locator('.review-sidebar')).toContainText('읽힌 계획 확인 대기');
+  await page.getByRole('checkbox', { name: '원문과 일정·항목·수치·단위를 대조하고 누락을 수정했습니다', exact: true }).check();
+  await page.getByRole('button', { name: '운동 대안 비교', exact: true }).click();
+  await page.getByLabel('바꾸려는 이유', { exact: true }).fill('의자 지지 사용');
+  await page.getByRole('button', { name: '대안 찾기', exact: true }).click();
+  await page.locator('.alternative-card').filter({ hasText: '의자 앉았다 일어나기' }).getByRole('button', { name: '이 대안 적용·재검토' }).click();
+  await finish(page);
+  await expect(page.locator('.member-output')).toContainText('의자 앉았다 일어나기');
+});
+
+test('선택 자료: 읽기 장애에서 수기 복구·확인값 변경시 평가 무효화', async ({ page }) => {
+  await fillMember(page);
+  // Transport failure is a simulated recovery check, not an OCR-accuracy result.
+  await page.route('**/api/v1/body-input/read', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: '합성 읽기 장애' }) }));
+  await page.getByLabel('결과지 선택', { exact: true }).setInputFiles({ name: 'synthetic.png', mimeType: 'image/png', buffer: Buffer.from('synthetic test only') });
+  await page.getByRole('button', { name: '결과지에서 값 읽기', exact: true }).click();
+  await expect(page.getByText('합성 읽기 장애', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '결과지 제외', exact: true }).click();
+  await page.getByLabel('측정일', { exact: true }).fill('2026-12-10');
+  await page.getByLabel('체중 값', { exact: true }).fill('70');
+  await page.getByLabel('체성분 확인자', { exact: true }).fill('합성 확인자');
+  await page.getByRole('checkbox', { name: /한 측정일의 지표명/ }).check();
+  await page.getByRole('button', { name: '확인값 사용 · 원본 제거', exact: true }).click();
+  await page.getByRole('button', { name: '초안 구성하기', exact: true }).click();
+  await finish(page);
+  const first = await page.locator('.member-output').innerText();
+  await page.getByRole('button', { name: '2 케이스·정보 확인', exact: true }).click();
+  await page.getByLabel('체중 값', { exact: true }).fill('71');
+  await page.getByRole('button', { name: '3 계획·대안·검토', exact: true }).click();
+  await expect(page.getByText('평가 갱신 필요 · 이전 결과', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '확정본 1', exact: true }).click();
+  expect(await page.locator('.member-output').innerText()).toBe(first);
+});
+
+test('R1: 필수 확인 부족 복구·허용 운동 대안·확정', async ({ page }) => {
+  await fillMember(page);
+  await page.getByLabel('우선 목표 / 케이스', { exact: true }).selectOption('rehab');
+  await page.getByRole('button', { name: '초안 구성하기', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('프로토콜');
+  await confirmMember(page);
+  await page.getByRole('button', { name: '재활 허용 범위 입력', exact: true }).click();
+  await page.getByLabel('프로토콜 확인 상태', { exact: true }).selectOption('confirmed');
+  for (const label of ['프로토콜·수술/상태', '프로토콜 버전', '담당자 지시 출처', '확인한 현재 단계', '확인한 기능·동반 처치', '금지·허용 범위와 중단 조건', '다음 검토·진행 조건', '허용 범위 확인자']) await page.getByLabel(label, { exact: true }).fill('합성 담당자 허용표');
+  await page.getByLabel('허용 범위 확인일', { exact: true }).fill('2026-12-11');
+  await page.getByLabel('담당자가 허용한 주당 세션 상한', { exact: true }).fill('2');
+  for (let n = 1; n <= 2; n++) {
+    await page.getByRole('button', { name: '허용 운동 추가', exact: true }).click();
+    await page.getByLabel(`운동 ${n}`, { exact: true }).selectOption(n === 1 ? 'squat' : 'chair-squat');
+    for (const [label, value] of Object.entries({ '확인 세트': '2', '확인 반복': '8', '확인 휴식 (초)': '60', '허용 강도·척도': '담당자 확인 노력 0~10 중 3', '허용 범위·수행 지시': '확인한 범위에서만 수행', '확인 부하·결정 방법': '외부 부하 없음', '확인 조절·중단 조건': '불편하면 중단 후 담당자 확인' })) await page.getByLabel(`${label} ${n}`, { exact: true }).fill(value);
+  }
+  await page.getByRole('button', { name: '초안 구성하기', exact: true }).click();
+  await page.getByRole('button', { name: '운동 대안 비교', exact: true }).click();
+  await page.getByLabel('바꾸려는 이유', { exact: true }).fill('확인된 지지 동작으로 변경');
+  await page.getByRole('button', { name: '대안 찾기', exact: true }).click();
+  await page.getByRole('button', { name: '이 대안 적용·재검토', exact: true }).click();
+  await finish(page);
+  await expect(page.locator('.member-output')).toContainText('프로토콜 합성 담당자 허용표');
+});
+
+test('원문 표기 읽기는 범위·휴식·미지원 내용을 채워 넣지 않는다', () => {
+  const read = (text: string) => readPlanText(text, blankMember(), '2026-12-30', 1).plan.sessions[0].exercises[0];
+  expect(read('맨몸 스쿼트 2~3세트 8~12회').sets).toBeNull();
+  expect(read('맨몸 스쿼트 2~3세트 8~12회').reps).toBeNull();
+  expect(read('걷기 휴식 5분; 운동 20분').minutes).toBe(20);
+  expect(read('걷기 5분 휴식; 운동 20분').minutes).toBe(20);
+  expect(read('걷기 10분 또는 20분').minutes).toBeNull();
+  expect(read('걷기 20분').intensity).toBe('');
+  expect(read('걷기 20분').load).toBe('');
+  expect(read('맨몸 스쿼트 1,5세트 10/12회; 휴식 1,5초').sets).toBeNull();
+  expect(read('맨몸 스쿼트 1,5세트 10/12회; 휴식 1,5초').reps).toBeNull();
+  expect(read('맨몸 스쿼트 1,5세트 10/12회; 휴식 1,5초').restSeconds).toBeNull();
+  expect(read('걷기 20분30초; 휴식 0초').minutes).toBeNull();
+  expect(read('걷기 20분 30초; 휴식 0초').minutes).toBeNull();
+  expect(read('걷기 20분; 휴식 1분 30초').restSeconds).toBeNull();
+  expect(read('맨몸 스쿼트 2세트,3세트 8회').sets).toBeNull();
+});

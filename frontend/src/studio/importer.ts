@@ -1,0 +1,50 @@
+import { CARDS, emptyPlan, makeExercise, type Member, type Plan, type Session } from './model';
+
+export type ImportResult = { plan: Plan; notices: string[] };
+/** Deliberately bounded notation reader. Never fills absent doses from card defaults. */
+export function readPlanText(text: string, member: Member, startDate: string, weeks: number): ImportResult {
+  if (!text.trim()) throw new Error('기존 계획 원문을 입력하세요.');
+  if (text.length > 12000) throw new Error('원문은 12,000자까지 읽을 수 있습니다. 구간을 나누거나 직접 입력하세요.');
+  const plan = emptyPlan(member, startDate, weeks);
+  plan.origin = 'imported'; plan.sourceText = text; plan.sourceConfirmed = false;
+  const notices: string[] = [];
+  let session: Session | null = null;
+  let date = startDate;
+  for (const raw of text.split(/\n/).filter(line => line.trim())) {
+    const line = raw.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(line)) { date = line; session = null; continue; }
+    if (!session) { session = { id: crypto.randomUUID(), date, title: '가져온 세션', exercises: [] }; plan.sessions.push(session); }
+    const card = [...CARDS].sort((a, b) => b.name.length - a.name.length).find(c => line.includes(c.name));
+    const exercise = makeExercise(card?.id);
+    const number = (unit: string, scoped = line) => {
+      // A range, negative number, or multiple values is a question, not an upper-bound prescription.
+      const hits = [...scoped.matchAll(new RegExp(`(?:^|[\\s;|])([+-]?\\d[\\d.,/eE+~～–—-]*(?:\\s*[~～–—-]\\s*\\d[\\d.,/]*)?)\\s*${unit}(?![\\d.])`, 'g'))];
+      if (hits.length !== 1 || [...scoped.matchAll(new RegExp(unit, 'g'))].length !== 1 || !/^\d+(?:\.\d+)?$/.test(hits[0][1])) return null;
+      return Number(hits[0][1]);
+    };
+    exercise.cardId = card?.id ?? 'custom';
+    exercise.name = card?.name ?? line.split(/\s+\d|[,;|]/)[0].replace(/^[-•]\s*/, '');
+    exercise.sets = number('세트');
+    exercise.reps = number('회(?!\\s*\\/\\s*주)');
+    const activeText = line.replace(/휴식\s*-?\d+(?:\.\d+)?(?:\s*[~～–—-]\s*\d+(?:\.\d+)?)?\s*분/g, '').replace(/-?\d+(?:\.\d+)?(?:\s*[~～–—-]\s*\d+(?:\.\d+)?)?\s*분\s*휴식/g, '');
+    exercise.minutes = /\d+\s*분\s*\d+\s*초/.test(activeText) ? null : number('분', activeText);
+    const restText = line.match(/휴식\s*([^;|]+)/)?.[1] ?? '';
+    exercise.restSeconds = restText.includes('분') ? null : number('초', restText);
+    if ((line.includes('세트') && exercise.sets === null) || (line.includes('분') && exercise.minutes === null) || /\d\s*[~～–—-]\s*\d/.test(line)) notices.push(`“${line}”: 범위·복수 수치·휴식 표현은 단일 실행량으로 확정하지 않았습니다. 해당 항목을 직접 확인하세요.`);
+    exercise.kind = exercise.sets !== null || exercise.reps !== null ? 'resistance' : card?.kind ?? 'aerobic';
+    // Card cues are suggestions only; all execution details below come from the source.
+    exercise.equipment = card?.equipment ?? '';
+    exercise.purpose = '';
+    exercise.intensity = line.match(/(?:강도|척도)\s*[:：]\s*([^;|]+)/)?.[1]?.trim() ?? '';
+    exercise.load = line.match(/부하\s*[:：]\s*([^;|]+)/)?.[1]?.trim() ?? '';
+    exercise.instructions = line.match(/수행\s*[:：]\s*([^;|]+)/)?.[1]?.trim() ?? '';
+    exercise.adjustment = line.match(/조절\s*[:：]\s*([^;|]+)/)?.[1]?.trim() ?? '';
+    exercise.sourceQuote = raw;
+    session.exercises.push(exercise);
+    if (!card) notices.push(`“${exercise.name}”: 지원 운동명으로 식별하지 못했습니다. 운동 종류·장비·수행 내용을 직접 확인하세요.`);
+  }
+  if (!plan.sessions.length) throw new Error('운동 항목을 읽지 못했습니다. 날짜 아래에 운동을 한 줄씩 입력하거나 직접 작성하세요.');
+  if (!/^\d{4}-\d{2}-\d{2}$/m.test(text)) notices.push('원문에 개별 날짜가 없습니다. 시작일의 한 세션으로 임시 배치했습니다. 주당 반복·요일은 추정하지 않으므로 실제 일정을 직접 추가하세요.');
+  notices.push('읽힌 세트·반복·시간·휴식과 원문을 대조하세요. 누락값은 비워 두었습니다. 지원하지 않는 표현은 직접 수정해야 합니다.');
+  return { plan, notices };
+}
