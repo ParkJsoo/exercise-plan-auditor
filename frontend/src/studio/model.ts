@@ -1,3 +1,4 @@
+import { isoWeekday, validWeekdays, weekdayNames, weekPatterns } from "./weekdays";
 import { tugDoseFields, tugMention, tugNotice, tugSourceMention, type TugRecord } from './assessment';
 import { circuitFindings, type Circuit } from './circuit';
 import { assistanceConflict, assistanceMessage, caneConflict, outsideDepth, facility, facilityConflict, facilityLimit } from './facility';
@@ -15,7 +16,7 @@ import { allocationLabel, placeAt, placeIssue, type Allocation, type Inventory }
 import { differentSettings, missingSettings, settingsFor, setupLabel, toolKeys, TOOL_LABELS, unresolved, type ToolSettings } from './tools';
 import { createEntryId } from './entryId';
 /** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
-export const POLICY_VERSION = "studio-2026-12-13.25";
+export const POLICY_VERSION = "studio-2026-12-13.26";
 export type FactStatus = "confirmed" | "unknown" | "not_applicable" | "conflict";
 export type Fact = { status: FactStatus; value: string; source: string; confirmedAt: string };
 export type Goal = "fitness" | "body_composition" | "strength" | "hypertrophy" | "rehab";
@@ -60,6 +61,7 @@ export type Member = {
   inventory?: Inventory;
   tools?: ToolSettings;
   revision: number; age: number | null; goal: Goal; experience: string; activity: string;
+  availableWeekdays?: number[] | null;
   preferredDaysPerWeek?: number | null; preferredMinutes?: number | null;
   equipment: string[]; daysPerWeek: number | null; minutes: number | null;
   health: Fact; restrictions: Fact; information: Fact; rehab: Rehab | null; trainingProfile?: TrainingProfile;
@@ -313,6 +315,16 @@ export function confirmedTraining(member: Member) {
   return factReady(member.information);
 }
 
+function weekdayProblem(member: Member) {
+  const days = member.availableWeekdays;
+  if (days == null) return;
+  if (!validWeekdays(days)) return "운동 가능한 요일을 중복 없이 하나 이상 선택하세요.";
+  const rehab = member.rehab || member.goal === "rehab";
+  const requested = rehab ? member.rehab?.sessionsPerWeek : member.preferredDaysPerWeek;
+  if (requested != null && requested > days.length)
+    return (rehab ? "재활 지시" : "희망") + " 횟수 주 " + requested + "회에 비해 운동 가능 요일이 " + days.length + "일뿐입니다. 요일이나 횟수를 다시 확인하세요.";
+}
+
 function draftRequestIssues(member: Member) {
   const issues: {status: "conflict" | "unknown"; detail: string; memberField: string}[] = [];
   if (member.rehab || member.goal === "rehab") return issues;
@@ -401,22 +413,68 @@ export function generatePlan(member: Member, startDate: string, weeks = 4): Plan
   }
   const problem = selectionProblem(member);
   if (problem) throw new Error(problem);
+  const unavailable = weekdayProblem(member);
+  if (unavailable) throw new Error(unavailable);
   const requests = draftRequestIssues(member);
   if (requests.length) throw new Error(requests.map(issue => issue.detail).join(" "));
   const profile = !rehab && confirmedTraining(member) ? member.trainingProfile : undefined;
   if (profile && trainingProfileIssues(profile).length) {
     throw new Error(`초안에 반영할 수행 정보를 확인하세요. ${trainingProfileIssues(profile).join(" · ")}`);
   }
+  const requested = rehab ? member.rehab!.sessionsPerWeek ?? member.rehab!.maxSessionsPerWeek! : member.preferredDaysPerWeek ?? member.daysPerWeek!;
+  const frequency = Math.min(requested, member.daysPerWeek!, member.availableWeekdays?.length ?? 7);
+  const patterns = weekPatterns(startDate, member.availableWeekdays, frequency);
+  // A loan window can disqualify the best-spaced pattern. Try each complete
+  // pattern with fresh selection counters, preserving each session's place.
+  let firstError: Error | undefined;
+  for (const offsets of patterns) {
+    try {
+      return composePattern(member, {...plan, sessions:[]}, offsets, profile);
+    } catch (error) {
+      if (!member.inventory || !(error instanceof Error)) throw error;
+      firstError ??= error;
+    }
+  }
+  // Loan windows may require different weekdays. A failed attempt must not
+  // consume movement rotations or leave partly built sessions in the plan.
+  if (member.inventory && weeks>1 && patterns.length>1) {
+    let counts=new Map<string,number>();
+    for (let week=0; week<weeks; week++) {
+      let failure: Error | undefined;
+      for (const offsets of patterns) {
+        const trial=new Map(counts);
+        try {
+          const part=composePattern(member,{...plan,sessions:[]},offsets,profile,trial,week);
+          counts=trial;
+          plan.sessions.push(...part.sessions);
+          plan.progression=part.progression;
+          failure=undefined;
+          break;
+        } catch (error) {
+          if (!(error instanceof Error)) throw error;
+          failure ??= error;
+        }
+      }
+      if (failure) throw failure;
+    }
+    return plan;
+  }
+  throw firstError ?? new Error("운동 가능 요일과 주당 횟수를 확인하세요.");
+}
+
+function composePattern(member: Member, plan: Plan, offsets: number[], profile?: TrainingProfile,
+                        occurrences=new Map<string,number>(), onlyWeek?:number) {
+  const {startDate, weeks} = plan;
+  const rehab = member.rehab !== null;
   const strength = member.goal === "strength" || member.goal === "hypertrophy";
-  const occurrences = new Map<string, number>();
   const owner = member;
-  const frequency = rehab ? member.rehab!.sessionsPerWeek ?? Math.min(member.daysPerWeek!, member.rehab!.maxSessionsPerWeek!) : member.preferredDaysPerWeek ?? member.daysPerWeek!;
+  const frequency = offsets.length;
   const limit = member.preferredMinutes ?? member.minutes!;
   const startAerobic = profile?.startAerobicMinutes;
   const includeAerobic = !strength || startAerobic != null;
-  for (let week = 0; week < weeks; week++) {
+  for (let week = onlyWeek ?? 0; week < (onlyWeek==null ? weeks : onlyWeek+1); week++) {
     for (let day = 0; day < frequency; day++) {
-      const session: Session = { id: createEntryId(), date: addDays(startDate, week * 7 + Math.floor(day * 7 / frequency)), title: `${week + 1}주 · ${day + 1}회`, exercises: [] };
+      const session: Session = { id: createEntryId(), date: addDays(startDate, week * 7 + offsets[day]), title: `${week + 1}주 · ${day + 1}회`, exercises: [] };
       if (owner.inventory) {
         const place = placeAt(owner.inventory, owner.inventory.weekly[day]);
         const problem = placeIssue(owner.inventory, place);
@@ -646,6 +704,9 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
     add("option", false, "담당자가 제공한 허용 범위만 검사", "제품이 프로토콜 자체의 타당성이나 재활 단계를 추천하지 않습니다. 허용 범위의 수기 구성과 명시 충돌 검사입니다.");
   }
   const profile = !rehab && member.goal !== "rehab" && factReady(member.information) ? member.trainingProfile : undefined;
+  const weekdayIssue = weekdayProblem(member);
+  if (weekdayIssue) add("conflict", true, "운동 가능 요일 확인", weekdayIssue, {memberField:"availableWeekdays"});
+  const days = validWeekdays(member.availableWeekdays) ? member.availableWeekdays : null;
   const requests = draftRequestIssues(member);
   for (const request of requests) add(request.status, true, "희망 일정·시작 분량 확인", request.detail, {memberField:request.memberField});
   const compareRequest = !rehab && member.goal !== "rehab" && !requests.length;
@@ -667,6 +728,11 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
   const sessionIds = new Set<string>(), exerciseIds = new Set<string>();
   for (const session of plan.sessions) {
     const loc = { sessionId: session.id };
+    if (days && validDate(session.date) && !days.includes(isoWeekday(session.date))) {
+      const label = weekdayNames[isoWeekday(session.date)-1];
+      const available = weekdayNames.filter((_,i) => days.includes(i+1)).join("·");
+      add("conflict",true,"운동 가능 요일 밖", session.date + " (" + label + ") · 가능한 요일 " + available + ". 회차 날짜를 다시 선택하세요.", {...loc,planField:"schedule"});
+    }
     const operation=circuitFindings(member,session);
     if (operation.length) {
       const status=operation.some(i=>i.status==='unsupported')?'unsupported':operation.some(i=>i.status==='conflict')?'conflict':'unknown';
@@ -681,7 +747,7 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
     if (member.inventory && !rehab && !profile?.familiarOnly && plan.origin==="generated" && !session.exercises.some(e=>e.purpose==="상체 밀기"))
       add("option",false,"상체 밀기가 없는 회차",session.date+" · 벽이나 해당 머신을 사용할 수 있는지, 이 회차에 해당 동작이 필요한지 확인하세요.",loc);
     if (sessionIds.has(session.id)) add("conflict", true, "세션 식별자 중복", "중복 세션을 다시 추가하세요.", loc); sessionIds.add(session.id);
-    if (!validDate(session.date) || !validDate(plan.startDate) || daysBetween(plan.startDate, session.date) < 0 || daysBetween(plan.startDate, session.date) >= plan.weeks * 7) add("conflict", true, "일정이 계획 기간 밖", "세션 날짜를 계획 시작일부터 기간 마지막 날 사이로 옮기세요.", loc);
+    if (!validDate(session.date) || !validDate(plan.startDate) || daysBetween(plan.startDate, session.date) < 0 || daysBetween(plan.startDate, session.date) >= plan.weeks * 7) add("conflict", true, "일정이 계획 기간 밖", "세션 날짜를 계획 시작일부터 기간 마지막 날 사이로 옮기세요.", {...loc,planField:"schedule"});
     if (!session.exercises.length) add("unknown", true, "빈 세션", "운동을 추가하거나 휴식일이면 세션을 삭제하세요.", loc);
     if (finitePositive(member.minutes) && sessionTimingReady(session,rehab) && sessionMinutes(session) > member.minutes) add("conflict", true, "회당 시간 제한 초과", `휴식·전환 포함 약 ${session.exercises.some(sideOf) ? sessionTimeText(session) : sessionMinutes(session).toFixed(1)+"분"} / 확인한 상한 ${member.minutes}분. ${session.exercises.some(sideOf) ? sideTimingHint : session.exercises.some(e=>everyday(e.cardId,e.name)) ? timingHint : "반복당 3초, 운동 간 전환 30초의 추정입니다."}`, loc);
     if (compareRequest && member.preferredMinutes != null && sessionTimingReady(session) && sessionMinutes(session) > member.preferredMinutes) {
@@ -827,18 +893,25 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
   }
   if (validDate(plan.startDate)) for (let week = 0; week < plan.weeks; week++) {
     const sessions = plan.sessions.filter((session) => { const day = daysBetween(plan.startDate, session.date); return day >= week * 7 && day < (week + 1) * 7; });
-    if (wholePositive(member.daysPerWeek) && sessions.length > member.daysPerWeek) add("conflict", true, `${week + 1}주 횟수 제한 초과`, `${sessions.length}회 / 확인한 상한 ${member.daysPerWeek}회. 같은 날 여러 세션도 각각 계산합니다.`);
-    if (rehab && wholePositive(rehab.maxSessionsPerWeek) && sessions.length > rehab.maxSessionsPerWeek) add("conflict", true, `${week + 1}주 재활 허용 횟수 초과`, `${sessions.length}회 / 담당자가 확인한 상한 ${rehab.maxSessionsPerWeek}회.`);
+    if (wholePositive(member.daysPerWeek) && sessions.length > member.daysPerWeek) add("conflict", true, `${week + 1}주 횟수 제한 초과`, `${sessions.length}회 / 확인한 상한 ${member.daysPerWeek}회. 같은 날 여러 세션도 각각 계산합니다.`, {sessionId:sessions[0]?.id});
+    if (rehab && wholePositive(rehab.maxSessionsPerWeek) && sessions.length > rehab.maxSessionsPerWeek) add("conflict", true, `${week + 1}주 재활 허용 횟수 초과`, `${sessions.length}회 / 담당자가 확인한 상한 ${rehab.maxSessionsPerWeek}회.`, {sessionId:sessions[0]?.id});
     if (rehab?.sessionsPerWeek!=null && sessions.length!==rehab.sessionsPerWeek)
-      add('conflict',true,(week+1)+'주 재활 지시 횟수 불일치',sessions.length+'회 / 지시 '+rehab.sessionsPerWeek+'회. 누락·중복된 회차를 확인하세요.',{planField:'schedule'});
-    if (rehab && rehab.sessionsPerWeek!=null && new Set(sessions.map(s=>s.date)).size!==sessions.length)
-      add('unsupported',true,'같은 날 여러 재활 회차','주당 횟수를 지정한 지시는 서로 다른 날에 한 회차씩 구성하세요.',{planField:'schedule'});
+      add('conflict',true,(week+1)+'주 재활 지시 횟수 불일치',sessions.length+'회 / 지시 '+rehab.sessionsPerWeek+'회. 누락·중복된 회차를 확인하세요.',{sessionId:sessions[0]?.id,planField:sessions.length?undefined:'schedule'});
+    if (rehab?.sessionsPerWeek!=null) {
+      const seen=new Set<string>();
+      for (const session of sessions) {
+        if (seen.has(session.date)) add('unsupported',true,'같은 날 여러 재활 회차',
+          session.date+' · 주당 횟수를 지정한 지시는 서로 다른 날에 한 회차씩 구성하세요.',
+          {sessionId:session.id,planField:'schedule'});
+        seen.add(session.date);
+      }
+    }
     if (rehab && !sessions.length && rehab.sessionsPerWeek==null) add('unknown',true,(week+1)+'주 재활 일정 확인','빈 주는 자동으로 휴식 주로 처리할 수 없습니다.',{planField:'schedule'});
     if (sessions.length === 0 && !rehab) add("option", false, `${week + 1}주는 휴식 주`, "전체 기간 중 세션이 없는 구간입니다. 의도한 휴식 주인지 확인하세요.");
     if (compareRequest && member.preferredDaysPerWeek != null) {
       if (sessions.length !== member.preferredDaysPerWeek) add("option", false, (week + 1) + "주 희망 횟수와 다름",
         sessions.length + "회 / 희망 " + member.preferredDaysPerWeek + "회. 의도한 변경인지 확인하세요.", {planField:"schedule"});
-    } else if (sessions.length && sessions.length < (member.daysPerWeek ?? 0)) add("option", false, `${week + 1}주 활동 횟수 확인`, "가능한 횟수보다 적게 구성했습니다. 목표와 지속 가능성을 검토하세요.");
+    } else if (sessions.length && sessions.length < Math.min(member.daysPerWeek ?? 0, days?.length ?? 7)) add("option", false, `${week + 1}주 활동 횟수 확인`, "가능한 횟수보다 적게 구성했습니다. 목표와 지속 가능성을 검토하세요.");
   }
   if (!rehab && plan.origin === "generated" && (plan.goal === "strength" || plan.goal === "hypertrophy") &&
     plan.sessions.length > 0 && !plan.sessions.some(session => session.exercises.some(exercise => exercise.purpose === "상체 당기기"))) {
@@ -949,15 +1022,19 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
       (!member.inventory && (!equipmentAvailable(member,ex.equipment) || !setupMatches(member,ex)))) ||
     (plan.origin==='generated' && !slot.exercises.some(ex=>ex.kind==='resistance')));
   const proposals: Alternative[] = [];
+  const moving = new Set<string>();
   const baseKey = reviewKey(member, plan, bodyRevision);
   const push = (title: string, changed: string, tradeoff: string, candidate: Plan) => {
     // Preserve unrelated unresolved findings so users can fix multiple sessions one at a time.
     const signature = (finding: Finding) => JSON.stringify([finding.title, finding.detail, finding.memberField, finding.sessionId, finding.exerciseId]);
     const before = new Set(reviewPlan(member, plan, bodyRevision).findings.filter((finding) => finding.status === "conflict").map(signature));
-    const conflicts = reviewPlan(member, candidate, bodyRevision).findings.filter((finding) => finding.status === "conflict");
+    const reviewed = reviewPlan(member, candidate, bodyRevision).findings;
+    if (reviewed.some(f=>f.status==='unsupported' && f.blocking && f.sessionId && moving.has(f.sessionId))) return;
+    const conflicts = reviewed.filter((finding) => finding.status === "conflict");
     if (conflicts.some((finding) => !before.has(signature(finding)) ||
+      (finding.sessionId && moving.has(finding.sessionId)) ||
       (objective === "shorten_session" && finding.sessionId === request.sessionId))) return;
-    if (conflicts.length) tradeoff += ` 대상 밖 기존 충돌 ${conflicts.length}건이 남아 있으며 확정 전에 해결해야 합니다.`;
+    if (conflicts.length) tradeoff += ` ${conflicts.every(f=>f.sessionId) ? "대상 밖 " : ""}기존 충돌 ${conflicts.length}건이 남아 있으며 확정 전에 해결해야 합니다.`;
     const preserved = extending ? "운동 종류·순서, 저항운동의 세트·횟수, 강도·휴식, 다른 회차"
       : request.scope === "exercise" ? "선택 운동의 움직임 목적과 대상 밖 세션"
       : request.scope === "session" ? "운동 종류·순서, 세트 사이 휴식 간격, 다른 회차" + (minAerobicMinutes === undefined ? "" : ` · 유산소 최소 ${minAerobicMinutes}분`)
@@ -1109,20 +1186,25 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
     if (week < 0 || week >= plan.weeks) return [];
     const start = addDays(plan.startDate, week * 7);
     const selected = plan.sessions.filter((item) => daysBetween(start, item.date) >= 0 && daysBetween(start, item.date) < 7).sort((a, b) => a.date.localeCompare(b.date));
-    if (!selected.length || selected.some(outsideSelection)) return [];
-    const shifts = targetFirstDate === undefined ? [1, -1] : [daysBetween(selected[0].date, targetFirstDate)];
+    if (!selected.length || selected.some(outsideSelection) || weekdayProblem(member)) return [];
+    selected.forEach(s => moving.add(s.id));
+    const days = member.availableWeekdays;
+    const shifts = targetFirstDate !== undefined ? [daysBetween(selected[0].date, targetFirstDate)]
+      : days == null ? [1, -1] : [1,-1,2,-2,3,-3,4,-4,5,-5,6,-6];
     for (const shift of shifts) {
-      if (shift === 0) continue;
+      if (shift === 0 || Math.abs(shift) > 6) continue;
       const shifted = selected.map((session) => addDays(session.date, shift));
-      if (shifted.some((date) => daysBetween(start, date) < 0 || daysBetween(start, date) >= 7)) continue;
+      if (shifted.some(date => daysBetween(start, date) < 0 || daysBetween(start, date) >= 7 ||
+        (days && !days.includes(isoWeekday(date))))) continue;
       const next = editPlan(plan, (draft) => { selected.forEach((session, i) => { draft.sessions.find((item) => item.id === session.id)!.date = shifted[i]; }); });
-      if (next.sessions.some(s => selected.some(prev => prev.id === s.id) &&
+      if (next.origin === "imported") next.sourceConfirmed = false;
+      if (next.sessions.some(s => moving.has(s.id) &&
           s.exercises.some(ex => equipmentIssues(member,s,ex).length))) continue;
       const offset = Math.abs(shift) === 1 ? "하루" : `${Math.abs(shift)}일`;
       const dates = selected.map((session, i) => `${session.date} → ${shifted[i]}`).join(" · ");
       const edges=changedIntervals(plan,new Map(selected.map((s,i)=>[s.id,shifted[i]])));
       push(`${week + 1}주 일정 ${offset} ${shift > 0 ? "뒤" : "앞"}로`,
-        [dates,...edges].join('\n'), "앞뒤 회차의 실제 시각과 회복 상태를 확인하세요.", next);
+        [dates,...edges].join('\n'), "앞뒤 회차의 실제 시각과 회복 상태를 확인하세요." + (next.origin === "imported" ? " 적용 후 원문과 바뀐 일정을 다시 대조하세요." : ""), next);
     }
   }
   if (restricted && plan.origin==='imported') for (const proposal of proposals) proposal.plan.sourceConfirmed=false;

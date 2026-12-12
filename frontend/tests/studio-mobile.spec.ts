@@ -1066,3 +1066,55 @@ for (const width of [390,768,1440]) test(width+'px 개인화 초안 · 가능 �
   await expect(basis).toContainText('초과 약 2.3분');
   await expect(basis).toContainText('가능 시간 기준');
 });
+
+for(const width of [390,768,1440])test(width+'px 가능 요일 · 연말 일정 이동과 주차 대조에서 날짜 오류를 바로 수정한다',async({page},info)=>{
+  await page.setViewportSize({width,height:900});page.setDefaultTimeout(5000);
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  const field=(name:string)=>page.getByLabel(name,{exact:true});
+  await member(page,'new');
+  const compact=await page.getByRole('navigation',{name:'정보 입력 이동'}).isVisible();
+  if(compact)await panel(page,'setup','회원 정보');
+  await page.getByText('운동 가능 요일 · 미지정',{exact:true}).click();
+  for(const day of ['월','화','목','금'])await click(day+'요일 가능');
+  await noOverflow(page);
+  if(compact)await panel(page,'setup','계획 준비');
+  await click('초안 구성하기');await click('기간');
+  const list=page.locator('.schedule-list li button');
+  await expect(list.first()).toContainText('2026-12-31 (목)');await expect(list.nth(1)).toContainText('2027-01-04 (월)');
+  await click('주간 대안');await field('바꾸려는 이유').fill('새해 일정');await click('대안 찾기');
+  await expect(page.locator('.alternative-card')).toHaveCount(1);
+  await click('이 대안 적용·재검토');
+  await expect(list.first()).toContainText('2027-01-01 (금)');
+  const period=page.locator('.period-comparison');
+  await period.locator('summary').click();await expect(period.locator('.period-week')).toHaveCount(2);
+  await expect(period.locator('.period-week').last()).toContainText('날짜 간격 2일');
+  await period.evaluate(e=>e.scrollIntoView({block:'center'}));
+  await period.screenshot({path:info.outputPath('period.png')});await noOverflow(page);
+  await period.locator('.period-week').last().getByRole('button').first().click();
+  await expect(field('세션 날짜')).toHaveValue('2027-01-07');
+  await field('세션 날짜').fill('2027-01-06');
+  if(compact)await panel(page,'work','검토·확정');
+  await click('현재 계획 재검토');
+  await click('2027-01-06 날짜 수정');await expect(field('세션 날짜')).toBeFocused();
+  await field('세션 날짜').fill('2027-01-07');
+  await click('작업 저장');await page.reload();await click('저장한 작업 불러오기');
+  if(compact)await panel(page,'work','검토·확정');
+  await click('현재 계획 재검토');await expect(page.getByText('운동 가능 요일 밖',{exact:true})).toHaveCount(0);
+  await field('계획 확인자').fill('합성 검토자');await page.getByRole('checkbox',{name:/실행량·제한·부하/}).check();
+  await click('회원용 계획 확정');await expect(page.locator('.member-output')).toContainText('2027-01-07');
+});
+
+test('가능 요일 · 가져온 날짜는 보존하고 검토에서 날짜 필드로 이동한다',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});page.setDefaultTimeout(5000);
+  await member(page,'import');
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  await page.getByText('운동 가능 요일 · 미지정',{exact:true}).click();await click('목요일 가능');
+  await page.getByLabel('기존 계획 원문',{exact:true}).fill('2026-12-30\n걷기 10분; 휴식 0초');
+  await click('원문 읽고 확인하기');await click('현재 계획 재검토');
+  await click('2026-12-30 날짜 수정');
+  const date=page.getByLabel('세션 날짜',{exact:true});
+  await expect(date).toBeFocused();await expect(date).toHaveValue('2026-12-30');
+  const confirmed=page.getByRole('checkbox',{name:/원문과 일정/});await confirmed.check();
+  await date.fill('2026-12-31');await expect(confirmed).not.toBeChecked();await click('현재 계획 재검토');
+  await expect(page.getByText('운동 가능 요일 밖',{exact:true})).toHaveCount(0);
+});

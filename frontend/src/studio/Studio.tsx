@@ -93,8 +93,10 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
   const attempt = (action: () => void) => { setError(''); setMessage(''); try { action(); } catch (e) { setError(e instanceof Error ? e.message : '작업을 완료하지 못했습니다. 입력을 유지했으니 다시 시도하세요.'); } };
   function changePlan(update: (draft: Plan) => void) { if (plan) { setPlan(editPlan(plan, draft=>{
     update(draft);
-    if(member.rehab && draft.origin==='imported' && (canonical(plan.sessions)!==canonical(draft.sessions) ||
-      draft.progression!==plan.progression)) draft.sourceConfirmed=false;
+    if (draft.origin==='imported' && (
+      plan.sessions.length!==draft.sessions.length || draft.sessions.some((s,i)=>s.date!==plan.sessions[i]?.date) ||
+      (member.rehab && (canonical(plan.sessions)!==canonical(draft.sessions) || draft.progression!==plan.progression))
+    )) draft.sourceConfirmed=false;
   })); closeComparison(); setPrevious(null); setProfessionalChecked(false); } }
   function enterVisit() { onVisit(structuredClone({ member, body, bodyRevision })); }
   function chooseVisit() {
@@ -115,7 +117,7 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
       if (alternativeRequest?.sessionId!==finding.sessionId) closeComparison();
       setSelectedId(finding.sessionId);
       setWorkPanel('plan');
-      setFocusTarget({ circuit:finding.planField==='circuit', sessionId: finding.sessionId, exerciseId: finding.exerciseId, field });
+      setFocusTarget({ date:finding.planField==='schedule', circuit:finding.planField==='circuit', sessionId: finding.sessionId, exerciseId: finding.exerciseId, field });
     } else if (finding.memberField) movePanel('work', 'member', finding.memberField === 'equipment' ? '#work-member .equipment-editor' : finding.memberField==='rehab' ? '#work-member .rehab-editor' : undefined);
     else if (finding.planField === 'setup') { setStep('setup'); movePanel('setup', 'prepare'); }
     else movePanel('work', 'plan', finding.planField === 'source' ? '.source-review' : finding.planField === 'period' ? '.period-notes' : '.plan-editor');
@@ -244,7 +246,7 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
             {alternativeRequest.objective === 'reschedule_week' && <>
               <Field label="옮길 첫 운동일" type="date" value={alternativeRequest.targetFirstDate ?? null}
                 onChange={value => updateAlternative({ targetFirstDate: value || undefined })} />
-              <p className="muted">같은 7일 구간에서 모든 날짜를 함께 옮깁니다. 날짜를 비우면 하루 앞이나 뒤를 비교합니다.</p>
+              <p className="muted">같은 7일 구간에서 모든 날짜를 함께 옮깁니다. 날짜를 비우면 {member.availableWeekdays?'가능한 요일에 맞는 이동안을':'하루 앞이나 뒤를'} 비교합니다.</p>
             </>}
             <p className="muted">자동 비교는 선택한 기준에 적용됩니다. 자유롭게 적은 추가 조건과 목표 달성은 전문가가 확인하세요.</p>
             <Field label="바꾸려는 이유" value={alternativeRequest.reason} onChange={reason => updateAlternative({ reason })} />
@@ -336,7 +338,7 @@ function ReviewFindings({ findings, plan, onNavigate }: {
           {fieldLabel(field)}
         </button>
       )}</div> : (session || (!finding.sessionId && finding.blocking)) && <button onClick={() => onNavigate(finding)}>
-        {finding.planField==='circuit' ? '그룹 순환표 수정' : exercise ? '해당 운동 보기' : session ? '해당 세션 보기' : finding.memberField ? '회원 조건 확인하기' : '계획 항목 확인하기'}
+        {finding.planField==='schedule' && session ? date+' 날짜 수정' : finding.planField==='circuit' ? '그룹 순환표 수정' : exercise ? '해당 운동 보기' : session ? '해당 세션 보기' : finding.memberField ? '회원 조건 확인하기' : '계획 항목 확인하기'}
       </button>}
     </li>;
   })}</ul>;

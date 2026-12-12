@@ -1,3 +1,4 @@
+import { weekdayNames } from './weekdays';
 import { AssessmentEditor } from './AssessmentEditor';
 import { directed, directedCards, roles, type OrderRole } from './rehabOrders';
 import { createEntryId } from './entryId';
@@ -92,6 +93,20 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
           onChange={v=>change({preferredMinutes:v===''?null:Number(v)})}/>
       </div>
     </details>}
+    <details className="fact-field">
+      <summary>운동 가능 요일 · {member.availableWeekdays==null?'미지정':member.availableWeekdays.map(d=>weekdayNames[d-1]).join('·') || '선택 필요'}</summary>
+      <p className="muted">실제로 가능한 요일만 고르세요. 일정은 시작일부터 7일씩 나눠 날짜 간격을 고르게 배치합니다. 직접 작성하거나 가져온 날짜는 검토할 때 대조합니다.</p>
+      <div className="available-days">{weekdayNames.map((name,i)=>{
+        const selected=member.availableWeekdays?.includes(i+1) ?? false;
+        return <button key={name} type="button" aria-label={name+'요일 가능'} aria-pressed={selected}
+          onClick={()=>change({availableWeekdays:selected?member.availableWeekdays!.filter(d=>d!==i+1):
+            [...member.availableWeekdays??[],i+1].sort((a,b)=>a-b)})}>{name}</button>;
+      })}</div>
+      {member.availableWeekdays!=null && <>
+        {!member.availableWeekdays.length && <p role="alert">가능한 요일을 선택하거나 미지정으로 바꾸세요.</p>}
+        <button onClick={()=>change({availableWeekdays:null})} type="button">요일 미지정으로 변경</button>
+      </>}
+    </details>
     <Field label="운동 경험·수행 가능한 동작" value={member.experience} onChange={experience => factual({ experience })} />
     <Field label="현재 활동·확인한 기능" value={member.activity} onChange={activity => factual({ activity })} />
     <AssessmentEditor value={member.assessments} onChange={assessments=>change({assessments})}/>

@@ -86,3 +86,9 @@
 .plan-basis dl { display:grid; grid-template-columns:max-content 1fr; align-items:baseline; gap:6px 12px; font-size:14px; font-variant-numeric:tabular-nums; margin:10px 0; padding:10px 0; border-block:1px solid #c4dcd5; }
 .plan-basis dt { font-weight:700; }
 .plan-basis dd { margin:0; word-break:keep-all; overflow-wrap:anywhere; }
+
+.available-days { display:flex; gap:5px; flex-wrap:wrap; margin:10px 0; }
+.studio .available-days button { min-width:44px; min-height:44px; padding:6px; }
+.studio .available-days button[aria-pressed=true] { background:#205c50; color:white; font-weight:bold; }
+.studio .available-days button[aria-pressed=true]::before { content:'✓ '; }
+.session-editor { scroll-margin-top:80px; }

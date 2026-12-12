@@ -142,6 +142,7 @@ const member = object({
   inventory: optional(inventory),
   tools: toolSettings,
   revision: counter, age: amount, goal, experience: text, activity: text, equipment: array(short, 100),
+  availableWeekdays: optional(nullable(array(number,7))),
   preferredDaysPerWeek: optional(amount), preferredMinutes: optional(amount),
   daysPerWeek: amount, minutes: amount, health: fact, restrictions: fact, information: fact, rehab: nullable(rehab), trainingProfile: optional(trainingProfile),
 });

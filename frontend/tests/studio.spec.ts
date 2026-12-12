@@ -272,7 +272,7 @@ test('주간 대안은 지정일과 이동할 날짜를 비교하고 다른 주�
   await expect(page.locator('.alternative-card')).toContainText('2027-01-02 → 2027-01-04');
   await page.getByRole('button', { name: '이 대안 적용·재검토', exact: true }).click();
   const dates = await page.locator('.schedule-list li button > span:first-child').allTextContents();
-  expect(dates).toEqual(['2027-01-01', '2027-01-04', '2027-01-06', '2027-01-09']);
+  expect(dates).toEqual(['2027-01-01 (금)', '2027-01-04 (월)', '2027-01-06 (수)', '2027-01-09 (토)']);
 });
 
 test('확인한 동작과 활동량을 반영해 일반 초안을 만들고 저장 후 다시 확인한다', async ({ page }) => {

@@ -1,3 +1,5 @@
+import { PeriodComparison } from './PeriodComparison';
+import { isoWeekday, weekdayNames } from './weekdays';
 import { PlanBasis } from './PlanBasis';
 import { CircuitEditor } from './CircuitEditor';
 import { facility, facilityLimit } from './facility';
@@ -25,7 +27,7 @@ const exerciseInputId = (exerciseId: string, field: ExerciseField) => `plan-exer
 const exerciseInput = (exerciseId: string, field: ExerciseField) => ({
   inputId: exerciseInputId(exerciseId, field), label: EXERCISE_FIELD_LABELS[field],
 });
-export type PlanFocusTarget = { circuit?: boolean; sessionId: string; exerciseId?: string; field?: ExerciseField };
+export type PlanFocusTarget = { date?: boolean; circuit?: boolean; sessionId: string; exerciseId?: string; field?: ExerciseField };
 
 export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, onAlternative, focusTarget, onFocusHandled }: {
   focusTarget?: PlanFocusTarget | null; onFocusHandled?: () => void;
@@ -122,7 +124,8 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
     const { exerciseId, field } = focusTarget;
     const exercise = exerciseId && editor.current?.querySelector<HTMLDetailsElement>(`[data-exercise-id="${CSS.escape(exerciseId)}"]`);
     if (exercise) exercise.open = true;
-    const control = exercise && field && exercise.querySelector<HTMLInputElement>(`#${CSS.escape(exerciseInputId(exerciseId, field))}`);
+    const control = focusTarget.date ? editor.current?.querySelector<HTMLInputElement>('.session-editor input[type="date"]') :
+      exercise && field && exercise.querySelector<HTMLInputElement>(`#${CSS.escape(exerciseInputId(exerciseId, field))}`);
     const target = (focusTarget.circuit && editor.current?.querySelector<HTMLElement>('.circuit-editor')) || control || exercise || editor.current?.querySelector<HTMLElement>('.session-editor');
     if (!target) return;
     target.focus({ preventScroll: true });
@@ -134,10 +137,19 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
     <div className="view-controls"><div className="segmented" aria-label="계획 기간 보기">{([['day', '일'], ['week', '주'], ['month', '월'], ['period', '기간']] as const).map(([key, text]) => <button key={key} aria-pressed={view === key} onClick={() => { onSelect(''); setView(key); }}>{text}</button>)}</div><Field label="보기 기준일" type="date" value={anchor} onChange={value => { onSelect(''); setAnchor(value); }} /></div>
     <p className="muted">{plan.startDate} 시작 · {plan.weeks}주 · {plan.timezone}. 주 보기는 월~일, 월 보기는 달력 기준입니다. 횟수 제한과 주간 대안은 시작일부터 7일 구간을 사용합니다.</p>
     <div className="plan-metrics"><span><strong>{sessions.length}</strong> 세션</span>{sessions.every(ready) ? <><span>예상 <strong>{sessions.some(s=>s.exercises.some(sideOf))?secondsLabel(Math.round(summary.minutes*60)):Math.ceil(summary.minutes)+"분"}</strong></span><span>저항 <strong>{summary.sets}</strong>세트</span><span>유산소 <strong>{summary.aerobicMinutes}</strong>분</span></> : <span>실행량·휴식 미확인 · 합계 계산 대기</span>}</div>
-    <ul className="schedule-list">{sessions.map(s => <li key={s.id}><button aria-pressed={selected?.id === s.id} onClick={() => onSelect(s.id)}><span>{s.date}</span><strong>{s.title}{book && ' · '+(placeAt(book,s.placeId)?.name || '장소 확인')}</strong><span>{s.exercises.length}개 운동 · {timeLabel(s)}</span></button></li>)}</ul>
+    <ul className="schedule-list">{sessions.map(s => <li key={s.id}><button aria-pressed={selected?.id === s.id} onClick={() => onSelect(s.id)}><span>{s.date}{validDate(s.date) && ' ('+weekdayNames[isoWeekday(s.date)-1]+')'}</span><strong>{s.title}{book && ' · '+(placeAt(book,s.placeId)?.name || '장소 확인')}</strong><span>{s.exercises.length}개 운동 · {timeLabel(s)}</span></button></li>)}</ul>
     {!sessions.length && <div className="empty-state">이 구간에는 예정된 세션이 없습니다. 휴식 구간으로 두거나 세션을 추가하세요.</div>}
+    <PeriodComparison member={member} plan={plan} onSelect={session=>{
+      setAnchor(session.date);onSelect(session.id);
+      requestAnimationFrame(()=>{
+        const section=editor.current?.querySelector<HTMLElement>('.session-editor');
+        section?.focus({preventScroll:true});section?.scrollIntoView({block:'start'});
+      });
+    }}/>
     {selected && <section className="session-editor" tabIndex={-1} aria-label="선택 세션 편집"><div className="section-top"><h3>{selected.title}</h3><div className="button-row"><button onClick={() => onAlternative('session', selected)}>세션 대안</button><button onClick={() => onAlternative('week', selected)}>주간 대안</button></div></div>
       <div className="field-pair"><Field label="세션 날짜" type="date" value={selected.date} onChange={date => changeSession({ date })} /><Field label="세션 이름" value={selected.title} onChange={title => changeSession({ title })} /></div>
+      {member.availableWeekdays && <p className="muted">가능 요일 · {member.availableWeekdays.map(d=>weekdayNames[d-1]).join('·') || '선택 필요'}
+        {validDate(selected.date) && !member.availableWeekdays.includes(isoWeekday(selected.date)) && <strong> · 선택한 날짜는 가능 요일 밖입니다.</strong>}</p>}
       {book && <PlaceSelect book={book} label="회차 운동 장소" value={selected.placeId} onChange={placeId=>changeSession({placeId})} />}
       <p className="muted">{timeLabel(selected)} · {protocol && pendingComparison(protocol,selected) ? '가져온 운동과 지시를 먼저 대조하세요.' : selected.exercises.some(sideOf) ? sideTimingHint : selected.exercises.some(e=>everyday(e.cardId,e.name)) ? timingHint : '저항운동은 반복당 3초 가정, 세트 사이 휴식과 운동 간 전환 30초를 포함합니다.'} 실제 속도는 현장에서 확인하세요.</p>
       <PlanBasis member={member} plan={plan} session={selected}/>

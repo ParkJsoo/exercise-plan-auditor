@@ -30,6 +30,8 @@ npm --prefix frontend run dev
 
 ## Compose a plan
 
+Choose available weekdays to favor evenly spaced sessions in each seven-day period from the plan start. Check availability if it cannot accommodate a preferred or prescribed frequency. Open **주차별 구성 비교** to compare dates, volume and gaps between weeks and jump to a session. Calendar gaps alone cannot establish recovery.
+
 When shortening a session, preserve resistance sets or aerobic time, or compare feasible approaches. If neither can be preserved and you did not require one, both may be reduced. Compare doses, rest counts and session and plan-week totals before applying and reviewing. Editing the plan ends the option to undo the previous alternative.
 
 When importing a plan, check frequency and caution notes separately from exercise volume. A single rest duration is converted to seconds. Check the source and complete any blank fields for ranges or mixed durations.
