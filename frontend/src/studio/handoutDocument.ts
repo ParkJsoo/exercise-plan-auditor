@@ -100,6 +100,7 @@ export function projectPlan(snapshot: FinalizedPlan, body: BodyMeasurement | nul
   const r = member.rehab;
   if (r && r.status === 'confirmed') sections.push({ title: '확인된 재활 범위', lines: [
     `프로토콜 ${r.protocol} · ${r.version} · 단계: ${r.stage}`, '허용 범위·제한: ' + r.restrictions, '진행·보류 기준: ' + r.progression,
+    ...(r.sessionsPerWeek!=null ? ['지시한 주당 구성 '+r.sessionsPerWeek+'회'] : []),
     ...(r.maxSessionsPerWeek != null ? [`주당 최대 ${r.maxSessionsPerWeek}회`] : []), `출처: ${r.source} · 확인자: ${r.confirmedBy} · ${r.confirmedAt}`] });
   const plan:PlanBook={start:p.startDate,weeks:p.weeks,timezone:p.timezone,checkpoint:p.checkpoint,
     progression:p.progression,limits:sections.slice(3),measurement:body?measurementTable(body):undefined,sessions:[]};
@@ -118,6 +119,7 @@ export function projectPlan(snapshot: FinalizedPlan, body: BodyMeasurement | nul
       lines: [`예상 약 ${sessionTimeText(s)} · ${duration ? sideTimingHint : manual ? timingHint : '반복당 3초, 세트 사이 휴식, 운동 간 전환 30초를 사용한 추정입니다.'}`] });
     for (const [order,e] of s.exercises.entries()) {
       const measured=e.sideDose && sideInfo(e);
+      const instructions=measured?.setup ? measured.setup+' · '+e.instructions : e.instructions;
       const dose = measured ? measured.summary : e.kind === 'resistance' ? `${e.sets ?? '미확인'}세트 × ${e.reps ?? '미확인'}회` : `${e.minutes ?? '미확인'}분`;
       const purpose=e.purpose.trim();
       const phase=['준비','본운동','정리'].includes(purpose) ? purpose :
@@ -128,9 +130,9 @@ export function projectPlan(snapshot: FinalizedPlan, body: BodyMeasurement | nul
         e.blockMinutes!=null && '준비·전환·휴식 포함 총 '+e.blockMinutes+'분'].filter(Boolean).join(' · ');
       rows.push({phase,name:e.name,dose,rest:measured && e.sideDose?.rest ? e.sideDose.rest+'초' : rest,equipment:e.equipment,
         timing:measured && [measured.timing,e.sideDose?.rest ? '휴식은 '+measured.rest : ''].filter(Boolean).join(' · '),
-        intensity:e.intensity,purpose:e.purpose,setup,instructions:e.instructions,load,adjustment:e.adjustment});
+        intensity:e.intensity,purpose:e.purpose,setup,instructions,load,adjustment:e.adjustment});
       sections.push({ title: `${order + 1}. ${e.name}`, role: 'exercise', lines: [`실행량: ${dose} · 휴식: ${rest} · 장비: ${e.equipment}`,
-        '목적: ' + e.purpose, '강도: ' + e.intensity, ...(setup ? ['장비 설정: ' + setup] : []), ...(measured ? ['시간: '+measured.timing] : []), '방법: ' + e.instructions, ...(load ? ['부하 결정: ' + load] : []), '조절·중단: ' + e.adjustment] });
+        '목적: ' + e.purpose, '강도: ' + e.intensity, ...(setup ? ['장비 설정: ' + setup] : []), ...(measured ? ['시간: '+measured.timing] : []), '방법: ' + instructions, ...(load ? ['부하 결정: ' + load] : []), '조절·중단: ' + e.adjustment] });
     }
   }
   return { plan, edition: `기간 계획서 ${version}판`, title: GOAL_LABELS[p.goal] + ' 운동계획', meta: `전문가 확정 · 확인자 ${snapshot.confirmedBy} · 확정 ${dateTime(snapshot.confirmedAt)} · 계획서 ${version}판 · 계획 v${p.revision}`, sections };

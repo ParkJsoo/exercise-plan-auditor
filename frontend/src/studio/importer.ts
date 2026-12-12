@@ -52,6 +52,8 @@ export function readPlanText(text: string, member: Member, startDate: string, we
       exercise.sets=exercise.reps=exercise.restSeconds=exercise.minutes=null;
       notices.push('“'+exercise.name+'”의 좌우·유지 시간과 장비는 원문을 대조하여 직접 입력하세요. 양쪽 합계를 나누지 않았습니다.');
     }
+    if(member.rehab && session.exercises.length===0)
+      notices.push('재활 지시는 원문으로 추정하지 않습니다. 각 운동에서 허용 지시와 대조하고, 다른 값은 지시대로 수정하세요.');
     exercise.sourceQuote = raw;
     session.exercises.push(exercise);
     if (!card) notices.push(`“${exercise.name}”: 지원 운동명으로 식별하지 못했습니다. 운동 종류·장비·수행 내용을 직접 확인하세요.`);

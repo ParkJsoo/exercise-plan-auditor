@@ -76,11 +76,17 @@ const goal = enumeration("fitness", "body_composition", "strength", "hypertrophy
 const kind = enumeration("resistance", "aerobic", "mobility");
 const fact = object({ status, value: text, source: text, confirmedAt: short });
 const toolSettings = optional(object({
-  loopGrade: optional(short), flatGrade: optional(short), tubeGrade: optional(short),
+  puttyGrade: optional(short), loopGrade: optional(short), flatGrade: optional(short), tubeGrade: optional(short),
   bandGrade: optional(short), bandAnchor: optional(short), stepCm: optional(amount),
   stepSupport: optional(short), ballKg: optional(amount), barKg: optional(amount),
 }));
+const sideRow = optional(object({sets:amount,reps:amount,hold:amount}));
+const sideDose = optional(object({
+  mode:optional(enumeration('left','right','leftFirst','rightFirst','together')), left:sideRow,right:sideRow,both:sideRow,
+  motion:optional(amount), rest:optional(amount), transition:optional(amount), assistance:optional(amount), position:optional(short),
+}));
 const allowed = object({
+  orderId:optional(short), variantConfirmed:optional(boolean), role:optional(enumeration('required','optional','choice')), group:optional(short), sideDose,
   unitKg: optional(amount), units: optional(amount),
   tools: toolSettings,
   exerciseId: short, name: optional(short), kind: optional(kind), purpose: optional(text), equipment: optional(short),
@@ -92,7 +98,7 @@ const allowed = object({
 const rehab = object({
   status, protocol: text, version: short, source: text, stage: text, functionalStatus: text,
   restrictions: text, progression: text, confirmedBy: short, confirmedAt: short,
-  maxSessionsPerWeek: optional(amount), allowed: array(allowed, 200),
+  sessionsPerWeek:optional(amount), maxSessionsPerWeek: optional(amount), allowed: array(allowed, 200),
 });
 const trainingProfile = object({
   familiarResistanceIds: array(short, 30),
@@ -119,13 +125,8 @@ const member = object({
   revision: counter, age: amount, goal, experience: text, activity: text, equipment: array(short, 100),
   daysPerWeek: amount, minutes: amount, health: fact, restrictions: fact, information: fact, rehab: nullable(rehab), trainingProfile: optional(trainingProfile),
 });
-const sideRow = optional(object({sets:amount,reps:amount,hold:amount}));
-const sideDose = optional(object({
-  mode:optional(enumeration('left','right','leftFirst','rightFirst','together')), left:sideRow,right:sideRow,both:sideRow,
-  motion:optional(amount), rest:optional(amount), transition:optional(amount), assistance:optional(amount), position:optional(short),
-}));
 const exercise = object({
-  sideDose,
+  orderId:optional(short), sideDose,
   blockMinutes: optional(amount), allocation,
   tools: toolSettings,
   id: short, cardId: short, name: short, purpose: text, kind, equipment: short,

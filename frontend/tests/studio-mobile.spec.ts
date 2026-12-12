@@ -406,3 +406,110 @@ for(const width of [390,768]) test(width+'px 좌우 운동 · 빠진 유지 시�
   await (await file).saveAs(info.outputPath('knee.pdf'));
   await checkPrintSource(page,info.outputPath('knee.pdf'));
 });
+
+for(const width of [1440,390,768]) test(width+'px R1 화면 · 지시 대조·수정·택일·재검토·출력',async({page},info)=>{
+  const imported=width===768;
+  await page.setViewportSize({width,height:960});
+  const f=(name:string)=>page.getByLabel(name,{exact:true});
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  const move=async(area:'setup'|'work',name:string)=>{
+    if(width<1100) await panel(page,area,name);
+  };
+  page.setDefaultTimeout(4500);
+  if(width===1440) {
+    await page.goto('/'); await page.getByRole('button',{name:/케이스로 계획 만들기/}).click();
+    for(const [name,value] of Object.entries({'실제 나이':'33','주당 가능 횟수':'2','회당 가능 시간 (분)':'20','운동 경험·수행 가능한 동작':'합성 직접 확인','현재 활동·확인한 기능':'합성 지시 대조','계획 시작일':'2026-12-30'}))await f(name).fill(value);
+    for(const name of ['기본 정보·환경','현재 증상·건강 확인','운동 제한']){
+      await f('확인 상태 · '+name).selectOption(name==='기본 정보·환경'?'confirmed':'not_applicable');
+      await f('출처 · '+name).fill('합성');await f('확인일 · '+name).fill('2026-12-12');
+    }
+    await f('내용 · 기본 정보·환경').fill('확인');
+  } else await member(page,imported?'import':'new');
+  await f('계획 기간 (주)').fill('1');
+  await move('setup','회원 정보');
+  await f('우선 목표 / 케이스').selectOption(width===390?'strength':'rehab');
+  await click('장소별 장비 관리 시작');await f('운동 장소 이름').fill('운동실');
+  for(const name of ['수건','탁자','운동봉',...(width===1440?['밴드']:[])]){
+    await f('등록할 장비').selectOption(name);await click('+ 장비 등록');await f('보유 수량 (개)').fill('1');
+    if(name==='밴드'){
+      await page.getByLabel(/밴드 저항·제품 등급/).fill('A형');
+      await page.getByLabel(/밴드 고정 위치·방법/).fill('표시한 고리');
+    }
+  }
+  await f('확인 상태 · 기본 정보·환경').selectOption('confirmed');
+  await click('재활 허용 범위 입력');
+  for(const [k,v] of Object.entries({'프로토콜·수술/상태':'합성 동작 확인표','프로토콜 버전':'1','담당자 지시 출처':'합성 지시서','확인한 현재 단계':'개별 확인 구간',
+    '확인한 기능·동반 처치':'확인한 범위 내 수행','금지·허용 범위와 중단 조건':'지시 범위를 벗어나면 중단','다음 검토·진행 조건':'다음 변경 전 담당자와 확인','허용 범위 확인자':'합성 담당자',
+    '허용 범위 확인일':'2026-12-12','담당자가 허용한 주당 세션 상한':'2','지시한 주당 구성 횟수':'1'})) await f(k).fill(v);
+  const ids=['r1-slide','r1-stick',...(width===1440?['r1-in','r1-out']:[])];
+  for (const [i,id] of ids.entries()){
+    const n=i+1;
+    await click('허용 운동 추가');
+    const field=page.locator('.order-fields').nth(i);
+    await f('운동 '+n).selectOption(id);
+    await f('지시 구분 '+n).selectOption(i<2?'choice':'required');
+    if(i<2)await f('택일 묶음 이름 '+n).fill('전방 도달');
+    const g=(label:string)=>field.getByLabel(label,{exact:true});
+    await g('수행 방식').selectOption('left');
+    await field.locator('.side-dose .studio-field input[type=text]').fill(['왼팔 지지, 반대 손 보조 없음','서서 표시된 위치 잡기','오른쪽 고리, 팔은 몸통 옆','왼쪽 고리, 팔은 몸통 옆'][i]);
+    for(const [k,v] of Object.entries({'왼쪽 세트':2,'왼쪽 세트당 반복':i===1?4:5,'왼쪽 매번 유지 (초)':1,
+      '1회 동작 시간 (유지 제외, 초)':3,'같은 쪽 세트 사이 휴식 (초)':15,'준비·이동·좌우 전환 합계 (초)':10,'추가 보조 시간 합계 (초)':i===1?5:0}))await g(k).fill(String(v));
+    if(i>=2){
+      await f('허용 '+n+' · 밴드 저항·제품 등급').fill('A형');
+      await f('허용 '+n+' · 밴드 고정 위치·방법').fill('표시한 고리');
+    }
+    for(const [k,v] of Object.entries({'허용 강도·척도':'노력 0~10 중 2','허용 범위·수행 지시':'확인한 표시선까지만 움직입니다.',
+      '확인 부하·결정 방법':i>=2?'지정한 밴드만':'추가 무게 없음','확인 조절·중단 조건':'불편하면 중단하고 담당자와 확인합니다.'}))await f(k+' '+n).fill(v);
+    await field.getByRole('checkbox').check();
+  }
+  await f('프로토콜 확인 상태').selectOption('confirmed');
+  await noOverflow(page);
+  await page.locator('.order-fields .side-dose').first().evaluate(el=>el.scrollIntoView({block:'center'}));
+  await page.locator('.order-fields .side-dose').first().screenshot({path:info.outputPath('order.png')});
+  await move('setup','계획 준비');
+  if(imported){
+    await f('기존 계획 원문').fill('2026-12-30\n탁자 위 수건 앞으로 밀기 오른쪽 3세트 8회');
+    await click('원문 읽고 확인하기');
+    await page.getByRole('checkbox',{name:/원문과 일정/}).check();
+    await expect(page.locator('.plan-metrics')).toContainText('합계 계산 대기');
+    await f('대조할 허용 지시').selectOption({index:1});
+    await expect(f('세트')).toHaveValue('3');
+    await expect(page.locator('.order-difference')).toContainText('수행 측 오른쪽 → 왼쪽 · 세트 3 → 2 · 반복 8 → 5');
+    await page.locator('.exercise-card .order-note').screenshot({path:info.outputPath('compare.png')});
+    page.once('dialog',dialog=>dialog.accept());await click('이 지시대로 운동·실행량 수정');
+    await expect(page.getByRole('checkbox',{name:/원문과 일정/})).not.toBeChecked();
+    await page.getByRole('checkbox',{name:/원문과 일정/}).check();
+  } else await click('초안 구성하기');
+  const first=page.locator('.exercise-card').first();
+  await first.getByLabel('왼쪽 세트당 반복',{exact:true}).fill('8');
+  await move('work','검토·확정');await click('현재 계획 재검토');
+  await expect(page.locator('.review-findings')).toContainText('허용 용량·방법과 다름');
+  await move('work','계획·대안');
+  page.once('dialog',dialog=>dialog.accept());
+  await first.getByRole('button',{name:'이 지시대로 운동·실행량 수정'}).click();
+  if(imported)await page.getByRole('checkbox',{name:/원문과 일정/}).check();
+  await first.getByRole('button',{name:'운동 대안 비교'}).click();
+  await f('바꾸려는 이유').fill('담당자가 지정한 봉 보조로 변경');
+  await click('대안 찾기');
+  await expect(page.locator('.alternative-card')).toHaveCount(1);
+  await noOverflow(page);await page.locator('.alternative-card').screenshot({path:info.outputPath('alternative.png')});
+  await click('이 대안 적용·재검토');
+  if(imported){
+    await expect(page.getByRole('checkbox',{name:/원문과 일정/})).not.toBeChecked();
+    await expect(first).toContainText('오른쪽 3세트 8회');
+    await page.getByRole('checkbox',{name:/원문과 일정/}).check();
+  }
+  await click('작업 저장');await page.reload();await click('저장한 작업 불러오기');
+  await move('work','검토·확정');await click('현재 계획 재검토');
+  await f('계획 확인자').fill('합성 검증 담당자');
+  await page.getByRole('checkbox',{name:/실행량·제한·부하/}).check();
+  await click('회원용 계획 확정');
+  const result=page.locator('.member-output');
+  for(const text of ['오른팔로 왼팔 보조','왼쪽 2세트 × 4회','지시한 주당 구성 1회'])await expect(result).toContainText(text);
+  await expect(result).not.toContainText('3세트 8회');
+  await expect(result).not.toContainText('수건 앞으로');
+  await noOverflow(page);
+  const file=page.waitForEvent('download');await click('PDF 파일 받기');
+  await (await file).saveAs(info.outputPath('r1.pdf'));
+  await checkPrintSource(page,info.outputPath('r1.pdf'));
+});

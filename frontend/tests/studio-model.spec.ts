@@ -13,7 +13,7 @@ function member(): Member {
 }
 function rehabMember(): Member {
   const user = member(); user.goal = "rehab";
-  const allowed = (exerciseId: string) => ({ exerciseId, sets: 2, reps: 6, minutes: null, restSeconds: 60,
+  const allowed = (exerciseId: string) => ({ exerciseId, role:"choice" as const, group:"합성 지지 선택", sets: 2, reps: 6, minutes: null, restSeconds: 60,
     intensity: "담당자 확인: 0~10 노력 척도 3", instructions: "확인된 범위에서만 수행", load: "외부 부하 없음", adjustment: "통증이 새로 생기면 중단" });
   user.rehab = { status: "confirmed", protocol: "합성 테스트용 허용표", version: "1", source: "합성 담당자 확인표", stage: "확인된 현 단계",
     functionalStatus: "수행 동작 직접 확인", restrictions: "확인된 목록 밖의 동작 금지", progression: "기능 재확인 후 담당자가 변경", confirmedBy: "합성 확인자", confirmedAt: "2026-12-11", maxSessionsPerWeek: 3, allowed: [allowed("squat"), allowed("chair-squat")] };
@@ -436,10 +436,10 @@ test("세션 목표시간도 목표와 무관하게 남아 있는 재활 고정 
 
 test("재활과 근력 목표가 함께 있어도 가능한 승인 장비·회당 시간·고정 값을 지킨다", () => {
   const user = { ...rehabMember(), goal: "strength" as const, equipment: ["자전거"], daysPerWeek: 1, minutes: 10 };
-  const walk = { exerciseId: "walk", minutes: 7, restSeconds: 2, intensity: "합성 확인 값",
+  const walk = { role:"choice" as const, group:"유산소", exerciseId: "walk", minutes: 7, restSeconds: 2, intensity: "합성 확인 값",
     instructions: "합성 확인 지시", load: "합성 확인 부하", adjustment: "합성 중단 기준" };
   const cycle = { ...walk, exerciseId: "cycle", minutes: 14 };
-  const strength = user.rehab!.allowed[0];
+  const strength = {...user.rehab!.allowed[0],role:"required" as const,group:undefined};
   user.rehab!.allowed = [cycle, walk, strength];
   const start = "2026-12-28";
   for (const equipment of [["자전거"], []]) {
@@ -452,13 +452,13 @@ test("재활과 근력 목표가 함께 있어도 가능한 승인 장비·회�
     expect(plan.sessions.every(session => session.exercises[0].intensity === walk.intensity)).toBe(true);
   }
   expect(() => generatePlan({ ...user, minutes: 6 }, start, 1)).toThrow("실행량과 휴식을 담을 수 없습니다");
-  user.rehab!.allowed = [cycle, strength];
+  user.rehab!.allowed = [{...cycle,role:"required",group:undefined}, strength];
   expect(() => generatePlan({ ...user, equipment: [] }, start, 1)).toThrow(/유산소 활동.*허용 운동이 없습니다/);
 });
 
 test("재활 초안이 이전과 같은 합산 순서로 소수 시간 상한을 평가한다", () => {
   const user = { ...rehabMember(), minutes: 1.2, daysPerWeek: 1 };
-  const base = { intensity: "확인", instructions: "합성 지시", adjustment: "합성 중단 지시" };
+  const base = { role:"required" as const, intensity: "확인", instructions: "합성 지시", adjustment: "합성 중단 지시" };
   user.rehab!.allowed = [
     { ...base, exerciseId: "warm-up", minutes: 0.1, restSeconds: 0 },
     { ...base, exerciseId: "walk", minutes: 0.4, restSeconds: 12 },
@@ -541,7 +541,7 @@ test("확인되지 않은 시간은 0으로 계산해 단축에 쓰지 않고 �
 
 test("허용표가 미확인이 되면 자동 교체·시간 단축·주간 이동을 모두 보류한다", () => {
   const user = { ...rehabMember(), goal: "strength" as const, minutes: 20, daysPerWeek: 1 };
-  user.rehab!.allowed.push({ exerciseId: "walk", minutes: 12, minMinutes: 4, restSeconds: 0, intensity: "합성 강도", instructions: "합성 범위" });
+  user.rehab!.allowed.push({ role:"required", exerciseId: "walk", minutes: 12, minMinutes: 4, restSeconds: 0, intensity: "합성 강도", instructions: "합성 범위" });
   const plan = generatePlan(user, "2026-12-28", 1);
   const session = plan.sessions[0];
   const requests = [
@@ -651,6 +651,7 @@ test("재활에서 스텝업은 독립 과제이며 높이·지지·담당자 �
   user.equipment = ["스텝박스", "메디슨볼"];
   const tools = { stepCm: 10, stepSupport: "왼쪽 난간" };
   const allowed = user.rehab!.allowed;
+  allowed[0].role="required"; delete allowed[0].group;
   allowed[1] = { ...allowed[0], exerciseId: "step-up", tools, instructions: "앞으로 왼발부터, 전체 6회" };
   user.tools = { ...tools, stepCm: 15, ballKg: 2 };
   const generate = () => generatePlan(user, "2026-12-14", 1);
@@ -671,7 +672,7 @@ test("재활에서 스텝업은 독립 과제이며 높이·지지·담당자 �
 
 test("재활 소도구에서 미확인 문구와 장비 우회는 차단하고 회차별 설정을 분리한다", () => {
   const user = rehabMember();
-  const allowed = { ...user.rehab!.allowed[0], exerciseId: "band-row", tools: { ...user.tools } };
+  const allowed = { ...user.rehab!.allowed[0], role:"required" as const,group:undefined, exerciseId: "band-row", tools: { ...user.tools } };
   user.rehab!.allowed = [allowed];
   const plan = generatePlan(user, "2026-12-14", 1);
   const changed = editPlan(plan, p => { p.sessions[0].exercises[0].tools!.bandGrade = "다른 등급"; });
@@ -714,6 +715,7 @@ test('재활 허용 설정을 한 보유 행에서 찾아 회차에 고정하고
   const {stock}=await import('../src/studio/inventory');
   const {projectPlan}=await import('../src/studio/handoutDocument');
   const user=rehabMember(), tools={stepCm:10,stepSupport:'난간'};
+  user.rehab!.allowed[0].role='required'; delete user.rehab!.allowed[0].group;
   user.rehab!.allowed[1]={...user.rehab!.allowed[0],exerciseId:'step-up',tools,instructions:'확인한 지시'};
   const items=[stock('스텝박스',{stepCm:15,stepSupport:'난간'}),stock('스텝박스',{stepCm:10,stepSupport:'무지지'})];
   user.inventory={weekly:[],places:[{id:'A',name:'센터',items,complete:true}]};
@@ -739,7 +741,7 @@ test('밴드 로우 고정점이 없으면 기존 방식에서도 초안·대안
 test('재활 덤벨은 담당자가 지정한 개당 부하와 개수만 허용하고 별도 중량 추가를 거부한다',async()=>{
   const {stock, requirement}=await import('../src/studio/inventory');
   const user=rehabMember(), heavy={...stock('덤벨'),kg:12,count:2}, light={...stock('덤벨'),kg:2,count:1};
-  const row={...user.rehab!.allowed[0],exerciseId:'goblet-squat',load:'2 kg 1개',unitKg:2,units:1};
+  const row={...user.rehab!.allowed[0],role:'required' as const,group:undefined,exerciseId:'goblet-squat',load:'2 kg 1개',unitKg:2,units:1};
   user.rehab!.allowed=[row];
   const site={id:'gym',name:'센터',items:[heavy],complete:true};
   user.inventory={weekly:[],places:[site]};

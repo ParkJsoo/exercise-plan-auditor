@@ -1,6 +1,6 @@
 // A row is one uninterrupted series of sets. Both arms together count once.
 // Enter switching, positioning, and assistance once for the whole movement.
-export type SideType = 'knee' | 'steps' | 'row' | 'wall';
+export type SideType = 'knee' | 'steps' | 'row' | 'wall' | 'directed';
 export type Mode = 'left' | 'right' | 'leftFirst' | 'rightFirst' | 'together';
 export type Side = 'left' | 'right' | 'both';
 export type SideRow = { sets:number|null; reps:number|null; hold:number|null };

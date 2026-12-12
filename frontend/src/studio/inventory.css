@@ -35,3 +35,14 @@
 .side-dose .side-times {grid-template-columns:repeat(2,minmax(0,1fr))}
 .side-result {background:#e1f1ec;border-radius:8px;padding:10px;color:#124c40;margin-top:8px;overflow-wrap:anywhere}
 .side-result p {margin:5px 0 0}
+.studio .order-fields { min-inline-size:0; padding:12px; border:1px solid #c8d8dc; border-radius:12px; margin:16px 0; }
+.order-fields legend { font-weight:700; padding-inline:6px; }
+.order-note { grid-column:1/-1; padding:12px; margin-block:8px; border-left:4px solid #20756f; background:#ebf5f3; color:#173e40; border-radius:4px; min-width:0; overflow-wrap:anywhere; }
+.order-fields p,.order-note p { font-size:14px; line-height:1.55; margin:6px 0; word-break:keep-all; }
+.order-note blockquote { margin:6px 0; white-space:pre-wrap; }
+.studio :is(.order-note,.order-fields) :is(input:not([type=checkbox]),select) { min-width:0; width:100%; max-width:100%; }
+.order-fields .side-dose { margin-block:10px; }
+.order-changes { display:block; white-space:pre-line; line-height:1.8; margin-top:6px; word-break:keep-all; overflow-wrap:anywhere; }
+.alternative-card h3 { word-break:keep-all; }
+.order-fields .check-line { padding-block:8px; }
+.order-note .order-difference { padding:9px; background:#fff3e4; color:#773519; border-left:3px solid #a64823; }

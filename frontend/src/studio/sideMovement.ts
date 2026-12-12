@@ -1,3 +1,4 @@
+import { directed, setupText } from './rehabOrders';
 import { everyday, movementName } from './everyday';
 import { measureDose, secondsLabel, sides, type SideDose, type SideType } from './sideDose';
 import { unresolved } from './tools';
@@ -7,6 +8,11 @@ export const loopPositions = ['무릎 바로 위','무릎 바로 아래','정강
 export function sideMovement(type:SideType, dose:SideDose={}) {
   const info=measureDose(type,dose);
   const rows=sides(dose);
+  if (type==='directed') {
+    if (rows.length>1) info.issues.push({field:'mode',status:'unsupported',message:'한 지시에는 한쪽만 기록하세요.'});
+    if (unresolved(dose.position??'')) info.issues.push({field:'position',status:'unknown',message:'자세·지지·보조 조건을 입력하세요.'});
+    if (info.issues.length) info.seconds=null;
+  }
   const noGap=rows.length>0 && rows.every(side=>dose[side]?.sets===1);
   if (noGap && dose.rest!=null && dose.rest>0) {
     info.issues.push({field:'rest',status:'conflict',message:'각각 한 세트라 세트 사이 휴식은 0초입니다. 좌우를 바꿀 때 쉬는 시간은 전환에 넣으세요.'});
@@ -23,10 +29,12 @@ export function sideMovement(type:SideType, dose:SideDose={}) {
   return {...info,timing,rest};
 }
 type Item = {cardId:string; name:string; sideDose?:SideDose};
-export const sideOf = (item:Item) => everyday(item.cardId,item.name)?.sideType;
+export const sideOf = (item:Item) => directed(item.cardId) ? 'directed' as const : everyday(item.cardId,item.name)?.sideType;
 export function sideInfo(item:Item) {
   const type=sideOf(item);
-  return type && sideMovement(type,item.sideDose);
+  if (!type) return;
+  const result=sideMovement(type,item.sideDose);
+  return {...result,setup:type==='directed'?setupText(item.cardId,item.sideDose):''};
 }
 export function updateSetup(type:SideType, before:SideDose|undefined, next:SideDose, allocation?:Allocation) {
   if (!allocation) return;

@@ -1,3 +1,4 @@
+import { directed, orderFor } from './rehabOrders';
 import { sides } from './sideDose';
 import { everyday, inventoryHint } from './everyday';
 import type { Exercise, Member, Session } from './model';
@@ -27,6 +28,12 @@ export function sessionEnvironment(member: Member, slot: Slot): Member {
 export function assignStock(member: Member, slot: Slot, ex: Exercise, prescribed = false): Exercise {
   if (!member.inventory) return ex;
   const place = placeAt(member.inventory, slot.placeId);
+  const task=directed(ex.cardId);
+  if (task && place && prescribed) {
+    const primary=pickStock(place,slot,task.equipment,ex.tools);
+    const support=task.support && pickStock(place,slot,task.support);
+    return {...ex,allocation:{primary:primary?requirement(primary,1):undefined,support:support?requirement(support,1):undefined}};
+  }
   if (place && everyday(ex.cardId) && !prescribed) {
     const allocation = allocateCard(place,slot,ex.cardId);
     return {...ex, allocation, tools:allocation.primary?.tools};
@@ -37,7 +44,7 @@ export function assignStock(member: Member, slot: Slot, ex: Exercise, prescribed
   }
   if (ex.equipment==='맨몸') return ex;
   if (prescribed && perUnit(ex.equipment)) {
-    const row = member.rehab?.allowed.find(r=>r.exerciseId===ex.cardId);
+    const row = member.rehab && orderFor(member.rehab,ex);
     const count = row?.units;
     if (!row?.unitKg || !count || !Number.isSafeInteger(count) || count<1) return ex;
     const options = place?.items.filter(i=>i.equipment===ex.equipment && i.kg===row.unitKg && i.count!=null &&
@@ -50,7 +57,7 @@ export function assignStock(member: Member, slot: Slot, ex: Exercise, prescribed
 export function equipmentIssues(member: Member, slot: Slot, ex: Exercise): StockIssue[] {
   const cardId = everyday(ex.cardId,ex.name)?.id ?? (ex.cardId === 'band-row' || ex.name.trim() === '밴드 로우' ? 'band-row' : ex.name.trim()==='벽 밀기'?'wall-push':ex.cardId);
   if (!member.inventory) {
-    if (everyday(cardId)) return [{status:'unknown',message:inventoryHint}];
+    if (directed(cardId) || everyday(cardId)) return [{status:'unknown',message:inventoryHint}];
     if (ex.allocation || slot.placeId) return [{status:'unknown', message:'장소별 장비 정보를 다시 확인하세요.'}];
     if (cardId === 'band-row' && (noAnchor(ex.tools?.bandAnchor) || noAnchor(member.tools?.bandAnchor)))
       return [{status:'conflict',message:'밴드 로우에 필요한 고정점이 없습니다.'}];
@@ -61,9 +68,17 @@ export function equipmentIssues(member: Member, slot: Slot, ex: Exercise): Stock
   const issues = stockIssues(place, slot, ex.equipment, ex.allocation, cardId, sides(ex.sideDose).length===2);
   const primary = ex.allocation?.primary;
   if (member.rehab) {
-    const allowed = member.rehab.allowed.find(a=>a.exerciseId===ex.cardId);
+    const allowed = orderFor(member.rehab,ex);
     const support = ex.allocation?.support;
-    if (support && !(ex.cardId==='wall-push' && support.equipment==='벽' && (support.quantity??1)===1))
+    const task=directed(ex.cardId);
+    if(task) {
+      if (primary && primary.quantity!==1) issues.push({status:primary.quantity==null?'unknown':'conflict',target:'quantity',message:'지시한 장비 한 개를 배정하세요.'});
+      if(task.support && !support) issues.push({status:place.complete && !place.items.some(i=>i.equipment===task.support)?'conflict':'unknown',target:'support',message:'같은 장소의 '+task.support+' 한 개가 필요합니다.'});
+      if(support && (support.equipment!==task.support || support.quantity!==1))
+        issues.push({status:'conflict',target:'support',message:'지시한 지지물과 수량을 확인하세요.'});
+      if(task.equipment==='밴드' && noAnchor(primary?.tools?.bandAnchor))
+        issues.push({status:'conflict',message:'몸통 옆 돌림에는 확인된 밴드 고정점이 필요합니다.'});
+    } else if (support && !(ex.cardId==='wall-push' && support.equipment==='벽' && (support.quantity??1)===1))
       issues.push({status:'conflict',target:'support',message:'재활 허용표에 없는 추가 장비는 배정할 수 없습니다.'});
     if (primary && (perUnit(ex.equipment) ? !allowed?.unitKg || !allowed.units || primary.kg!==allowed.unitKg ||
         primary.quantity!==allowed.units : (primary.quantity??1)!==1))

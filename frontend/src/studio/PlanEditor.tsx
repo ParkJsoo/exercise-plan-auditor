@@ -1,3 +1,6 @@
+import { OrderComparison, orderName } from './OrderComparison';
+import { directed, keyOf, omissions, pendingComparison } from './rehabOrders';
+import { allowedExercise } from './model';
 import { SideFields } from './SideFields';
 import { ambiguousVariant, sideInfo, sideOf, updateSetup } from './sideMovement';
 import { secondsLabel } from './sideDose';
@@ -12,7 +15,7 @@ import { CARDS, EXERCISE_FIELD_LABELS, defaultExerciseLoad, makeExercise, sessio
 import { Field, ToolFields } from './MemberEditor';
 import { useEffect, useRef, useState } from 'react';
 
-const timeLabel = (s: Session) => sessionTimingReady(s) ? `약 ${sessionTimeText(s)}` : '시간 계산 대기';
+
 const exerciseInputId = (exerciseId: string, field: ExerciseField) => `plan-exercise-${exerciseId}-${field}`;
 const exerciseInput = (exerciseId: string, field: ExerciseField) => ({
   inputId: exerciseInputId(exerciseId, field), label: EXERCISE_FIELD_LABELS[field],
@@ -34,6 +37,9 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
   const sessions = filterSessions(plan, view, anchor);
   const undatedSelection = plan.sessions.find(s => s.id === selectedId && !validDate(s.date));
   const selected = undatedSelection ?? sessions.find(s => s.id === selectedId) ?? sessions[0];
+  const protocol=member.rehab;
+  const ready=(s:Session)=>sessionTimingReady(s,protocol);
+  const timeLabel=(s:Session)=>ready(s)?'약 '+sessionTimeText(s):'시간 계산 대기';
   const book = member.inventory;
   const place = book && placeAt(book,selected?.placeId);
   function newExercise(id:string) {
@@ -47,12 +53,14 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
   const addExercise = (id:string) => {
     if (!selected || !id) return;
     const exercises = [...selected.exercises];
-    const item = newExercise(id);
+    const order=protocol?.allowed.find(row=>keyOf(row)===id);
+    if(protocol && !order) return;
+    const item = order ? assignStock(member,selected,allowedExercise(order),true) : newExercise(id);
     const cool = exercises.findIndex(e=>e.cardId==='cool-down');
     if (everyday(id) && cool >= 0) exercises.splice(cool,0,item);
     else exercises.push(item);
     changeSession({exercises});
-    if (everyday(id)) requestAnimationFrame(()=>{
+    if (order || everyday(id)) requestAnimationFrame(()=>{
       const details = editor.current?.querySelector<HTMLDetailsElement>(`[data-exercise-id="${CSS.escape(item.id)}"]`);
       if (details) {
         details.open=true;
@@ -93,17 +101,33 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
     <div className="section-top"><div><span className="eyebrow">ONE PLAN · v{plan.revision}</span><h2>계획 작업실</h2></div><button onClick={() => onEdit(p => { const s = { id: createEntryId(), date: anchor, title: '새 세션', exercises: [] }; p.sessions.push(s); onSelect(s.id); })}>+ 세션 추가</button></div>
     <div className="view-controls"><div className="segmented" aria-label="계획 기간 보기">{([['day', '일'], ['week', '주'], ['month', '월'], ['period', '기간']] as const).map(([key, text]) => <button key={key} aria-pressed={view === key} onClick={() => { onSelect(''); setView(key); }}>{text}</button>)}</div><Field label="보기 기준일" type="date" value={anchor} onChange={value => { onSelect(''); setAnchor(value); }} /></div>
     <p className="muted">{plan.startDate} 시작 · {plan.weeks}주 · {plan.timezone}. 주 보기는 월~일, 월 보기는 달력 기준입니다. 횟수 제한과 주간 대안은 시작일부터 7일 구간을 사용합니다.</p>
-    <div className="plan-metrics"><span><strong>{sessions.length}</strong> 세션</span>{sessions.every(sessionTimingReady) ? <><span>예상 <strong>{sessions.some(s=>s.exercises.some(sideOf))?secondsLabel(Math.round(summary.minutes*60)):Math.ceil(summary.minutes)+"분"}</strong></span><span>저항 <strong>{summary.sets}</strong>세트</span><span>유산소 <strong>{summary.aerobicMinutes}</strong>분</span></> : <span>실행량·휴식 미확인 · 합계 계산 대기</span>}</div>
+    <div className="plan-metrics"><span><strong>{sessions.length}</strong> 세션</span>{sessions.every(ready) ? <><span>예상 <strong>{sessions.some(s=>s.exercises.some(sideOf))?secondsLabel(Math.round(summary.minutes*60)):Math.ceil(summary.minutes)+"분"}</strong></span><span>저항 <strong>{summary.sets}</strong>세트</span><span>유산소 <strong>{summary.aerobicMinutes}</strong>분</span></> : <span>실행량·휴식 미확인 · 합계 계산 대기</span>}</div>
     <ul className="schedule-list">{sessions.map(s => <li key={s.id}><button aria-pressed={selected?.id === s.id} onClick={() => onSelect(s.id)}><span>{s.date}</span><strong>{s.title}{book && ' · '+(placeAt(book,s.placeId)?.name || '장소 확인')}</strong><span>{s.exercises.length}개 운동 · {timeLabel(s)}</span></button></li>)}</ul>
     {!sessions.length && <div className="empty-state">이 구간에는 예정된 세션이 없습니다. 휴식 구간으로 두거나 세션을 추가하세요.</div>}
     {selected && <section className="session-editor" tabIndex={-1} aria-label="선택 세션 편집"><div className="section-top"><h3>{selected.title}</h3><div className="button-row"><button onClick={() => onAlternative('session', selected)}>세션 대안</button><button onClick={() => onAlternative('week', selected)}>주간 대안</button></div></div>
       <div className="field-pair"><Field label="세션 날짜" type="date" value={selected.date} onChange={date => changeSession({ date })} /><Field label="세션 이름" value={selected.title} onChange={title => changeSession({ title })} /></div>
       {book && <PlaceSelect book={book} label="회차 운동 장소" value={selected.placeId} onChange={placeId=>changeSession({placeId})} />}
-      <p className="muted">{timeLabel(selected)} · {selected.exercises.some(sideOf) ? sideTimingHint : selected.exercises.some(e=>everyday(e.cardId,e.name)) ? timingHint : '저항운동은 반복당 3초 가정, 세트 사이 휴식과 운동 간 전환 30초를 포함합니다.'} 실제 속도는 현장에서 확인하세요.</p>
+      <p className="muted">{timeLabel(selected)} · {protocol && pendingComparison(protocol,selected) ? '가져온 운동과 지시를 먼저 대조하세요.' : selected.exercises.some(sideOf) ? sideTimingHint : selected.exercises.some(e=>everyday(e.cardId,e.name)) ? timingHint : '저항운동은 반복당 3초 가정, 세트 사이 휴식과 운동 간 전환 30초를 포함합니다.'} 실제 속도는 현장에서 확인하세요.</p>
+      {protocol && <div className="order-note"><strong>이 회차의 허용 지시</strong>
+        {pendingComparison(protocol,selected)?<p>먼저 가져온 각 운동을 허용 지시와 대조하세요. 대조가 끝나면 누락된 지시를 표시합니다.</p>:omissions(protocol,selected,row=>allowedExercise(row).name).map((msg,i)=><p key={i}>{msg}</p>)}
+        <p>필수 운동은 각각 한 번, 택일은 묶음마다 하나입니다. 아래에서 선택 운동도 추가할 수 있습니다.</p>
+        <label className="studio-field"><span>허용 지시 추가</span><select aria-label="허용 지시 추가" value="" disabled={protocol.status!=='confirmed'}
+          onChange={e=>addExercise(e.target.value)}>
+          <option value="">이 회차에 추가할 운동…</option>
+          {protocol.allowed.map((row,i)=><option key={i} value={keyOf(row)}>{orderName(row)}</option>)}
+        </select></label>
+        {protocol.status!=='confirmed' && <p>먼저 회원 정보에서 프로토콜을 확인하세요.</p>}
+      </div>}
       {selected.exercises.map((exercise, index) => <details className="exercise-card" tabIndex={-1} data-exercise-id={exercise.id} key={exercise.id} open={index === 0}>
         <summary><span className="exercise-index">{index + 1}</span><span><strong>{exercise.name || '운동 이름 확인 필요'}</strong><small>{sideOf(exercise) ? sideInfo(exercise)?.summary.replaceAll('\n',' · ') || '수행 방식 확인' : exercise.kind === 'resistance' ? `${exercise.sets ?? '?'}세트 × ${exercise.reps ?? '?'}회` : `${exercise.minutes ?? '?'}분`} · {exercise.intensity || '강도 확인 필요'}</small>
           {(allocationLabel(exercise.allocation) || setupLabel(exercise.equipment, exercise.tools)) && <small>{allocationLabel(exercise.allocation) || setupLabel(exercise.equipment, exercise.tools)}</small>}</span></summary>
         <div className="exercise-fields">
+          {protocol && <OrderComparison rehab={protocol} exercise={exercise} onApply={row=>{
+            if (!window.confirm('이 운동의 수행 조건과 장비 배정을 선택한 지시로 바꿀까요? 원문은 유지됩니다.')) return;
+            const corrected=assignStock(member,selected,allowedExercise(row),true);
+            changeSession({exercises:selected.exercises.map(e=>e.id===exercise.id?
+              {...corrected,id:e.id,sourceQuote:e.sourceQuote}:e)});
+          }}/>}
           <div className="field-pair"><Field {...exerciseInput(exercise.id, 'name')} value={exercise.name} onChange={name => changeExercise(exercise.id, { name, cardId: 'custom' })} /><label className="studio-field"><span>운동 종류</span><select aria-label="운동 종류" value={exercise.kind} onChange={e => changeKind(exercise, e.target.value as Exercise['kind'])}><option value="resistance">저항운동</option><option value="aerobic">유산소</option><option value="mobility">가동성·준비·정리</option></select></label></div>
           {!rehab && member.goal!=='rehab' && ambiguousVariant(exercise.name) &&
             <div className="scope-note">
@@ -115,7 +139,7 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
               }}>{everyday(ambiguousVariant(exercise.name)!)?.name}로 확인</button>
             </div>}
           <Field {...exerciseInput(exercise.id, 'purpose')} value={exercise.purpose} onChange={purpose => changeExercise(exercise.id, { purpose })} />
-          {sideOf(exercise) ? <SideFields type={sideOf(exercise)!} dose={exercise.sideDose}
+          {sideOf(exercise) ? <SideFields setup={directed(exercise.cardId)?.setup} type={sideOf(exercise)!} dose={exercise.sideDose}
             inputId={key=>exerciseInputId(exercise.id,key)} onChange={sideDose=>changeExercise(exercise.id,{
               sideDose,sets:null,reps:null,restSeconds:null,minutes:null,blockMinutes:null,
               allocation:updateSetup(sideOf(exercise)!,exercise.sideDose,sideDose,exercise.allocation),
@@ -134,13 +158,13 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
           <Field {...exerciseInput(exercise.id, 'load')} value={exercise.load} onChange={load => changeExercise(exercise.id, { load })} />
           <Field {...exerciseInput(exercise.id, 'instructions')} value={exercise.instructions} onChange={instructions => changeExercise(exercise.id, { instructions })} />
           <Field {...exerciseInput(exercise.id, 'adjustment')} value={exercise.adjustment} onChange={adjustment => changeExercise(exercise.id, { adjustment })} />
-          {exercise.sourceQuote && <blockquote><span>원문</span>{exercise.sourceQuote}</blockquote>}
+          {!protocol && exercise.sourceQuote && <blockquote><span>원문</span>{exercise.sourceQuote}</blockquote>}
           <div className="button-row"><button onClick={() => onAlternative('exercise', selected, exercise)}>운동 대안 비교</button><button className="danger-quiet" onClick={() => changeSession({ exercises: selected.exercises.filter(e => e.id !== exercise.id) })}>이 운동 삭제</button></div>
         </div>
       </details>)}
-      <label className="studio-field"><span>추가할 운동</span><select aria-label="추가할 운동" defaultValue="" onChange={e => { addExercise(e.target.value); e.target.value = ''; }}><option value="">운동 선택…</option>{CARDS.filter(c=>!everyday(c.id)).map(c => <option value={c.id} key={c.id}>{c.name}</option>)}{!rehab && member.goal!=='rehab' && <optgroup label="일반·생활 운동 · 장소별 장비 필요">{manualCards.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</optgroup>}<option value="custom">직접 작성</option></select></label>
+      {!protocol && <label className="studio-field"><span>추가할 운동</span><select aria-label="추가할 운동" defaultValue="" onChange={e => { addExercise(e.target.value); e.target.value = ''; }}><option value="">운동 선택…</option>{CARDS.filter(c=>!everyday(c.id)).map(c => <option value={c.id} key={c.id}>{c.name}</option>)}{!rehab && member.goal!=='rehab' && <optgroup label="일반·생활 운동 · 장소별 장비 필요">{manualCards.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</optgroup>}<option value="custom">직접 작성</option></select></label>}
       <button className="danger-quiet" onClick={() => { onEdit(p => { p.sessions = p.sessions.filter(s => s.id !== selected.id); }); onSelect(''); }}>이 세션 삭제 / 휴식으로 변경</button>
     </section>}
-    <section className="period-notes" tabIndex={-1}><h3>기간 목표와 재검토</h3><Field label="다음 확인 시점" type="date" value={plan.checkpoint} onChange={checkpoint => onEdit(p => { p.checkpoint = checkpoint; })} /><Field label="진도 변경 조건" value={plan.progression} onChange={progression => onEdit(p => { p.progression = progression; })} /><p className="muted">시간이 지났다는 이유로 자동 증량하거나 재활 단계를 올리지 않습니다. 이후 주차도 같은 계획에서 직접 편집합니다.</p></section>
+    <section className="period-notes" tabIndex={-1}><h3>기간 목표와 재검토</h3>{protocol && protocol.progression!==plan.progression && <div className="order-note"><p>담당자 지시 · {protocol.progression}</p><button onClick={()=>onEdit(p=>{p.progression=protocol.progression;})}>담당자 진행 조건 반영</button></div>}<Field label="다음 확인 시점" type="date" value={plan.checkpoint} onChange={checkpoint => onEdit(p => { p.checkpoint = checkpoint; })} /><Field label="진도 변경 조건" value={plan.progression} onChange={progression => onEdit(p => { p.progression = progression; })} /><p className="muted">시간이 지났다는 이유로 자동 증량하거나 재활 단계를 올리지 않습니다. 이후 주차도 같은 계획에서 직접 편집합니다.</p></section>
   </div>;
 }

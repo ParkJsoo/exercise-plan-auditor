@@ -3,12 +3,12 @@ import { loopPositions, sideMovement } from './sideMovement';
 import { secondsLabel, sideFields, sides, timeLabels, unit, rowLabel, type Mode, type SideDose, type SideType } from './sideDose';
 
 const number = (text:string) => text==='' ? null : Number(text);
-export function SideFields({type,dose={},inputId,onChange}:{
-  type:SideType; dose?:SideDose; inputId?:(k:keyof typeof sideFields)=>string; onChange:(next:SideDose)=>void;
+export function SideFields({type,dose={},inputId,onChange,setup}:{
+  setup?:string; type:SideType; dose?:SideDose; inputId?:(k:keyof typeof sideFields)=>string; onChange:(next:SideDose)=>void;
 }) {
   const info=sideMovement(type,dose);
   const changeMode=(mode:Mode|undefined)=>{
-    const next:SideDose={mode,position:dose.position};
+    const next:SideDose={mode,position:type==='directed'?undefined:dose.position};
     const active=sides(next);
     const removed=sides(dose).some(k=>dose[k] && !active.includes(k));
     if (dose.mode && (removed || type==='row' || dose.motion!=null || dose.rest!=null || dose.transition!=null || dose.assistance!=null) &&
@@ -22,10 +22,12 @@ export function SideFields({type,dose={},inputId,onChange}:{
         value={dose.mode??''} onChange={e=>changeMode(e.target.value as Mode || undefined)}>
         <option value="">선택하세요</option>
         <option value="left">왼쪽만</option><option value="right">오른쪽만</option>
-        <option value="leftFirst">왼쪽 완료 후 오른쪽</option><option value="rightFirst">오른쪽 완료 후 왼쪽</option>
+        {type!=='directed' && <><option value="leftFirst">왼쪽 완료 후 오른쪽</option><option value="rightFirst">오른쪽 완료 후 왼쪽</option></>}
         {type==='wall' && <option value="together">양팔 동시</option>}
       </select>
     </label>
+    {type==='directed' && <Field label={setup || '자세·지지·보조 조건'} value={dose.position??''} inputId={inputId?.('position')}
+      onChange={position=>onChange({...dose,position})}/>}
     {type==='wall' && <Field label="확인한 도달 범위" value={dose.position??''} inputId={inputId?.('position')}
       onChange={position=>onChange({...dose,position})}/>}
     {type==='steps' && <>
@@ -54,7 +56,7 @@ export function SideFields({type,dose={},inputId,onChange}:{
         </label>)}</div>
       </div>;
     })}
-    <p>유지는 매번 멈추는 시간입니다. 해당 시간이 없으면 0을 적으세요. 반대쪽으로 바꿀 때 쉬는 시간은 전환에 한 번만 더하세요.</p>
+    <p>유지는 매번 멈추는 시간입니다. 해당 시간이 없으면 0을 적으세요. {type==='directed'?'이 지시의 준비·이동 시간과 추가 보조 시간만 합산합니다.':'반대쪽으로 바꿀 때 쉬는 시간은 전환에 한 번만 더하세요.'}</p>
     <div className="side-times">{(Object.keys(timeLabels) as (keyof typeof timeLabels)[]).map(key=>
       <Field key={key} label={key==='motion' && type==='steps'?'1걸음 시간 (유지 제외, 초)':key==='rest' && dose.mode==='together'?'세트 사이 휴식 (초)':timeLabels[key]}
         type="number" inputId={inputId?.(key)} value={dose[key]??null} min={key==='motion'?1:0}

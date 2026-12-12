@@ -59,7 +59,16 @@ Changing member information, confirmed measurements, or the plan invalidates ear
 
 ## Rehabilitation and optional measurements
 
-Rehabilitation composition requires a professional-confirmed protocol source/version, current stage, function and concurrent procedures, allowed exercises with exact doses, rest, intensity and execution conditions, weekly session cap, and reassessment conditions. Availability and rehabilitation-authorized frequency are separate. General goals can be combined with a rehabilitation envelope; changing the goal keeps the entered restrictions active. Allowed movements with the same purpose can be compared as alternatives. The product does not validate protocols or automatically determine stages, progression, or exercise clearance. It does not prescribe from diagnosis names or elapsed postoperative time alone.
+Rehabilitation composition requires a professional-confirmed protocol source/version, current stage, function and concurrent procedures, allowed exercises with exact doses, rest, intensity and execution conditions, weekly session cap, and reassessment conditions. Availability and rehabilitation-authorized frequency are separate. General goals can be combined with a rehabilitation envelope; changing the goal keeps the entered restrictions active. The product does not validate protocols or automatically determine stages, progression, or exercise clearance. It does not prescribe from diagnosis names or elapsed postoperative time alone.
+
+### Building a period plan from rehabilitation instructions
+
+1. Open **재활 허용 범위 입력** in the member form. Mark each order as required once per session, optional (add manually at most once), or one of an explicit choice group. Give the same group name only to movements the professional permits as substitutes with the same purpose and side. Use exactly one per group in each session. For optional orders only, start a manual plan.
+2. Band shoulder internal and external rotation with the arm at the side, forward towel table slides, standing stick-assisted shoulder flexion, seated unweighted toe towel scrunches and whole-hand therapy putty squeezes require location inventory and **지시한 주당 구성 횟수**. Schedule that number on distinct days in each seven-day period from the start date. Record one side per row. For stick assistance, select the receiving arm. Verify movement, hold per repetition, rest between sets, transitions and additional assistance in seconds. Leave unknowns unresolved.
+3. Verify the complete protocol before confirming it. Earlier drafts without order roles need renewed confirmation. Prior final editions remain available. For imports, compare the source with **대조할 허용 지시** before editing. Reading the text does not link or authorize an order. Recheck the source and review again after changes.
+4. The app cannot infer clinical meaning, per-session exceptions or changes of rehabilitation stage. Member documents include protocol, stage, restrictions, progression conditions, source, verifier and exercise settings. Keep internal notes and personal contact details out of those fields.
+
+### Optional body composition data
 
 InBody/body composition input is optional. Compare PNG, JPEG, or single-page PDF candidates with the original, correct them manually, and use only confirmed values. See [supported formats, local processing, and limitations](public-docs/en/body-input.md). Measurements do not determine strength, pain causes, rehabilitation stages, or exercise clearance.
 

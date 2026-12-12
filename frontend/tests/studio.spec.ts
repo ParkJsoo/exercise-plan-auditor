@@ -226,8 +226,11 @@ test('R1: 필수 확인 부족 복구·허용 운동 대안·확정', async ({ p
   for (let n = 1; n <= 2; n++) {
     await page.getByRole('button', { name: '허용 운동 추가', exact: true }).click();
     await page.getByLabel(`운동 ${n}`, { exact: true }).selectOption(n === 1 ? 'squat' : 'chair-squat');
+    await page.getByLabel('지시 구분 '+n,{exact:true}).selectOption('choice');
+    await page.getByLabel('택일 묶음 이름 '+n,{exact:true}).fill('합성 지지 선택');
     for (const [label, value] of Object.entries({ '확인 세트': '2', '확인 반복': '8', '확인 휴식 (초)': '60', '허용 강도·척도': '담당자 확인 노력 0~10 중 3', '허용 범위·수행 지시': '확인한 범위에서만 수행', '확인 부하·결정 방법': '외부 부하 없음', '확인 조절·중단 조건': '불편하면 중단 후 담당자 확인' })) await page.getByLabel(`${label} ${n}`, { exact: true }).fill(value);
   }
+  await page.getByLabel('프로토콜 확인 상태',{exact:true}).selectOption('confirmed');
   await page.getByRole('button', { name: '초안 구성하기', exact: true }).click();
   await page.getByRole('button', { name: '운동 대안 비교', exact: true }).click();
   await page.getByLabel('바꾸려는 이유', { exact: true }).fill('확인된 지지 동작으로 변경');
@@ -338,6 +341,7 @@ test('허용표의 스텝박스 높이와 회원 환경 차이를 바로잡아 �
   await field('담당자가 허용한 주당 세션 상한').fill('1');
   await click('허용 운동 추가');
   await field('운동 1').selectOption('step-up');
+  await field('지시 구분 1').selectOption('required');
   await field('허용 1 · 스텝박스 높이 (cm)').fill('10');
   await field('허용 1 · 지지 방법 (없으면 무지지)').fill('오른쪽 난간');
   for (const [label, value] of Object.entries({ '확인 세트': '1', '확인 반복': '4', '확인 휴식 (초)': '0', '허용 강도·척도': '담당자 확인 노력 0~10 중 3', '허용 범위·수행 지시': '앞으로 왼발부터 총 4회', '확인 부하·결정 방법': '허용표의 체중부하만', '확인 조절·중단 조건': '불편하면 중단 후 담당자 확인' }))
@@ -501,4 +505,53 @@ test('좌우 운동 · 한 팔 로우 원문에서 서로 다른 덤벨을 배�
   const file=page.waitForEvent('download');await click('PDF 파일 받기');
   await (await file).saveAs(info.outputPath('sides.pdf'));
   await checkPrintSource(page,info.outputPath('sides.pdf'));
+});
+
+test('R1 선택 지시 · 발가락 수건 모으기와 퍼티 쥐기를 직접 추가하고 확정한다',async({page},info)=>{
+  await page.setViewportSize({width:1440,height:960});
+  page.setDefaultTimeout(5000);
+  await fillMember(page);
+  const f=(label:string)=>page.getByLabel(label,{exact:true});
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  await f('계획 기간 (주)').fill('1');
+  await click('장소별 장비 관리 시작');
+  await f('운동 장소 이름').fill('운동실');
+  await page.getByRole('button',{name:/1\. 의자/}).click();
+  await f('보유 수량 (개)').fill('1');
+  for(const name of ['수건','치료용 퍼티']){
+    await f('등록할 장비').selectOption(name);await click('+ 장비 등록');await f('보유 수량 (개)').fill('1');
+  }
+  await f('치료용 퍼티 저항·제품 등급').fill('합성 A');
+  await confirmMember(page);
+  await click('재활 허용 범위 입력');
+  for(const [label,value] of Object.entries({'프로토콜·수술/상태':'합성 손과 발 동작표','프로토콜 버전':'1','담당자 지시 출처':'합성 확인표','확인한 현재 단계':'개별 확인 구간',
+    '확인한 기능·동반 처치':'현장 대조','금지·허용 범위와 중단 조건':'표시한 범위에서만 수행','다음 검토·진행 조건':'변경 전 담당자와 대조','허용 범위 확인자':'합성 담당자',
+    '허용 범위 확인일':'2026-12-12','담당자가 허용한 주당 세션 상한':'1','지시한 주당 구성 횟수':'1'})) await f(label).fill(value);
+  for (const [i,id] of ['r1-toes','r1-putty'].entries()){
+    await click('허용 운동 추가');
+    const row=page.locator('.order-fields').nth(i);
+    const n=i+1;
+    await f('운동 '+n).selectOption(id);await f('지시 구분 '+n).selectOption('optional');
+    await row.getByLabel('수행 방식').selectOption('right');
+    await row.getByLabel(i?'손과 손목 자세':'앉은 자세와 바닥의 수건 위치').fill(i?'표시한 곳에 손목 지지':'의자에 앉아 오른발 아래에 수건 놓기');
+    for(const [label,value] of Object.entries({'오른쪽 세트':1,'오른쪽 세트당 반복':4,'오른쪽 매번 유지 (초)':i?2:0,
+      '1회 동작 시간 (유지 제외, 초)':3,'같은 쪽 세트 사이 휴식 (초)':0,'준비·이동·좌우 전환 합계 (초)':15,'추가 보조 시간 합계 (초)':0}))
+      await row.getByLabel(label,{exact:true}).fill(String(value));
+    if(i)await f('허용 2 · 치료용 퍼티 저항·제품 등급').fill('합성 A');
+    for(const [key,value] of Object.entries({'허용 강도·척도':'노력 0~10 중 2','허용 범위·수행 지시':i?'확인한 범위까지만 손 전체로 쥐고 폅니다.':'표시한 선까지만 수건을 모읍니다.',
+      '확인 부하·결정 방법':i?'지정한 퍼티만':'수건만 사용','확인 조절·중단 조건':'불편하면 중단하고 담당자에게 확인합니다.'}))await f(key+' '+n).fill(value);
+    await row.getByRole('checkbox').check();
+  }
+  await f('프로토콜 확인 상태').selectOption('confirmed');
+  await click('초안 구성하기');await expect(page.getByRole('alert')).toContainText('선택 운동만');
+  await click('직접 계획 작성');await click('+ 세션 추가');
+  await f('허용 지시 추가').selectOption({index:1});await f('허용 지시 추가').selectOption({index:2});
+  await expect(page.locator('.plan-metrics')).toContainText('1분 2초');
+  await f('세션 이름').fill('손과 발 동작');
+  await finish(page);
+  for(const s of ['추가 하중 없음','퍼티 저항 합성 A'])await expect(page.locator('.member-output')).toContainText(s);
+  await expect(page.locator('.member-output')).toContainText('오른쪽 1회 유지 2초');
+  const file=page.waitForEvent('download');await click('PDF 파일 받기');
+  await (await file).saveAs(info.outputPath('selection.pdf'));
+  await checkPrintSource(page,info.outputPath('selection.pdf'));
 });
