@@ -2,7 +2,8 @@ import { test, expect } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { PDFDocument, PageSizes } from 'pdf-lib';
 import { projectVisit, projectPlan } from '../src/studio/handoutDocument';
-import { sessionConditions } from '../src/studio/pdfSession';
+import { drawSession, sessionConditions } from '../src/studio/pdfSession';
+import { Sheet } from '../src/studio/pdfSheet';
 import { dayName } from '../src/studio/pdfPlan';
 import { guideDose } from '../src/studio/pdfGuide';
 import fontkit from '@pdf-lib/fontkit';
@@ -89,9 +90,10 @@ test('보류한 운동은 설명에서만 구분하고 복수 합의의 측정 �
 
 test('상한과 별도 소요 시간을 운동 실행량으로 바꿔 표시하지 않는다',()=>{
   for(const amount of ['휴식 포함 최대 8분','8분 미만','2세트 × 6회']){
-    expect(guideDose({amount,minutes:8})).toMatchObject({timed:false,dose:amount,minutes:'8분'});
+    expect(guideDose({amount,minutes:8})).toMatchObject({timed:false,dose:amount,minutes:'8분',display:amount});
   }
-  expect(guideDose({amount:'총 8분 이내 (휴식 포함)',minutes:8})).toMatchObject({timed:true,limit:true});
+  expect(guideDose({amount:'총 8분 이내 (휴식 포함)',minutes:8})).toMatchObject({timed:true,limit:true,display:'휴식 포함 총 8분 이내'});
+  expect(guideDose({amount:'휴식 포함 총 8분',minutes:8}).display).toBe('휴식 포함 총 8분');
 });
 
 test('다른 회차와 운동의 예외는 묶지 않고 계속 쪽에도 방법과 회차를 보존한다',async({},info)=>{
@@ -124,4 +126,37 @@ test('날짜와 강도 범위, 곱하기를 복사할 때 유니코드가 있는
     const ids = face.layout(sample,handoutFontOptions.features).glyphs.map(g=>g.id);
     expect(ids).toEqual(Array.from(sample,c=>face.glyphForCodePoint(c.codePointAt(0)!).id));
   }
+});
+
+
+test('긴 회차 제목 뒤에도 운동 이름·실행량·휴식과 표 머리말이 같은 지면에 남는다', async()=>{
+  const doc=await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const face=await doc.embedFont(await font(),handoutFontOptions);
+  const sheet=new Sheet(doc,face,face,'합성 계획서 1판');
+  const placed:{value:string;x:number;y:number;page:number}[]=[];
+  const original=sheet.text.bind(sheet);
+  sheet.text=(value,x,y,...style)=>{
+    placed.push({value,x,y,page:doc.getPageCount()});
+    original(value,x,y,...style);
+  };
+  const first={
+    name:'준비 움직임',phase:'준비',dose:'3분',rest:'0초',equipment:'맨몸',purpose:'준비',
+    intensity:'편안한 강도',instructions:'큰 범위가 부담되면 편한 범위로 움직입니다.',
+    adjustment:'새로운 불편이 생기면 중단합니다.',load:'현장에서 결정',
+  };
+  drawSession(sheet,{
+    date,title:Array(17).fill('현장용 긴 회차 이름').join('\n'),minutes:20,
+    rows:[first,{...first,name:'벽 밀기',phase:'본운동',dose:'3세트 × 9회',rest:'90초',
+      instructions:first.instructions.repeat(3)}],
+  },1,'토',()=>{});
+  const printed=(value:string)=>placed.find(item=>item.value===value);
+  const header=printed('세트 × 횟수 / 시간')!;
+  const name=printed('벽 밀기')!, dose=printed('3세트 × 9회')!, rest=printed('90초')!;
+  expect(header.page).toBe(printed(first.name)!.page);
+  expect([dose.page,rest.page]).toEqual([name.page,name.page]);
+  expect([dose.y,rest.y]).toEqual([name.y,name.y]);
+  expect(dose.x).toBeGreaterThan(name.x);
+  expect(rest.x).toBeGreaterThan(dose.x);
+  expect(placed.indexOf(printed(first.adjustment)!)).toBeLessThan(placed.indexOf(header));
 });

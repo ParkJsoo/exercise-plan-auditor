@@ -4,9 +4,10 @@ import { Sheet, W, bottom, fog, ink, mint, muted, rust, teal, white } from './pd
 type Condition = 'load'|'adjustment';
 const fields:Condition[]=['load','adjustment'];
 const captions={load:'부하 결정',adjustment:'조절·중단'};
-const columns=[8,173,269,408,466,W];
-const headerHeight=24;
-const leading=15;
+const columns=[38,302,449,W];
+const headerHeight=28;
+const rowPadding=8;
+const detailLeading=18;
 
 export function sessionConditions(rows:ExerciseRow[]){
   const common: {field:Condition; value:string; scope:string}[]=[];
@@ -29,60 +30,84 @@ export function sessionConditions(rows:ExerciseRow[]){
 
 function tableHead(s:Sheet){
   s.box(0,s.y,W,headerHeight,ink);
-  ['확인     운동 / 목적','실행량','강도','휴식','장비'].forEach((v,i)=>s.text(v,columns[i],s.y+7,10,white,true));
+  ['운동','세트 × 횟수 / 시간','휴식'].forEach((title,i)=>{
+    s.text(title,columns[i],s.y+8,11,white,true);
+  });
   s.y+=headerHeight;
 }
 
+type RowLine = {
+  height: number;
+  draw: (s:Sheet,y:number,firstOnPage:boolean)=>void;
+};
+
 function layoutRow(s:Sheet,r:ExerciseRow,i:number,local:Set<Condition>){
-  const values=[r.name,r.dose,r.intensity.replace(/^시작 옵션: (.+), 첫 수행에서 전문가 확인$/, '시작 옵션:\n$1,\n첫 수행에서 전문가 확인'),r.rest,r.equipment];
-  const sizes=[12,12,10.5,11,10.5];
-  const cells=values.map((value,j)=>s.wrap(value,columns[j+1]-columns[j]-(j===0?34:9),sizes[j]));
-  const nameLines=cells[0].length;
-  cells[0].push(...s.wrap(r.purpose,columns[1]-columns[0]-34,10));
-  const lines=Math.max(2,...cells.map(col=>col.length));
-  const details=[{label:'방법',value:r.instructions},
-    ...Array.from(local,field=>({label:captions[field],value:r[field]}))];
-  const notes=details.flatMap(({label,value})=>s.wrap(value,W-83,11).map((line,k)=>({
-    label,first:k===0,line,color:label==='조절·중단'?rust:muted
-  })));
-  const height=24+(lines+notes.length)*leading;
+  const number=String(i+1).padStart(2,'0');
+  const primary=[r.name,r.dose,r.rest].map((value,col)=>
+    s.wrap(value,columns[col+1]-columns[col]-11,15));
+  const lines:RowLine[]=Array.from({length:Math.max(...primary.map(cell=>cell.length))},(_,line)=>({
+    height:21,
+    draw:(sheet,y)=>primary.forEach((cell,col)=>{
+      if(cell[line])sheet.text(cell[line],columns[col],y,15,ink,true);
+    }),
+  }));
+  const context=[r.purpose===r.phase?'':r.purpose,r.equipment && '장비 '+r.equipment].filter(Boolean).join('  ·  ');
+  for(const line of s.wrap(context,W-columns[0]-12,11)){
+    if(line)lines.push({height:16,draw:(sheet,y)=>sheet.text(line,columns[0],y,11,muted)});
+  }
+  const details=[
+    {label:'방법',value:r.instructions},
+    {label:'강도',value:r.intensity},
+    ...Array.from(local,field=>({label:captions[field],value:r[field]})),
+  ];
+  for(const {label,value} of details){
+    if(!value.trim())continue;
+    const color=label==='조절·중단'?rust:ink;
+    s.wrap(value,W-114,12).forEach((line,index)=>{
+      lines.push({height:detailLeading,draw:(sheet,y,firstOnPage)=>{
+        if(index===0 || firstOnPage)sheet.text(label,columns[0],y,11,color,true);
+        sheet.text(line,102,y,12,color);
+      }});
+    });
+  }
+  const height=lines.reduce((sum,line)=>sum+line.height,2*rowPadding);
+  const minimum=lines.slice(0,3).reduce((sum,line)=>sum+line.height,2*rowPadding);
+
   function draw(){
-    let pos=0;
-    const count=lines+notes.length;
-    while(pos<count){
-      s.ensure(24+leading*Math.min(3,count-pos));
-      let take=Math.min(count-pos,Math.floor((bottom-s.y-24)/leading));
-      if(count-pos-take===1 && take>3)take--;
+    let position=0;
+    while(position<lines.length){
+      const continued=position>0;
+      const padding=2*rowPadding+(continued?19:0);
+      s.ensure(padding+lines[position].height);
+      let end=position;
+      let height=padding;
+      while(end<lines.length && s.y+height+lines[end].height<=bottom){
+        height+=lines[end].height;
+        end++;
+      }
       const top=s.y;
-      const h=24+take*leading;
-      if(i%2===0)s.box(0,top,W,h,fog);
-      if(!pos){
-        const y=top+10;
-        s.line(9,y,20,y,muted,1.2);
-        s.line(20,y,20,y+11,muted,1.2);
-        s.line(20,y+11,9,y+11,muted,1.2);
-        s.line(9,y+11,9,y,muted,1.2);
+      if(i%2===0)s.box(0,top,W,height,fog);
+      const y=top+rowPadding;
+      if(continued){
+        s.text(number+'번 운동 계속',columns[0],y,11,teal,true);
+      }else{
+        s.line(11,y,23,y,muted,1.2);
+        s.line(23,y,23,y+12,muted,1.2);
+        s.line(23,y+12,11,y+12,muted,1.2);
+        s.line(11,y+12,11,y,muted,1.2);
+        s.text(number,11,y+16,10,muted,true);
       }
-      if(pos)s.text('계속',6,top+9,9,muted,true);
-      s.text(String(i+1).padStart(2,'0'),8,top+25,9,muted,true);
-      for(let j=0;j<take;j++){
-        const n=pos+j,y=top+8+j*leading;
-        if(n<lines){
-          cells.forEach((cell,col)=>{
-            const purpose=col===0 && n>=nameLines;
-            if(cell[n])s.text(cell[n],columns[col]+(col===0?25:0),y,purpose?10:sizes[col],purpose?muted:ink,col<2 && !purpose);
-          });
-        }else{
-          const note=notes[n-lines];
-          s.text(note.first || j===0?note.label:'',33,y+4,10,note.color,true);
-          s.text(note.line,76,y+4,11,note.color===rust?rust:ink);
-        }
+      let lineY=y+(continued?19:0);
+      for(let j=position;j<end;j++){
+        lines[j].draw(s,lineY,j===position);
+        lineY+=lines[j].height;
       }
-      s.y+=h;s.line(0,s.y,W,s.y);
-      pos+=take;
+      s.y+=height;
+      s.line(0,s.y,W,s.y);
+      position=end;
     }
   }
-  return {height,draw,phase:r.phase};
+  return {height,minimum,draw,phase:r.phase};
 }
 
 export function drawSession(s:Sheet,session:SessionSheet,num:number,weekday:string,drawLimits:()=>void){
@@ -100,32 +125,52 @@ export function drawSession(s:Sheet,session:SessionSheet,num:number,weekday:stri
   }else s.paragraph(name,20,27,ink,true);
   const {common,local}=sessionConditions(session.rows);
   const rows=session.rows.map((r,i)=>layoutRow(s,r,i,local[i]));
+  const phaseHeight=20;
   const max=bottom-66-headerHeight;
-  const phaseHeight=(i:number)=>rows[i].phase!==rows[i-1]?.phase?20:0;
-  const first=rows.length===2 && rows[0].height+rows[1].height<=max ?
-    rows[0].height+rows[1].height : rows[0]?.height ?? 0;
-  s.ensure(headerHeight+20+(first<=max-20?first:60));
+  const changesPhase=(i:number)=>rows[i].phase!==rows[i-1]?.phase;
+
+  // Read shared stop conditions before the table, including on longer sessions.
+  for(const {field,value,scope} of common){
+    if(field==='adjustment'){
+      const text=scope==='전체 운동'?value:scope+'  ·  '+value;
+      s.field('공통 조절·중단',text,'stop',11);
+      s.y+=6;
+    }
+  }
+
+  function reserve(i:number,showPhase:boolean){
+    const row=rows[i];
+    const phase=showPhase?phaseHeight:0;
+    // Keep the final pair together when a short cool-down would be orphaned.
+    if(i===rows.length-2){
+      const pair=phase+row.height+rows[i+1].height+(changesPhase(i+1)?phaseHeight:0);
+      if(pair<=max)return pair;
+    }
+    return phase+(phase+row.height<=max?row.height:row.minimum);
+  }
+  s.ensure(headerHeight+(rows.length?reserve(0,true):0));
   tableHead(s);
   s.onContinue=()=>tableHead(s);
   rows.forEach((row,i)=>{
-    const pair=i===rows.length-2 ? row.height+phaseHeight(i)+rows[i+1].height+phaseHeight(i+1) : 0;
-
-    // Keep the final pair together when a short cool-down would be orphaned.
-    if(pair && pair<=max)s.ensure(pair);
-    else s.ensure(phaseHeight(i)+(row.height+phaseHeight(i)<=max?row.height:70));
-    if(phaseHeight(i)){
-      s.box(0,s.y,W,20,mint);
+    let showPhase=changesPhase(i);
+    if(i>0 && s.y+reserve(i,showPhase)>bottom){
+      s.more();
+      showPhase=true;
+    }
+    if(showPhase){
+      s.box(0,s.y,W,phaseHeight,mint);
       s.text(row.phase,8,s.y+5,10,teal,true);
-      s.y+=20;
+      s.y+=phaseHeight;
     }
     row.draw();
   });
   s.onContinue=undefined;
   s.y+=8;
   for(const {field,value,scope} of common){
-    const label=captions[field];
-    const text=scope==='전체 운동'?value:scope+'  ·  '+value;
-    s.field((scope==='전체 운동'?'공통 ':'')+label,text,field==='load'?'note':'stop',10.5);
+    if(field==='load'){
+      const text=scope==='전체 운동'?value:scope+'  ·  '+value;
+      s.field('공통 부하 결정',text,'note',11);
+    }
   }
   drawLimits();
   if(bottom-s.y>=64){
