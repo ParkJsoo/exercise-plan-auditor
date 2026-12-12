@@ -962,3 +962,41 @@ for (const width of [390,768,1440]) test(width+'px TUG · 별도 실측을 정�
   await finish(['맨몸 스쿼트'],info.outputPath('tug.pdf'));
   await expect(page.locator('.member-output')).not.toContainText('12.45');
 });
+
+for (const width of [390,768,1440]) test(width+'px 확인 목록 · 확인 전 보류 후 초안과 대안·재검토·저장 복구',async({page},info)=>{
+  await page.setViewportSize({width,height:900});page.setDefaultTimeout(6000);
+  await member(page,'new');
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  const f=(name:string)=>page.getByLabel(name,{exact:true});
+  const compact=await page.getByRole('navigation',{name:'정보 입력 이동'}).isVisible();
+  if(compact) await panel(page,'setup','회원 정보');
+  await page.getByText('확인한 동작과 시작 분량 (선택)',{exact:true}).click();
+  for(const name of ['확인한 저항운동만 사용','맨몸 스쿼트','의자 앉았다 일어나기','덤벨 로우'])
+    await page.getByRole('checkbox',{name,exact:true}).check();
+  if(compact) await panel(page,'setup','계획 준비');
+  await click('초안 구성하기');await expect(page.getByRole('alert')).toContainText('기본 정보·환경');
+  if(compact) await panel(page,'setup','회원 정보');
+  await f('확인 상태 · 기본 정보·환경').selectOption('confirmed');
+  if(compact) await panel(page,'setup','계획 준비');
+  await click('초안 구성하기');await noOverflow(page);
+  const basis=page.getByRole('region',{name:'저항운동 선택 기준'});
+  await expect(basis).toContainText('덤벨 로우 (덤벨)');
+  await expect(page.locator('.exercise-card')).toHaveCount(4);
+  await basis.evaluate(el=>el.scrollIntoView({block:'center'}));
+  await basis.screenshot({path:info.outputPath('selection.png')});
+  const squat=page.locator('.exercise-card').filter({hasText:'맨몸 스쿼트'});
+  await squat.locator('summary').click();await squat.getByRole('button',{name:'운동 대안 비교'}).click();
+  await f('바꾸려는 이유').fill('의자 사용');await click('대안 찾기');
+  await expect(page.locator('.alternative-card')).toHaveCount(1);
+  await expect(page.locator('.alternative-card')).toContainText('수행 확인 목록');
+  await click('이 대안 적용·재검토');
+  if(compact) await panel(page,'work','검토·확정');
+  await f('계획 확인자').fill('합성 검토자');await page.getByRole('checkbox',{name:/실행량·제한·부하/}).check();
+  await click('회원용 계획 확정');
+  await expect(page.locator('.member-output')).toContainText('의자 앉았다 일어나기');
+  await expect(page.locator('.member-output')).not.toContainText('덤벨 로우');
+  await click('이 기기에 작업 저장');await page.reload();await click('저장한 작업 불러오기');
+  if(compact) await panel(page,'work','계획·대안');
+  await expect(basis).toContainText('확인한 저항운동만 사용');
+  await noOverflow(page);
+});

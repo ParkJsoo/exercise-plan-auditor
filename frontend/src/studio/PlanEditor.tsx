@@ -2,7 +2,7 @@ import { CircuitEditor } from './CircuitEditor';
 import { facility, facilityLimit } from './facility';
 import { OrderComparison, orderName } from './OrderComparison';
 import { directed, keyOf, omissions, pendingComparison } from './rehabOrders';
-import { allowedExercise } from './model';
+import { allowedExercise, resistanceSelection } from './model';
 import { SideFields } from './SideFields';
 import { detachHandTool, handChange, replaceHandTool, ambiguousVariant, kneeVariantQuestion, sideInfo, sideOf, updateSetup } from './sideMovement';
 import { impactLimit } from './impact';
@@ -42,6 +42,9 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
   const undatedSelection = plan.sessions.find(s => s.id === selectedId && !validDate(s.date));
   const selected = undatedSelection ?? sessions.find(s => s.id === selectedId) ?? sessions[0];
   const protocol=member.rehab;
+  const selection = selected && resistanceSelection(member,selected);
+  const selectable = (card: typeof CARDS[number]) => !selection || card.kind!=='resistance' ||
+    (!selection.problem && selection.available.includes(card));
   const ready=(s:Session)=>sessionTimingReady(s,protocol);
   const timeLabel=(s:Session)=>ready(s)?'약 '+sessionTimeText(s):'시간 계산 대기';
   const book = member.inventory;
@@ -136,6 +139,14 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
       <div className="field-pair"><Field label="세션 날짜" type="date" value={selected.date} onChange={date => changeSession({ date })} /><Field label="세션 이름" value={selected.title} onChange={title => changeSession({ title })} /></div>
       {book && <PlaceSelect book={book} label="회차 운동 장소" value={selected.placeId} onChange={placeId=>changeSession({placeId})} />}
       <p className="muted">{timeLabel(selected)} · {protocol && pendingComparison(protocol,selected) ? '가져온 운동과 지시를 먼저 대조하세요.' : selected.exercises.some(sideOf) ? sideTimingHint : selected.exercises.some(e=>everyday(e.cardId,e.name)) ? timingHint : '저항운동은 반복당 3초 가정, 세트 사이 휴식과 운동 간 전환 30초를 포함합니다.'} 실제 속도는 현장에서 확인하세요.</p>
+      {selection && <section className="order-note" aria-label="저항운동 선택 기준">
+        <strong>확인한 저항운동만 사용</strong>
+        {selection.problem ? <p>{selection.problem}</p> : <>
+          <p>이 회차의 후보 · {selection.available.map(card=>card.name).join(', ')}</p>
+          {selection.missing.length>0 && <p>장비·설정 확인 필요 · {selection.missing.join(', ')}</p>}
+          {selection.available.length===1 && <p>후보가 한 가지입니다. 이 구성으로 목표를 충족하는지 확인하세요.</p>}
+        </>}
+      </section>}
       {protocol && <div className="order-note"><strong>이 회차의 허용 지시</strong>
         {pendingComparison(protocol,selected)?<p>먼저 가져온 각 운동을 허용 지시와 대조하세요. 대조가 끝나면 누락된 지시를 표시합니다.</p>:omissions(protocol,selected,row=>allowedExercise(row).name).map((msg,i)=><p key={i}>{msg}</p>)}
         <p>필수 운동은 각각 한 번, 택일은 묶음마다 하나입니다. 아래에서 선택 운동도 추가할 수 있습니다.</p>
@@ -195,7 +206,7 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
           <div className="button-row"><button onClick={() => onAlternative('exercise', selected, exercise)}>운동 대안 비교</button><button className="danger-quiet" onClick={() => changeSession({ exercises: selected.exercises.filter(e => e.id !== exercise.id) })}>이 운동 삭제</button></div>
         </div>
       </details>)}
-      {!protocol && <label className="studio-field"><span>추가할 운동</span><select aria-label="추가할 운동" defaultValue="" onChange={e => { addExercise(e.target.value); e.target.value = ''; }}><option value="">운동 선택…</option>{CARDS.filter(c=>!everyday(c.id)).map(c => <option value={c.id} key={c.id}>{c.name}</option>)}{!rehab && member.goal!=='rehab' && <optgroup label="일반·생활 운동 · 장소별 장비 필요">{manualCards.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</optgroup>}<option value="custom">직접 작성</option></select></label>}
+      {!protocol && <label className="studio-field"><span>추가할 운동</span><select aria-label="추가할 운동" defaultValue="" onChange={e => { addExercise(e.target.value); e.target.value = ''; }}><option value="">운동 선택…</option>{CARDS.filter(c=>!everyday(c.id) && selectable(c)).map(c => <option value={c.id} key={c.id}>{c.name}</option>)}{!rehab && member.goal!=='rehab' && <optgroup label="일반·생활 운동 · 장소별 장비 필요">{manualCards.filter(selectable).map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</optgroup>}<option value="custom">직접 작성</option></select></label>}
       {(!rehab || selected.circuit) && <CircuitEditor member={member} session={selected} onChange={circuit=>changeSession({circuit})}/>}
       <button className="danger-quiet" onClick={() => { onEdit(p => { p.sessions = p.sessions.filter(s => s.id !== selected.id); }); onSelect(''); }}>이 세션 삭제 / 휴식으로 변경</button>
     </section>}

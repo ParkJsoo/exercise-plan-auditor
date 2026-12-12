@@ -54,8 +54,11 @@ export function assignStock(member: Member, slot: Slot, ex: Exercise, prescribed
   const item = place && pickStock(place, slot, ex.equipment, prescribed ? ex.tools : undefined, ex.cardId);
   return item ? {...ex, tools: prescribed ? ex.tools : item.tools && {...item.tools}, allocation: {primary:requirement(item)}} : ex;
 }
+export const normalizedExerciseName = (value: string) => value.normalize('NFC').trim().replace(/\s+/g, ' ');
+
 export function equipmentIssues(member: Member, slot: Slot, ex: Exercise): StockIssue[] {
-  const cardId = everyday(ex.cardId,ex.name)?.id ?? (ex.cardId === 'band-row' || ex.name.trim() === '밴드 로우' ? 'band-row' : ex.name.trim()==='벽 밀기'?'wall-push':ex.cardId);
+  const name = normalizedExerciseName(ex.name);
+  const cardId = everyday(ex.cardId,ex.name)?.id ?? (ex.cardId === 'band-row' || name === '밴드 로우' ? 'band-row' : name==='벽 밀기'?'wall-push':ex.cardId);
   if (!member.inventory) {
     if (directed(cardId) || everyday(cardId)) return [{status:'unknown',message:inventoryHint}];
     if (ex.allocation || slot.placeId) return [{status:'unknown', message:'장소별 장비 정보를 다시 확인하세요.'}];

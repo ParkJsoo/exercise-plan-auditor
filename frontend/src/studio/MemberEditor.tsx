@@ -90,6 +90,11 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
     {!rehab && member.goal !== 'rehab' && <details className="fact-field">
       <summary>확인한 동작과 시작 분량 (선택)</summary>
       <p className="muted">확인한 항목만 고르세요. 기본 정보·환경에 출처와 확인일을 기록해 확인하면 일반 계획에 반영됩니다. 자유 문장과 연령만으로 수행량을 추정하지 않습니다.</p>
+      <label className="check-line"><input type="checkbox" checked={!!profile.familiarOnly}
+        onChange={e=>changeProfile({familiarOnly:e.target.checked})}/>확인한 저항운동만 사용</label>
+      <p className="muted">{profile.familiarOnly
+        ? '일반 기간 계획에서 회차별로 가능한 동작을 목적별 한 가지씩 최대 세 가지로 구성합니다. 수기·가져오기와 운동 교체에도 같은 목록을 적용합니다.'
+        : '기본 설정은 확인한 동작을 우선하고, 다른 운동도 초안과 대안에 포함합니다.'}</p>
       <fieldset className="equipment-options">
         <legend>수행을 확인한 저항운동</legend>
         {CARDS.filter(card => !everyday(card.id) && card.kind === 'resistance').map(card => <label key={card.id}>

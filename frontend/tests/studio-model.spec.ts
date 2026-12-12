@@ -1467,3 +1467,135 @@ test('지팡이 동반 · 맞춤 기구가 없거나 다른 보행 방식이면 
     expect(sideMovement('cane',{}).issues.some(i=>i.field===field)).toBe(true);
   expect(circuitIssues(member(),{...s,circuit:newCircuit(s)}).join()).toContain('개인 맞춤 지팡이');
 });
+
+const observedOnly = (...familiarResistanceIds:string[])=>({
+  familiarOnly:true, familiarResistanceIds, aerobicCardId:null, maxAerobicMinutes:6, maxResistanceSets:1,
+});
+
+test('확인 목록 · 한 동작만 확인하면 머신이 있어도 복제하거나 증량하지 않는다',()=>{
+  const m:Member={...member(),daysPerWeek:1,minutes:45,goal:'strength',equipment:['덤벨','레그 프레스 머신','체스트 프레스 머신'],
+    trainingProfile:observedOnly('dumbbell-hinge')};
+  const plan=generatePlan(m,'2026-12-21',1);
+  const s=plan.sessions[0], ex=s.exercises[1];
+  expect(s.exercises.map(e=>e.cardId)).toEqual(['warm-up','dumbbell-hinge','cool-down']);
+  expect(ex.sets).toBe(1);
+  expect(blockers(m,plan)).toEqual([]);
+  expect(proposeAlternatives(m,plan,{scope:'exercise',sessionId:s.id,exerciseId:ex.id,reason:'다른 동작',goal:'목적 유지'})).toEqual([]);
+  s.exercises.push({...ex,id:'second'});
+  expect(blockers(m,plan).some(f=>f.title.includes('세트 상한'))).toBe(true);
+});
+
+test('확인 목록 · 회차별 장소와 대여 기한을 반영하고 만료된 경우 날짜와 장소를 안내한다',async()=>{
+  const {stock}=await import('../src/studio/inventory');
+  const m=member();m.goal='fitness';m.daysPerWeek=2;
+  const loan={...stock('밴드',m.tools),access:'received' as const,start:'2026-12-14',end:'2026-12-17'};
+  m.inventory={weekly:['a','b'],places:[
+    {id:'a',name:'집',complete:true,items:[stock('의자')]},
+    {id:'b',name:'센터',complete:true,items:[loan]},
+  ]};
+  m.trainingProfile=observedOnly('chair-squat','band-row','wall-push');
+  const plan=generatePlan(m,'2026-12-14',1);
+  expect(plan.sessions.map(s=>s.exercises.filter(e=>e.kind==='resistance').map(e=>e.cardId))).toEqual([['chair-squat'],['band-row']]);
+  expect(plan.sessions.every(s=>totals([s]).aerobicMinutes===6)).toBeTruthy();
+  expect(blockers(m,plan)).toEqual([]);
+  expect(()=>generatePlan(m,'2026-12-14',2)).toThrow(/2026-12-24.*센터.*밴드/);
+  loan.end='2026-12-24';
+  expect(generatePlan(m,'2026-12-14',2).sessions).toHaveLength(4);
+});
+
+test('확인 목록 · 목적 순환과 교체를 확인한 동작으로 한정하고 미확인 시 일반 구성으로 돌아가지 않는다',()=>{
+  const m={...member(),trainingProfile:observedOnly('squat','chair-squat','dead-bug','bridge','wall-push','dumbbell-row')};
+  const date='2026-12-21',plan=generatePlan(m,date,2);
+  const used=plan.sessions.flatMap(s=>s.exercises.filter(e=>e.kind==='resistance').map(e=>e.cardId));
+  expect(new Set(used)).toEqual(new Set(m.trainingProfile.familiarResistanceIds));
+  for(const s of plan.sessions) expect(new Set(s.exercises.filter(e=>e.kind==='resistance').map(e=>e.purpose)).size).toBe(3);
+  const s=plan.sessions[0], ex=s.exercises.find(e=>e.cardId==='squat')!;
+  const request={scope:'exercise' as const,sessionId:s.id,exerciseId:ex.id,reason:'의자로 변경',goal:'하체 밀기'};
+  const options=proposeAlternatives(m,plan,request);
+  expect(options).toHaveLength(1);
+  expect(options[0].title).toContain('의자 앉았다 일어나기');
+  expect(proposeAlternatives(m,plan,{...request,targetEquipment:'덤벨'})).toEqual([]);
+  const review=reviewPlan(m,plan);
+  for(const patch of [{status:'unknown' as const},{confirmedAt:'2099-01-01'},{source:''},{value:'미확인'}]){
+    const pending={...m,information:{...m.information,...patch}};
+    expect(()=>generatePlan(pending,date,1)).toThrow('기본 정보');
+    expect(proposeAlternatives(pending,plan,request)).toEqual([]);
+    expect(reviewIsCurrent(review,pending,plan)).toBe(false);
+    expect(()=>applyAlternative(pending,plan,options[0])).toThrow();
+    expect(blockers(pending,plan).length).toBeGreaterThan(0);
+  }
+  expect(()=>generatePlan({...m,trainingProfile:observedOnly()},date,1)).toThrow('하나 이상');
+  const rehab={...rehabMember(),goal:'strength' as const,trainingProfile:observedOnly('dead-bug')};
+  expect(generatePlan(rehab,date,1).sessions[0].exercises[0].cardId).toBe('squat');
+});
+
+test('확인 목록 · 수기와 가져온 동작은 식별자·이름·종류·장비를 대조한다',async()=>{
+  const {readPlanText}=await import('../src/studio/importer');
+  const m={...member(),trainingProfile:observedOnly('squat')};
+  const plan=generatePlan(m,'2026-12-14',1);
+  const ex=plan.sessions[0].exercises[1];
+  for(const patch of [{name:'임의 동작'},{kind:'mobility' as const,minutes:1},{equipment:'의자'},{cardId:'bridge'}]){
+    const changed=editPlan(plan,d=>{d.origin='manual';Object.assign(d.sessions[0].exercises[1],patch);});
+    expect(blockers(m,changed).some(f=>f.exerciseId===ex.id && f.title.includes('저항운동'))).toBeTruthy();
+    expect(()=>finalizePlan(m,changed,reviewPlan(m,changed),'합성')).toThrow();
+  }
+  const imported=readPlanText('의자 앉았다 일어나기 1세트 8회',m,'2026-12-14',1).plan;
+  expect(blockers(m,imported).some(f=>f.title==='확인한 저항운동과 불일치')).toBe(true);
+});
+
+test('확인 목록 · 수기 이름의 공백과 한글 조합이 달라도 필수 벽과 밴드 고정점을 대조한다',()=>{
+  for (const id of ['wall-push','band-row']) {
+    const m=member();
+    m.trainingProfile=observedOnly(id);
+    if (id==='wall-push') m.inventory={weekly:['home'],places:[{id:'home',name:'집',items:[],complete:true}]};
+    else m.tools={bandAnchor:'없음',bandGrade:'A 약'};
+    const plan=emptyPlan(m,'2026-12-14',1);
+    const ex=makeExercise(id,m.tools);
+    plan.sessions.push({id:'s',date:plan.startDate,title:'합성',placeId:m.inventory?'home':undefined,
+      exercises:[{...ex,cardId:'custom',name:ex.name.replace(' ','  ').normalize('NFD')}]});
+    expect(blockers(m,plan).some(f=>f.title==='회차 장비 확인')).toBe(true);
+    expect(()=>finalizePlan(m,plan,reviewPlan(m,plan),'합성')).toThrow();
+  }
+});
+
+test('확인 목록 · 대상 안의 불일치는 먼저 교체하고 대상 밖의 회차는 별도로 수정할 수 있다',()=>{
+  const m={...member(),goal:'strength' as const,daysPerWeek:1,trainingProfile:{...observedOnly('chair-squat'),maxResistanceSets:2}};
+  const plan=generatePlan(m,'2026-12-14',2);
+  const [s,other]=plan.sessions;
+  const request={sessionId:s.id,reason:'합성 여건',goal:'동작 유지'};
+  const shorter={...request,scope:'session' as const,targetMinutes:7};
+  const later={...request,scope:'week' as const,week:0};
+  expect(proposeAlternatives(m,plan,shorter)).toHaveLength(1);
+  expect(proposeAlternatives(m,plan,later)).toHaveLength(1);
+  for(const ex of [makeExercise('squat'),{...makeExercise('squat'),name:'기타 동작',cardId:'custom'}]){
+    s.exercises[1]=ex;
+    expect(proposeAlternatives(m,plan,shorter)).toEqual([]);
+    expect(proposeAlternatives(m,plan,later)).toEqual([]);
+    expect(proposeAlternatives(m,plan,{...shorter,sessionId:other.id})).toHaveLength(1);
+    expect(proposeAlternatives(m,plan,{...later,week:1})).toHaveLength(1);
+    const [fix]=proposeAlternatives(m,plan,{...request,scope:'exercise',exerciseId:ex.id});
+    expect(fix.plan.sessions[0].exercises[1].cardId).toBe('chair-squat');
+  }
+});
+
+test('확인 목록 · 간편 장비 삭제와 규격 변경 뒤 기존 회차를 유지하는 대안을 보류한다',()=>{
+  const m={...member(),daysPerWeek:1,goal:'strength' as const,
+    trainingProfile:{...observedOnly('chair-squat','squat','step-up'),maxResistanceSets:2}};
+  const plan=generatePlan(m,'2026-12-14',1);
+  const s=plan.sessions[0];
+  const request={sessionId:s.id,reason:'합성 일정',goal:'동작 유지'};
+  const shorter={...request,scope:'session' as const,targetMinutes:7};
+  const later={...request,scope:'week' as const,week:0};
+  const tools={stepCm:10,stepSupport:'합성 지지대'};
+  for(const ex of [makeExercise('chair-squat'),makeExercise('step-up',tools)]){
+    s.exercises[1]=ex;
+    const before={...m,equipment:[ex.equipment],tools};
+    expect(proposeAlternatives(before,plan,shorter)).toHaveLength(1);
+    expect(proposeAlternatives(before,plan,later)).toHaveLength(1);
+    const after={...before,equipment:ex.cardId==='step-up'?['스텝박스']:[],tools:{...tools,stepCm:15}};
+    expect(proposeAlternatives(after,plan,shorter)).toEqual([]);
+    expect(proposeAlternatives(after,plan,later)).toEqual([]);
+    const [fix]=proposeAlternatives(after,plan,{...request,scope:'exercise',exerciseId:ex.id});
+    expect(fix.plan.sessions[0].exercises[1].cardId).toBe('squat');
+  }
+});

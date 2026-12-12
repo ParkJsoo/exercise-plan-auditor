@@ -86,7 +86,7 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
   const needsSessionTiming = (alternativeRequest?.objective === 'shorten_session' || alternativeRequest?.objective === 'extend_aerobic') &&
     (!alternativeSession || !sessionTimingReady(alternativeSession,member.rehab));
   const output = finals.find(f => f.snapshot.id === shownFinal);
-  const modifyMember = (next: Member) => { setMember(next); setProfessionalChecked(false); };
+  const modifyMember = (next: Member) => { setMember(next); setAlternatives(null); setProfessionalChecked(false); };
   const modifyBody = (next: BodyMeasurement | null) => { setBody(next); setBodyRevision(v => v + 1); setProfessionalChecked(false); };
   const attempt = (action: () => void) => { setError(''); setMessage(''); try { action(); } catch (e) { setError(e instanceof Error ? e.message : '작업을 완료하지 못했습니다. 입력을 유지했으니 다시 시도하세요.'); } };
   function changePlan(update: (draft: Plan) => void) { if (plan) { setPlan(editPlan(plan, draft=>{
@@ -236,7 +236,7 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
             <button onClick={() => attempt(() => setAlternatives(proposeAlternatives(member, plan, alternativeRequest, bodyRevision)))}
               disabled={needsSessionTiming || !alternativeRequest.reason.trim() || !alternativeRequest.goal.trim() ||
                 (alternativeRequest.objective === 'extend_aerobic' && !alternativeRequest.maxAddedAerobicMinutes)}>대안 찾기</button>
-            {alternatives?.length === 0 && <p className="studio-notice">현재 조건에서 후보가 없습니다. 장비·허용 범위·시간 충돌을 확인하거나 해당 세션을 직접 편집하세요.</p>}
+            {alternatives?.length === 0 && <p className="studio-notice">현재 조건에서 후보가 없습니다. {!member.rehab && member.goal!=='rehab' && member.trainingProfile?.familiarOnly && alternativeRequest.scope==='exercise' && '저항운동은 확인 목록에서 같은 목적의 다른 동작을 찾습니다. '}장비·허용 범위·시간 충돌을 확인하거나 해당 세션을 직접 편집하세요.</p>}
             {alternatives?.map(option => <article key={option.id} className="alternative-card"><h3>{option.title}</h3><p><strong>요청 목표 · 이행 확인 필요</strong> · {option.requestedGoal}</p><p><strong>실제로 유지한 항목</strong> · {option.preserved}</p><p><strong>바뀌는 점</strong>{member.rehab && option.scope==='exercise'?<span className="order-changes">{option.changed}</span>:' · '+option.changed}</p><p><strong>확인할 점</strong> · {option.tradeoff}</p><button className="primary" onClick={() => attempt(() => { const next = applyAlternative(member, plan, option, bodyRevision); setPrevious(plan); setPlan(next); setAlternatives(null); setAlternativeRequest(null); runReview(next); })}>이 대안 적용·재검토</button></article>)}
           </section>}
           {previous && <button style={{ marginTop: 16 }} onClick={() => attempt(() => { const next = restorePlan(plan, previous); setPrevious(null); setPlan(next); runReview(next); })}>대안 적용 전으로 되돌리고 재검토</button>}

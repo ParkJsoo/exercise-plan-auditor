@@ -68,6 +68,8 @@ For rehabilitation, separately record the authorized setup, load, instructions a
 
 For a general draft, optionally record **Observed movements and starting dose**. Once the source and date under member information are confirmed, the draft prioritizes familiar resistance movements for the same purpose when equipment is available and uses documented aerobic choices and dose limits. Rehabilitation plans follow the confirmed rehabilitation instructions.
 
+Enable **확인한 저항운동만 사용** (observed resistance movements only) to rotate up to three distinct movement purposes per session in a general plan, using one observed exercise per purpose with available equipment at that location. Generation stops and identifies the session if none are available. The list also limits replacements and applies to manual and imported plan reviews. Reconfirm member information after changing the list.
+
 Changing member information, confirmed measurements, or the plan invalidates earlier reviews for finalization. Earlier finalized snapshots retain their original information and plans. Session duration estimates include three seconds per repetition, between-set rest, and 30 seconds between exercises; actual duration may differ. Unknown doses are not displayed as zero.
 
 ## Rehabilitation and optional measurements
