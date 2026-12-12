@@ -21,6 +21,20 @@ function rehabMember(): Member {
 }
 const blockers = (user: Member, plan: Plan) => reviewPlan(user, plan).findings.filter((finding) => finding.blocking);
 
+test("이름이 다른 수기 운동은 중복에서 제외하고 같은 운동의 수기 표기는 중복으로 확인한다", () => {
+  const user = member(), plan = generatePlan(user, "2026-12-11", 1);
+  const session = plan.sessions[0];
+  const custom = (name: string) => ({ ...makeExercise("custom"), name });
+  const repeats = () => reviewPlan(user, plan).findings.filter(item => item.title === "세션 안 같은 운동 반복");
+  session.exercises.push(custom("레그 프레스"), custom("머신 체스트 프레스"));
+  expect(repeats()).toEqual([]);
+
+  const sameCustom = custom("  레그   프레스 ");
+  const sameCard = custom("덤벨  고블릿 스쿼트");
+  session.exercises.push(sameCustom, sameCard);
+  expect(repeats().map(item => item.exerciseId)).toEqual([sameCustom.id, sameCard.id]);
+});
+
 test("완전한 성인 입력의 목표별 초안은 확인한 시간·횟수·장비를 지킨다", () => {
   for (const goal of ["fitness", "body_composition", "strength", "hypertrophy"] as const) {
     for (const minutes of [15, 25, 40]) {

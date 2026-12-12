@@ -1,6 +1,6 @@
 import { createEntryId } from './entryId';
 /** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
-export const POLICY_VERSION = "studio-2026-12-12.4";
+export const POLICY_VERSION = "studio-2026-12-12.5";
 export type FactStatus = "confirmed" | "unknown" | "not_applicable" | "conflict";
 export type Fact = { status: FactStatus; value: string; source: string; confirmedAt: string };
 export type Goal = "fitness" | "body_composition" | "strength" | "hypertrophy" | "rehab";
@@ -299,12 +299,12 @@ function rehabIssues(rehab: Rehab): string[] {
   }
   return issues;
 }
-function resistanceDoseKey(exercise: Exercise): string {
-  if (exercise.cardId !== "custom") return exercise.cardId;
+function exerciseIdentity(exercise: Exercise): string {
+  if (exercise.cardId && exercise.cardId !== "custom") return exercise.cardId;
   const normalize = (name: string) => name.normalize("NFC").trim().replace(/\s+/g, " ");
   const name = normalize(exercise.name);
-  const recognized = CARDS.find(card => card.kind === "resistance" && normalize(card.name) === name);
-  return recognized?.id ?? `custom:${name}`;
+  const recognized = CARDS.find(card => card.kind === exercise.kind && normalize(card.name) === name);
+  return recognized?.id ?? `custom:${exercise.kind}:${name}`;
 }
 export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review {
   const findings: Finding[] = [];
@@ -356,7 +356,7 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
       const resistanceSets = new Map<string, number>();
       for (const exercise of session.exercises) {
         if (exercise.kind !== "resistance" || !wholePositive(exercise.sets)) continue;
-        const key = resistanceDoseKey(exercise);
+        const key = exerciseIdentity(exercise);
         resistanceSets.set(key, (resistanceSets.get(key) ?? 0) + exercise.sets);
         if (profile.maxResistanceSets !== null && resistanceSets.get(key)! > profile.maxResistanceSets) {
           add("conflict", true, "확인한 운동당 세트 상한 초과",
@@ -374,7 +374,9 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
       if (ex.restSeconds === null || !Number.isFinite(ex.restSeconds) || ex.restSeconds < 0) add("unknown", true, "휴식 시간 확인 필요", "휴식이 없으면 0, 미확인이면 빈 값으로 구분하세요.", exLoc);
       if (!ex.equipment.trim()) add("unknown", true, "장비 확인 필요", "필요한 장비를 입력하세요.", exLoc);
       else if (!equipmentAvailable(member, ex.equipment)) add("conflict", true, "확인한 장비와 불일치", `${ex.name}에 필요한 ${ex.equipment} 장비를 확인하거나 대체하세요.`, exLoc);
-      if (names.has(ex.cardId || ex.name)) add(rehab ? "conflict" : "option", !!rehab, "세션 안 같은 운동 반복", rehab ? "허용 운동을 여러 항목으로 나누면 확인한 세션 용량을 초과할 수 있습니다. 하나의 항목으로 합쳐 확인한 범위에서 구성하세요." : "의도한 구성인지 확인하세요. 중복 자체를 위험이나 오류로 단정하지 않습니다.", exLoc); names.add(ex.cardId || ex.name);
+      const identity = rehab ? ex.cardId || ex.name : exerciseIdentity(ex);
+      if (names.has(identity)) add(rehab ? "conflict" : "option", !!rehab, "세션 안 같은 운동 반복", rehab ? "허용 운동을 여러 항목으로 나누면 확인한 세션 용량을 초과할 수 있습니다. 하나의 항목으로 합쳐 확인한 범위에서 구성하세요." : "의도한 구성인지 확인하세요. 중복 자체를 위험이나 오류로 단정하지 않습니다.", exLoc);
+      names.add(identity);
       if (rehab) {
         const allowed = rehab.allowed.find((row) => row.exerciseId === ex.cardId);
         if (!allowed) add("conflict", true, "확인된 허용 운동 밖", `${ex.name}은 담당자가 확인한 허용 목록에 없습니다.`, exLoc);
