@@ -1,4 +1,4 @@
-import {inputMovement,confirmConditions} from './equipmentTask';
+import {coneWalk,inputMovement,confirmConditions} from './equipmentTask';
 import {checkPrintSource} from './printComparison';
 import { expect, test, type Page } from '@playwright/test';
 import { blankMember } from '../src/studio/model';
@@ -590,4 +590,27 @@ test('슬라이더와 커프 · 기존 무릎 펴기의 발목 중량을 원문�
   await expect(page.locator('.member-output')).toContainText('개당 0.5 kg');
   const file=page.waitForEvent('download');await click('PDF 파일 받기');
   await (await file).saveAs(info.outputPath('ankle.pdf'));await checkPrintSource(page,info.outputPath('ankle.pdf'));
+});
+
+test('현장 균형 · 가져온 콘 걷기를 일반 걷기로 채우지 않고 원문과 대조한다',async({page})=>{
+  await page.setViewportSize({width:1440,height:940});page.setDefaultTimeout(5500);
+  await fillMember(page,'import');
+  const f=(name:string)=>page.getByLabel(name,{exact:true});
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  await click('장소별 장비 관리 시작');
+  await f('등록할 장비').selectOption('표시 콘');await click('+ 장비 등록');
+  await f('이용 상태').selectOption('available');await f('보유 수량 (개)').fill('2');await confirmMember(page);
+  const raw='걷기 2회; 장비: 표시 콘 2개; 수행: 지도자와 왕복 걷기';
+  await f('기존 계획 원문').fill('2026-12-30\n'+raw);await click('원문 읽고 확인하기');
+  await expect(f('운동 이름')).toHaveValue('표시 콘 · 동선 확인');
+  page.once('dialog',d=>d.dismiss());await click('표시 콘 사이 왕복 걷기로 확인');
+  await expect(f('필요 장비')).toHaveValue('');
+  page.once('dialog',d=>d.accept());await click('표시 콘 사이 왕복 걷기로 확인');
+  await expect(page.locator('.exercise-card blockquote')).toContainText(raw);
+  const root=page.locator('.exercise-card').first();
+  await coneWalk(root);await f('장소별 장비 선택').selectOption({index:1});
+  await f('강도·척도').fill('노력 0~10 중 2');await f('부하 또는 현장 부하 결정 방법').fill('확인한 보행 속도');
+  await f('조절·중단·재확인 조건').fill('불편하면 멈추고 지도자에게 알리기');
+  await confirmConditions(root);await page.getByRole('checkbox',{name:/원문과 일정/}).check();
+  await finish(page);await expect(page.locator('.member-output')).toContainText('2왕복');
 });

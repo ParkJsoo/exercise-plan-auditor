@@ -1,8 +1,24 @@
 import { handTool } from './sideDose';
-import { ambiguousVariant, kneeVariantQuestion } from './sideMovement';
+import { siteQuestions, ambiguousVariant, kneeVariantQuestion } from './sideMovement';
 import { everyday, movementName } from './everyday';
 import { createEntryId } from './entryId';
 import { CARDS, emptyPlan, makeExercise, type Member, type Plan, type Session } from './model';
+
+// Only the exercise and its setup fields can trigger a supervised movement question.
+const fieldBoundary=/[;|]|(?=(?:수행|방법|장비|도구|기구|강도|척도|조절|부하|휴식|주의|제한)\s*[:：])/;
+function siteQuestion(heading:string, fields:string[]) {
+  const parts=[heading];
+  if (/걷기|서기|보행/.test(movementName(heading))) {
+    for (const part of fields) {
+      if (/^\s*(?:수행|방법|장비|도구|기구)\s*[:：]/.test(part)) parts.push(part);
+    }
+  }
+  for (const part of parts) {
+    const value=part.replace(/(?:패드|[고꼬]깔(?:\s*콘)?|콘)(?:을|를|은|는)?\s*(?:사용\s*)?(?:없이|없음|금지|하지\s*않|불가|제외|미사용)/g,'');
+    if (/(?:밸런스|균형|폼)\s*패드|(?:balance|foam)[ -]*pad/i.test(value)) return 'pad';
+    if (/(?:표시|마커|라바|삼각|장애물|훈련|안전)\s*콘|고깔|꼬깔|(?:^|[^가-힣])콘(?!텐츠|크리트|센트|디션)|\bcones?\b/i.test(value)) return 'cones';
+  }
+}
 
 export type ImportResult = { plan: Plan; notices: string[] };
 /** Deliberately bounded notation reader. Never fills absent doses from card defaults. */
@@ -19,14 +35,15 @@ export function readPlanText(text: string, member: Member, startDate: string, we
     if (/^\d{4}-\d{2}-\d{2}$/.test(line)) { date = line; session = null; continue; }
     if (!session) { session = { id: createEntryId(), date, title: '가져온 세션', exercises: [] }; plan.sessions.push(session); }
     // Names in a restriction or instruction are not additional exercise prescriptions.
-    const heading = line.split(/[;|]|(?:수행|강도|척도|조절|부하|휴식)\s*[:：]/, 1)[0];
+    const [heading,...fields] = line.split(fieldBoundary);
     const normalized=movementName(heading);
     const oneArm = /(한팔|원암)(덤벨)?로우/.test(normalized);
     // A load may be given after the heading. Never map a weighted variant to the unweighted card.
     const kneeVariant=normalized.includes('앉은무릎펴기') &&
       !normalized.includes('발목중량커프앉은무릎펴기') &&
       /커프|모래주머니|중량|추가하중|무게|발목추|발목웨이트|앵클웨이트|ankleweights?|\d(?:kg|킬로|g|그램|lbs?|파운드|oz|온스)/i.test(movementName(line.normalize('NFKC')));
-    const card = kneeVariant ? undefined : [...CARDS].sort((a, b) => b.name.length - a.name.length).find(c =>
+    const site=siteQuestion(heading,fields);
+    const card = site || kneeVariant ? undefined : [...CARDS].sort((a, b) => b.name.length - a.name.length).find(c =>
       everyday(c.id)?.sideType ? normalized.includes(movementName(c.name)) : !(oneArm && c.id==='dumbbell-row') && heading.includes(c.name));
     const exercise = makeExercise(card?.id);
     const number = (unit: string, scoped = line) => {
@@ -36,7 +53,7 @@ export function readPlanText(text: string, member: Member, startDate: string, we
       return Number(hits[0][1]);
     };
     exercise.cardId = card?.id ?? 'custom';
-    exercise.name = kneeVariant ? kneeVariantQuestion : card?.name ?? line.split(/\s+\d|[,;|]/)[0].replace(/^[-•]\s*/, '');
+    exercise.name = site ? siteQuestions[site] : kneeVariant ? kneeVariantQuestion : card?.name ?? line.split(/\s+\d|[,;|]/)[0].replace(/^[-•]\s*/, '');
     exercise.sets = number('세트');
     exercise.reps = number('회(?!\\s*\\/\\s*주)');
     const activeText = line.replace(/휴식\s*-?\d+(?:\.\d+)?(?:\s*[~～–—-]\s*\d+(?:\.\d+)?)?\s*분/g, '').replace(/-?\d+(?:\.\d+)?(?:\s*[~～–—-]\s*\d+(?:\.\d+)?)?\s*분\s*휴식/g, '');
@@ -61,7 +78,12 @@ export function readPlanText(text: string, member: Member, startDate: string, we
       exercise.load=exercise.instructions='';
       notices.push('무릎 펴기의 부하와 수행 설명은 원문에서 착용할 쪽과 무게를 대조한 뒤 입력하세요.');
     }
-    if (everyday(exercise.cardId)?.sideType || ambiguousVariant(exercise.name)) {
+    if (site) {
+      exercise.kind='mobility';
+      exercise.sets=exercise.reps=exercise.restSeconds=exercise.minutes=null;
+      exercise.load=exercise.instructions=exercise.intensity=exercise.adjustment='';
+      notices.push('현장 지도자와 함께하는 동작인지 원문에서 확인하세요. 공간·지지 조건과 실행량은 직접 대조합니다.');
+    } else if (everyday(exercise.cardId)?.sideType || ambiguousVariant(exercise.name)) {
       exercise.kind=card?.kind ?? 'resistance';
       exercise.sets=exercise.reps=exercise.restSeconds=exercise.minutes=null;
       notices.push('“'+exercise.name+'”의 좌우·유지 시간과 장비는 원문을 대조하여 직접 입력하세요. 양쪽 합계를 나누지 않았습니다.');
@@ -71,7 +93,7 @@ export function readPlanText(text: string, member: Member, startDate: string, we
     exercise.sourceQuote = raw;
     session.exercises.push(exercise);
     if (kneeVariant) notices.push('무릎 펴기의 중량 종류와 착용 여부를 원문에서 확인하고 동작을 고르세요. 개당 무게는 장비에서 별도로 확인합니다.');
-    else if (!card) notices.push(`“${exercise.name}”: 지원 운동명으로 식별하지 못했습니다. 운동 종류·장비·수행 내용을 직접 확인하세요.`);
+    else if (!card && !site) notices.push(`“${exercise.name}”: 지원 운동명으로 식별하지 못했습니다. 운동 종류·장비·수행 내용을 직접 확인하세요.`);
   }
   if (!plan.sessions.length) throw new Error('운동 항목을 읽지 못했습니다. 날짜 아래에 운동을 한 줄씩 입력하거나 직접 작성하세요.');
   if (!/^\d{4}-\d{2}-\d{2}$/m.test(text)) notices.push('원문에 개별 날짜가 없습니다. 시작일의 한 세션으로 임시 배치했습니다. 주당 반복·요일은 추정하지 않으므로 실제 일정을 직접 추가하세요.');

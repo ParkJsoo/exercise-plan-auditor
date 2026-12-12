@@ -1,4 +1,4 @@
-import { inputMovement, confirmConditions } from './equipmentTask';
+import { coneWalk, inputMovement, confirmConditions } from './equipmentTask';
 import { checkPrintSource } from './printComparison';
 import { test, expect, type Page } from '@playwright/test';
 
@@ -764,4 +764,31 @@ test('손 운동 · 이름 변경을 취소하면 보존하고 복원 후 다른
   await name.fill(before);await g('수행 방식').selectOption('right');
   for(const label of ['강도·척도','수행 설명','부하 또는 현장 부하 결정 방법','장소별 장비 선택'])
     await expect(g(label)).toHaveValue('');
+});
+
+for(const width of [390,768,1440]) test(width+'px 현장 균형 · 난간과 지도자 입회, 콘 간격 충돌을 수정해 확정한다',async({page},info)=>{
+  const {f,add,start,review,finish,exercise}=await beginToolPlan(page,width);
+  await add('난간');await add('밸런스 패드');
+  for (const [label,n] of [['가로','50'],['세로','40'],['두께','6']])await f('패드 '+label+' (cm)').fill(n);
+  await add('표시 콘','2');await start('균형과 방향 전환');
+  const pad=await exercise('pad-stand','확인한 패드와 고정 난간 사용');
+  await inputMovement(pad,'together','양발 서기','패드 위 두 발 간격','골반 너비',8);
+  await confirmConditions(pad);
+  const coach='매번 현장 지도자가 곁에서 보조 가능';
+  const guard=pad.getByLabel(coach);
+  await guard.selectOption('no');await review();
+  await expect(page.getByText(/수행 불가 · 매번 현장 지도자/).first()).toBeVisible();
+  await page.getByRole('button',{name:/패드 양발 서기 수행 조건 수정/}).click();
+  await expect(guard).toBeFocused();await guard.selectOption('yes');
+  await f('세션 날짜').fill('2026-12-31');await expect(guard).toHaveValue('unknown');
+  await confirmConditions(pad);
+  const walk=await exercise('cone-walk','합의한 보행 속도로 실시');
+  await coneWalk(walk);
+  const length=walk.getByLabel('양끝 여유 포함 사용 가능 길이 (m)',{exact:true});
+  await length.fill('4.5');await confirmConditions(walk);
+  await review();await page.getByRole('button',{name:/왕복 걷기 양끝 여유 포함 사용 가능 길이/}).click();
+  await expect(length).toBeFocused();await length.fill('8');
+  await expect(walk.getByLabel(coach)).toHaveValue('unknown');await confirmConditions(walk);
+  await noOverflow(page);await walk.locator('.side-dose').screenshot({path:info.outputPath('course.png')});
+  await finish(['지도자 입회 필수','가로 50 × 세로 40 cm','두께 6 cm','함께 사용 난간','매회 8초 유지','콘 간격 4.5 m','사용 공간 길이 8 m','2왕복','1분 30초'],info.outputPath('balance.pdf'));
 });

@@ -1,11 +1,11 @@
 import { communityTool, communityTools, matchesTool } from './communityTools';
-import { sides, type SideDose } from './sideDose';
+import { siteRule, sides, type SideDose } from './sideDose';
 import { directed } from './rehabOrders';
 import { communityCards, everyday, supportFor } from './everyday';
 import { useState } from 'react';
 import { createEntryId } from './entryId';
 import { Field, ToolFields } from './EquipmentFields';
-import { resetStrapChecks, availability, loan, perUnit, placeAt, placeIssue, requirement, spec, stock, type Allocation, type Inventory, type Place, type Stock } from './inventory';
+import { currentChecks, resetStrapChecks, availability, loan, perUnit, placeAt, placeIssue, requirement, spec, stock, type Allocation, type Inventory, type Place, type Stock } from './inventory';
 import './inventory.css';
 
 const accessLabels: Record<Stock['access'], string> = {
@@ -151,7 +151,8 @@ export function AllocationFields({place,equipment,value,date,until,cardId,sideDo
   onChange: (value:Allocation, primaryChanged:boolean)=>void;
 }) {
   const card = everyday(cardId);
-  const conditions = value?.conditions?.cardId===cardId ? value.conditions : undefined;
+  const conditions = currentChecks(value,cardId,place,date);
+  const site = siteRule(card?.sideType) ? {id:place.id,name:place.name,date} : undefined;
   const checks = card?.checks.map((_,i)=>conditions?.checks[i] ?? 'unknown') ?? [];
   const firstIssue = checks.findIndex(answer=>answer!=='yes');
   const primary = equipment && equipment !== '맨몸';
@@ -192,6 +193,7 @@ export function AllocationFields({place,equipment,value,date,until,cardId,sideDo
     {(card || task ? support || value?.support : place.items.length>0 || value?.support || cardId==='wall-push') && field('support')}
     {card && <>
       <strong>수행 조건</strong>
+      {site && <p>장소·날짜·실행량이 바뀌면 공간과 지도자 입회를 다시 확인하세요.</p>}
       {card.id==='strap-leg' && <Field inputId={inputId?.('strapGrip')} label="스트랩 잡는 위치" value={conditions?.grip ?? ''}
         onChange={grip=>onChange({...value,conditions:{cardId,grip,checks:checks.map(()=>'unknown')}},false)} />}
       {card.id==='flat-pull-apart' && <Field inputId={inputId?.('grip')} label="양손 간격" value={conditions?.grip ?? ''}
@@ -200,7 +202,7 @@ export function AllocationFields({place,equipment,value,date,until,cardId,sideDo
         <select aria-label={question} id={index===firstIssue ? inputId?.('conditions') : undefined} value={checks[index]}
           onChange={e=>{
             checks[index]=e.target.value as typeof checks[number];
-            onChange({...value,conditions:{...conditions,cardId,checks}},false);
+            onChange({...value,conditions:{...conditions,site,cardId,checks}},false);
           }}>
           <option value="unknown">미확인</option><option value="yes">가능 확인</option><option value="no">불가</option>
         </select></label>)}

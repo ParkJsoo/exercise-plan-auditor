@@ -1,6 +1,6 @@
 import { directed, setupText } from './rehabOrders';
 import { everyday, movementName } from './everyday';
-import { handTool, singleLimb, ranges, togetherOnly, measureDose, secondsLabel, sides, type SideDose, type SideType } from './sideDose';
+import { siteRule, handTool, singleLimb, ranges, togetherOnly, measureDose, secondsLabel, sides, type SideDose, type SideType } from './sideDose';
 import { unresolved, differentSettings } from './tools';
 import { resetStrapChecks, type Allocation } from './inventory';
 
@@ -24,8 +24,22 @@ export function sideMovement(type:SideType, dose:SideDose={}) {
     info.issues.push({field:'position',status:'unknown',message:position+' 입력이 필요합니다.'});
   else if (type==='steps' && !loopPositions.includes(dose.position!))
     info.issues.push({field:'position',status:'unsupported',message:'지원하는 루프 착용 위치를 선택하세요.'});
+  let layout='';
+  if (type==='cones') {
+    for (const field of ['gapM','courseM'] as const) {
+      const length=dose[field];
+      if (length==null || !Number.isFinite(length) || length<=0)
+        info.issues.push({field,status:length==null?'unknown':'conflict',message:(field==='gapM'?'콘 간격':'사용 가능 길이')+'를 m 단위로 0보다 크게 입력하세요.'});
+    }
+    if (dose.gapM!=null && dose.courseM!=null && dose.courseM>0 && dose.gapM>=dose.courseM)
+      info.issues.push({field:'courseM',status:'conflict',message:'콘 간격이 공간 길이 이상입니다. 양끝에서 돌아설 공간을 남겨 간격과 길이를 다시 확인하세요.'});
+    if (dose.gapM && dose.courseM) layout='콘 간격 '+dose.gapM+' m · 사용 공간 길이 '+dose.courseM+' m';
+  } else if (dose.gapM!=null || dose.courseM!=null) {
+    info.issues.push({field:'mode',status:'conflict',message:'다른 동작의 콘 간격이 남았습니다. 수행 방식을 다시 선택하세요.'});
+    info.seconds=null;
+  }
   if (ranges[type] && info.issues.length) info.seconds=null;
-  const timing=[position && dose.position && position+(ranges[type]?' — ':' ')+dose.position,info.timing,
+  const timing=[layout,position && dose.position && position+(ranges[type]?' — ':' ')+dose.position,info.timing,
     info.seconds!=null && '총 '+secondsLabel(info.seconds)].filter(Boolean).join(' · ');
   return {...info,timing,rest};
 }
@@ -56,17 +70,25 @@ export function updateSetup(type:SideType, before:SideDose|undefined, next:SideD
     // Changing sides must not carry a resistance setting over to the other limb.
     return {support:allocation.support};
   }
+  if (siteRule(type)) return {...allocation,conditions:undefined};
   if (before?.mode!==next.mode || before?.position!==next.position) {
     const sameSide=!before?.mode || before.mode===next.mode;
     return {...allocation,conditions:sameSide ? resetStrapChecks(allocation) : undefined};
   }
   return allocation;
 }
+export const siteQuestions={pad:'밸런스 패드 · 수행 조건 확인',cones:'표시 콘 · 동선 확인'};
 export const kneeVariantQuestion='앉은 무릎 펴기 · 중량 확인';
 export function ambiguousVariant(name:string) {
-  if (movementName(name)===movementName(kneeVariantQuestion)) return 'ankle-knee';
-  // Ignore list markers and laterality for matching only. Never infer the selected side.
   const normalized=movementName(name);
+  // Adding a note to a supervised movement must not bypass its site checks.
+  for (const [type,id] of [['pad','pad-stand'],['cones','cone-walk']] as const) {
+    const exact=movementName(everyday(id)!.name);
+    if (normalized.includes(movementName(siteQuestions[type])) ||
+        normalized!==exact && normalized.includes(exact)) return id;
+  }
+  if (normalized===movementName(kneeVariantQuestion)) return 'ankle-knee';
+  // Ignore list markers and laterality for matching only. Never infer the selected side.
   const key=normalized
     .replace(/^[([]?(?:왼쪽|오른쪽|왼팔|오른팔|좌우|양쪽|양팔|[좌우양]측|좌|우|left|right|[LR])[\])·:：-]?/i,'');
   if (key!==normalized) {

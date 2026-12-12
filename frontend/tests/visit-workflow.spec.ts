@@ -1,4 +1,4 @@
-import { inputMovement, confirmConditions } from './equipmentTask';
+import { coneWalk, inputMovement, confirmConditions } from './equipmentTask';
 import { checkPrintSource } from './printComparison';
 import { expect, test, type Page } from '@playwright/test';
 const by = (page:Page,name:string) => page.getByRole('button',{name,exact:true});
@@ -6,7 +6,7 @@ const field = (page:Page,name:string) => page.getByLabel(name,{exact:true});
 async function pane(page:Page,title:string){ const nav=page.getByRole('navigation',{name:'상담 입력 이동'}); if(await nav.isVisible())await nav.getByRole('button',{name:title,exact:true}).click(); }
 async function begin(page:Page){await page.goto('/');await page.getByRole('button',{name:/1회 상담·실천 안내/}).click();}
 async function intro(page:Page){await field(page,'방문 이유').fill('합성 상담: 여건 확인'); await field(page,'오늘 해결할 질문').fill('어떤 점부터 확인하면 될까요?');}
-async function notes(page:Page){await pane(page,'검토 준비'); await field(page,'오늘 상담의 요점').fill('무리 없이 시작할 여건부터 함께 확인했습니다.');await field(page,'안내문에 담을 확인 사실·출처 (선택)').fill('오늘 대화에서 확인한 내용: 집에서 시작하기를 선호합니다.');await field(page,'먼저 확인하거나 다시 상담할 내용').fill('운동을 시작하기 전 담당자가 허용한 범위를 확인하세요.');await field(page,'방문자가 말한 내용·질문 기회 기록').fill('방문자가 첫 단계와 남은 질문을 자신의 말로 설명했습니다.');await field(page,'확인 상담자').fill('합성 상담자');}
+async function notes(page:Page,fact='집에서 시작하기를 선호합니다.'){await pane(page,'검토 준비'); await field(page,'오늘 상담의 요점').fill('무리 없이 시작할 여건부터 함께 확인했습니다.');await field(page,'안내문에 담을 확인 사실·출처 (선택)').fill('오늘 대화에서 확인한 내용: '+fact);await field(page,'먼저 확인하거나 다시 상담할 내용').fill('운동을 시작하기 전 담당자가 허용한 범위를 확인하세요.');await field(page,'방문자가 말한 내용·질문 기회 기록').fill('방문자가 첫 단계와 남은 질문을 자신의 말로 설명했습니다.');await field(page,'확인 상담자').fill('합성 상담자');}
 async function finish(page:Page){await by(page,'현재 상담 내용 검토').click();await expect(page.getByLabel('방문자용 안내문 미리보기')).toContainText('미확정 초안');await page.getByRole('checkbox',{name:/상담자로서 요점/}).check();await by(page,'방문자 안내문 확정').click();await expect(page.getByLabel('방문자용 확정 안내문',{exact:true})).toBeVisible();}
 
 test('한국시간 미래 상담일의 확정과 다운로드가 막히고 실제 상담일로 정정하면 PDF를 받을 수 있다', async ({ page }) => {
@@ -330,14 +330,14 @@ for(const width of [390,768,1440]) test(width+'px 지역 동작 · 요가링 상
   await (await file).saveAs(info.outputPath('visit.pdf'));await checkPrintSource(page,info.outputPath('visit.pdf'));
 });
 
-async function finishToolVisit(page:Page,texts:string[],path:string){
+async function finishToolVisit(page:Page,texts:string[],path:string,fact?:string){
   const f=(name:string)=>field(page,name);
   await f('언제 시작할지').fill('토요일 오전');await f('강도와 척도').fill('노력 0~10 중 2');
   await f('여건이 어려울 때의 대안').fill('도구가 없으면 생략');
   await f('여건별 대안에 필요한 장비').selectOption('none');
   await f('조절·중단·재확인 조건').fill('불편하면 중단하고 담당자에게 확인');
   await f('현장 수행 확인').fill('비공개 합성 확인');await f('선택 상태').selectOption('selected');
-  await notes(page);await finish(page);
+  await notes(page,fact);await finish(page);
   const guide=page.getByLabel('방문자용 확정 안내문',{exact:true});
   for(const t of texts)await expect(guide).toContainText(t);
   await expect(guide).not.toContainText('비공개');
@@ -433,4 +433,25 @@ test('손 운동 · 상담에서 이름을 수정했다 복원해도 왼손 지�
   page.once('dialog',d=>d.accept());await name.fill(before.slice(0,-1));
   await name.fill(before);await f('수행 방식').selectOption('right');
   await expect(f('구체적인 시작 방법')).toHaveValue('');await expect(f('강도와 척도')).toHaveValue('');
+});
+
+for(const width of [390,768,1440]) test(width+'px 현장 균형 · 왕복 걷기 상담의 시간 변경 후 입회와 합의를 다시 확인한다',async({page},info)=>{
+  page.setDefaultTimeout(5500);
+  const f=(name:string)=>field(page,name);
+  await startEquipmentVisit(page,'표시 콘',width,async()=>{
+    await f('운동 장소 이름').fill('센터 보행실');
+    await f('이용 상태').selectOption('available');await f('보유 수량 (개)').fill('2');
+  });
+  await f('비교할 운동 카드').selectOption('cone-walk');
+  await f('실천 장비 장소').selectOption({label:'센터 보행실'});
+  const root=page.locator('.visit-action').first();
+  await f('언제 시작할지').fill('금요일 오후');await coneWalk(root);
+  await f('장소별 장비 선택').selectOption({index:1});await confirmConditions(root);
+  await f('현장 수행 확인').fill('비공개 확인');await f('선택 상태').selectOption('selected');
+  await f('언제 시작할지').fill('토요일 오전');
+  await expect(f('선택 상태')).toHaveValue('candidate');await expect(f('현장 수행 확인')).toHaveValue('');
+  await expect(f('매번 현장 지도자가 곁에서 보조 가능')).toHaveValue('unknown');
+  await confirmConditions(root);
+  await root.locator('.allocation-fields').screenshot({path:info.outputPath('supervision.png')});
+  await finishToolVisit(page,['지도자 입회 필수','센터 보행실','콘 간격 4.5 m','걷기 1세트 × 2왕복','51초'],info.outputPath('cones.pdf'),'센터 보행실에서 지도자와 함께 연습하기로 했습니다.');
 });

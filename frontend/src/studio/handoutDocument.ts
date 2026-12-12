@@ -1,5 +1,5 @@
 import { sideInfo, sideOf } from './sideMovement';
-import { handTool, rowLabel, secondsLabel } from './sideDose';
+import { siteRule, handTool, rowLabel, secondsLabel } from './sideDose';
 import { timingHint, sideTimingHint } from './everyday';
 import { visitLoan, visitPlaceId } from './visitEquipment';
 import { allocationLabel, placeAt } from './inventory';
@@ -16,7 +16,7 @@ export type Guide = {
   next: string; held: string[]; measurement?: MeasurementTable;
 };
 export type ExerciseRow = {
-  name:string; hand?:string; phase:string; dose:string; rest:string; equipment:string; setup?:string; timing?:string; intensity:string;
+  name:string; hand?:string; site?:string; phase:string; dose:string; rest:string; equipment:string; setup?:string; timing?:string; intensity:string;
   purpose:string; instructions:string; load:string; adjustment:string;
 };
 export type SessionSheet = { duration?:string; date:string; title:string; minutes:number; rows:ExerciseRow[] };
@@ -47,7 +47,8 @@ export function projectVisit(final: Pick<VisitFinal, 'draft' | 'selected' | 'hel
       const stock = allocationLabel(action.allocation);
       const setting = measured ? [stock && action.equipment+' '+stock,measured.timing].filter(Boolean).join(' · ') : stock;
       const backup = action.backup && [action.backup.equipment,allocationLabel({primary:action.backup})].filter(Boolean).join(' · ');
-      return {...action, ...(measured ? {amount:measured.summary,rest:measured.rest,
+      const limit=siteRule(sideOf({...action,name:action.title}));
+      return {...action, adjustment:limit ? limit+' '+action.adjustment : action.adjustment, ...(measured ? {amount:measured.summary,rest:measured.rest,
           duration:measured.seconds==null?'계산 대기':secondsLabel(measured.seconds)} : {}), alternative: [action.alternative,backup].filter(Boolean).join(' · '), where:[...new Set([name?.trim(),action.where.trim()].filter(Boolean))].join(' · '),
         when:[action.when,visitLoan(draft, action) && action.useFrom && (action.recurrence==='once' ? action.useFrom : action.useFrom+' ~ '+action.useUntil+'까지만')].filter(Boolean).join(' · '),
         method:[setting,action.method].filter(Boolean).join('\n')};
@@ -129,12 +130,13 @@ export function projectPlan(snapshot: FinalizedPlan, body: BodyMeasurement | nul
       const setup = [allocationLabel(e.allocation) || setupLabel(e.equipment, e.tools),
         e.blockMinutes!=null && '준비·전환·휴식 포함 총 '+e.blockMinutes+'분'].filter(Boolean).join(' · ');
       const type=sideOf(e), mode=e.sideDose?.mode;
+      const site=siteRule(type);
       const hand=type && handTool(type) && (mode==='left' || mode==='right') ? rowLabel(type,mode) : undefined;
-      rows.push({phase,name:e.name,hand,dose,rest:measured && e.sideDose?.rest ? e.sideDose.rest+'초' : rest,equipment:e.equipment,
+      rows.push({phase,name:e.name,hand,site,dose,rest:measured && e.sideDose?.rest ? e.sideDose.rest+'초' : rest,equipment:e.equipment,
         timing:measured && [measured.timing,e.sideDose?.rest ? '휴식은 '+measured.rest : ''].filter(Boolean).join(' · '),
         intensity:e.intensity,purpose:e.purpose,setup,instructions,load,adjustment:e.adjustment});
       sections.push({ title: `${order + 1}. ${e.name}`, role: 'exercise', lines: [`실행량: ${dose} · 휴식: ${rest} · 장비: ${e.equipment}`,
-        '목적: ' + e.purpose, '강도: ' + e.intensity, ...(setup ? ['장비 설정: ' + setup] : []), ...(measured ? ['시간: '+measured.timing] : []), '방법: ' + instructions, ...(load ? ['부하 결정: ' + load] : []), '조절·중단: ' + e.adjustment] });
+        '목적: ' + e.purpose, '강도: ' + e.intensity, ...(setup ? ['장비 설정: ' + setup] : []), ...(site ? ['현장 조건: '+site] : []), ...(measured ? ['시간: '+measured.timing] : []), '방법: ' + instructions, ...(load ? ['부하 결정: ' + load] : []), '조절·중단: ' + e.adjustment] });
     }
   }
   return { plan, edition: `기간 계획서 ${version}판`, title: GOAL_LABELS[p.goal] + ' 운동계획', meta: `전문가 확정 · 확인자 ${snapshot.confirmedBy} · 확정 ${dateTime(snapshot.confirmedAt)} · 계획서 ${version}판 · 계획 v${p.revision}`, sections };

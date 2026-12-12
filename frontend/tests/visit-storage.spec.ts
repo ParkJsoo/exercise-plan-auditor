@@ -40,3 +40,17 @@ test('새 상담 초안의 대여와 장소 설정을 복원해도 이전 상담
   expect(restored).toEqual(record);
   expect(restored.entries[0].final.draft.member.inventory).toBeUndefined();
 });
+
+test('현장 균형 · 패드 규격과 콘 동선, 장소별 입회 확인을 복원한다',async()=>{
+  const {stock,requirement}=await import('../src/studio/inventory');
+  const {createVisitAction}=await import('../src/studio/visitModel');
+  const db=local(),record=example();
+  const pad=stock('밸런스 패드',{padWidth:50,padDepth:40,padThickness:6}),cones=stock('표시 콘');
+  const place={id:'1',name:'센터',items:[pad,cones],complete:true};
+  record.draft.member.inventory={weekly:[],places:[place]};
+  record.draft.actions.push({...createVisitAction('exercise'),cardId:'cone-walk',equipment:'표시 콘',placeId:place.id,
+    sideDose:{mode:'together',position:'양끝 왼쪽 회전',gapM:4.5,courseM:8},
+    allocation:{primary:requirement(cones,2),conditions:{cardId:'cone-walk',site:{id:place.id,name:place.name,date:record.draft.date},checks:['yes','no','unknown','yes']}}});
+  writeVisit(db,record,null);
+  expect(readVisit(db,record.draft.id).value).toEqual(record);
+});

@@ -12,8 +12,8 @@ export const communityTools: Record<string,Tool> = {
   '손목 중량 커프': {english:'Wrist weight', aliases:['손목 모래주머니','Wrist cuff'], note:'손목에 착용할 쪽, 개당 무게와 고정 상태를 확인하세요.'},
   '악력기': {english:'Hand gripper', aliases:['Hand grip'], note:'두 손잡이가 벌어진 간격과 사용할 저항 설정을 각각 적으세요. 악력 측정값이나 제품의 전체 조절 범위는 입력하지 마세요.'},
   '손가락 운동 고리': {english:'Finger exercise band', aliases:['손가락밴드','Finger loop'], note:'엄지를 포함해 손가락을 하나씩 끼우는 제품입니다. 손바닥으로 쥐는 링과 구분하고 제품에 표시된 크기와 저항 등급을 적으세요.'},
-  '밸런스 패드': {english:'Balance pad', aliases:['균형패드','Foam pad'], note:'불안정한 지지면입니다. 크기·두께와 지지물 또는 감독 조건을 확인하세요.'},
-  '표시 콘': {english:'Training cone', aliases:['고깔','라바콘','마커콘','Marker cone'], note:'이동 경로 표시용입니다. 개수와 간격, 주변 장애물을 확인하세요.'},
+  '밸런스 패드': {english:'Balance pad', aliases:['균형패드','Foam pad'], note:'가로·세로·두께를 따로 적으세요. 이 동작은 같은 장소에 고정 난간과 현장 지도자가 필요합니다.'},
+  '표시 콘': {english:'Training cone', aliases:['고깔','라바콘','마커콘','Marker cone'], note:'왕복 걷기는 콘 2개와 현장 지도자가 필요합니다. 실제 간격과 돌아설 공간은 운동마다 확인하세요.'},
 };
 export function communityTool(name:string): Tool | undefined {
   return Object.hasOwn(communityTools,name) ? communityTools[name] : undefined;

@@ -1,3 +1,4 @@
+import { siteRule } from './sideDose';
 import { communityTool } from './communityTools';
 import { everyday, supportFor } from './everyday';
 import { createEntryId } from './entryId';
@@ -15,7 +16,7 @@ export type Inventory = { places: Place[]; weekly: string[] };
 // Capture the requested specification independently of later changes to the stock list.
 export type Requirement = Pick<Stock, 'equipment' | 'tools' | 'kg' | 'detail'> & { itemId: string; quantity: number | null };
 type Check = 'unknown'|'yes'|'no';
-export type Allocation = { other?: Requirement; conditions?: {cardId:string; checks:Check[]; grip?:string}; primary?: Requirement; support?: Requirement };
+export type Allocation = { other?: Requirement; conditions?: {site?:{id:string;name:string;date:string};cardId:string; checks:Check[]; grip?:string}; primary?: Requirement; support?: Requirement };
 // Keep an entered grip when completing other fields for the same strap and side.
 export function resetStrapChecks(use?:Allocation):Allocation['conditions'] {
   const current=use?.conditions;
@@ -91,7 +92,15 @@ export function allocateCard(place: Place, period: Window, cardId: string): Allo
   const support = name && pickStock(place, period, name);
   return {primary:primary ? requirement(primary,card.units) : undefined, support:support ? requirement(support,1) : undefined};
 }
-function movementIssues(place: Place, equipment: string, cardId: string, use?: Allocation): StockIssue[] {
+// A change of venue or session day requires a fresh check of space and supervision.
+export function currentChecks(use:Allocation|undefined,cardId:string,place:Place,date:string) {
+  const answers=use?.conditions;
+  if (answers?.cardId!==cardId) return;
+  if (!siteRule(everyday(cardId)?.sideType)) return answers;
+  const site=answers.site;
+  if (site && site.id===place.id && site.name===place.name && site.date===date) return answers;
+}
+function movementIssues(place: Place, date:string, equipment: string, cardId: string, use?: Allocation): StockIssue[] {
   const card = everyday(cardId);
   if (!card) return [];
   const issues: StockIssue[] = [];
@@ -107,7 +116,7 @@ function movementIssues(place: Place, equipment: string, cardId: string, use?: A
     if (!support || use.support.equipment!==support) issues.push({...conflict('이 동작의 지지물 조건과 다릅니다.'),target:'support'});
     else if (use.support.quantity!==1) issues.push({...conflict(support+' 1개가 필요합니다.'),target:'supportQuantity'});
   }
-  const answers = use?.conditions?.cardId === card.id ? use.conditions : undefined;
+  const answers = currentChecks(use,card.id,place,date);
   const missing = card.checks.filter((_,i)=>!answers || !['yes','no'].includes(answers.checks[i]));
   const blocked = card.checks.filter((_,i)=>answers?.checks[i]==='no');
   if (blocked.length) issues.push({...conflict('수행 불가 · '+blocked.join(' / ')),target:'conditions'});
@@ -119,7 +128,7 @@ function movementIssues(place: Place, equipment: string, cardId: string, use?: A
   return issues;
 }
 export function stockIssues(place: Place, period: Window, equipment: string, use?: Allocation, cardId = '', twoArms = false): StockIssue[] {
-  const issues = movementIssues(place,equipment,cardId,use);
+  const issues = movementIssues(place,period.date,equipment,cardId,use);
   if (cardId==='bench-row' && twoArms) {
     if (!use?.other) issues.push({...unknown('오른팔에 사용할 덤벨을 선택하세요.'),target:'other'});
     else {

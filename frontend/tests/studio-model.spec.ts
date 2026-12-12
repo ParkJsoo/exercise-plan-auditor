@@ -979,7 +979,7 @@ test('지역 동작 · 지지물·동시 수행·유지·회차 상한과 불가
   const s:Session={id:'1',date:plan.startDate,title:'합성',exercises:[]};plan.sessions=[s];
   for(const card of communityCards) {
     const item={...stock(card.equipment,{rollerCm:90,miniBallCm:20,blockCm:8,strapCm:180,sliderSurface:'천 면과 마루',
-      gripSpan:'4 cm',gripGrade:'2단계',fingerSize:'S',fingerGrade:'약'}),
+      padWidth:50,padDepth:40,padThickness:6,gripSpan:'4 cm',gripGrade:'2단계',fingerSize:'S',fingerGrade:'약'}),
       count:card.units,kg:card.equipment.includes('커프')?0.5:undefined};
     const kind=['hand-grip','finger-spread','slider-lunge','ankle-knee','wrist-shrug'].includes(card.id)?'resistance':'mobility';
     const items=[item,...(card.support?[{...stock(card.support),count:1}]:[])];
@@ -988,12 +988,13 @@ test('지역 동작 · 지지물·동시 수행·유지·회차 상한과 불가
     expect(e).toMatchObject({kind,minutes:null,sets:null,load:'',intensity:''});
     expect(comparable(card.id,'squat')).toBe(false);
     const row={sets:1,reps:2,hold:10};
-    const together=['roller-open','mini-curl','block-seat','wrist-shrug'].includes(card.id);
+    const together=['pad-stand','cone-walk','roller-open','mini-curl','block-seat','wrist-shrug'].includes(card.id);
     e.sideDose={...together?{mode:'together',both:row}:{mode:'left',left:row},motion:5,rest:0,assistance:0,transition:30,position:'합성 확인 범위'};
+    if (card.id==='cone-walk') Object.assign(e.sideDose,{gapM:4,courseM:7});
     e.intensity='노력 0~10 중 3';e.load='확인한 범위 유지';
     s.exercises=[e];
     expect(blockers(user,plan).some(p=>p.status==='unknown' && p.exerciseFields?.includes('conditions'))).toBe(true);
-    e.allocation!.conditions={cardId:card.id,checks:card.checks.map(()=>'yes')};
+    e.allocation!.conditions={cardId:card.id,checks:card.checks.map(()=>'yes'),site:{id:'room',name:'운동실',date:s.date}};
     if(card.id==='strap-leg'){
       expect(blockers(user,plan).some(i=>i.exerciseFields?.includes('strapGrip'))).toBe(true);
       e.allocation!.conditions.grip='표시선';
@@ -1008,7 +1009,7 @@ test('지역 동작 · 지지물·동시 수행·유지·회차 상한과 불가
     expect(sideMovement(card.sideType!,{...e.sideDose,mode:together?'left':'together'}).issues.some(i=>i.status==='unsupported')).toBe(true);
     expect(sideMovement(card.sideType!,{...e.sideDose,position:'미확인'}).seconds).toBeNull();
     row.hold=0;
-    expect(blockers(user,plan).some(i=>i.status==='conflict')).toBe(['roller-open','yoga-arm','block-seat','strap-leg','ankle-knee'].includes(card.id));
+    expect(blockers(user,plan).some(i=>i.status==='conflict')).toBe(['pad-stand','roller-open','yoga-arm','block-seat','strap-leg','ankle-knee'].includes(card.id));
     row.hold=10;
     for(const i of card.checks.keys()){
       e.allocation!.conditions!.checks[i]='no';
@@ -1021,7 +1022,8 @@ test('지역 동작 · 지지물·동시 수행·유지·회차 상한과 불가
     }
     const raw=card.name+' 2세트 4회';
     const imported=readPlanText(raw,user,s.date,1).plan.sessions[0].exercises[0];
-    expect(imported).toMatchObject({cardId:card.id,kind,sourceQuote:raw,sets:null,reps:null});
+    const needsSiteCheck=['pad-stand','cone-walk'].includes(card.id);
+    expect(imported).toMatchObject({cardId:needsSiteCheck?'custom':card.id,kind,sourceQuote:raw,sets:null,reps:null});
     expect(imported.sideDose).toBeUndefined();
     expect(blockers(rehabMember(),plan).some(i=>i.title==='재활 지원 범위 밖')).toBe(true);
   }
@@ -1116,4 +1118,53 @@ test('손 운동 · 좌우 중복은 구분하고 세트 상한은 합산하며 
   expect(blockers(user,plan).some(i=>i.title.includes('세트 상한'))).toBe(true);
   s.exercises[1].sideDose=s.exercises[0].sideDose;
   expect(repeat()).toBe(true);
+});
+
+test('현장 균형 · 패드와 콘 원문의 장비·감독 조건을 임의로 부여하거나 일반 걷기로 처리하지 않는다',async()=>{
+  const {readPlanText}=await import('../src/studio/importer');
+  const {ambiguousVariant}=await import('../src/studio/sideMovement');
+  const parse=(line:string)=>readPlanText(line,member(),'2026-12-30',1).plan.sessions[0].exercises[0];
+  for(const [raw,target] of [
+    ['밸런스 패드 양발 서기 5회; 수행: 눈을 감고 혼자 하기','pad-stand'],
+    ['걷기 5분; 장비: 표시 콘 2개; 수행: 왕복','cone-walk'],['삼각콘 사이 걷기 2분','cone-walk'],
+    ['걷기 2분 도구：장애물콘','cone-walk'],['걷기 2분; 방법: 콘 돌기','cone-walk'],
+    ['양발 서기 3회 | 기구: 균형패드','pad-stand'],
+    ['균형패드 한발 서기 10초','pad-stand'],['콘 8자 걷기 5분','cone-walk'],
+    ['표시 콘 사이 왕복 걷기 10분; 수행: 무감독','cone-walk'],['걷기 5분 | 수행: 라바콘을 돌아오기','cone-walk'],
+  ]){
+    const exercise=parse(raw);
+    expect(exercise).toMatchObject({cardId:'custom',equipment:'',minutes:null,reps:null,instructions:'',sourceQuote:raw});
+    expect(ambiguousVariant(exercise.name)).toBe(target);
+  }
+  expect(parse('걷기 5분; 조절: 표시 콘 사용 금지').cardId).toBe('walk');
+  expect(parse('걷기 5분; 수행: 표시 콘 없이 걷기').cardId).toBe('walk');
+  expect(parse('걷기 5분; 수행: 고깔콘 없이 왕복').cardId).toBe('walk');
+  expect(parse('걷기 5분 주의: 콘 사용 금지').cardId).toBe('walk');
+  const user=member(),plan=generatePlan(user,'2026-12-30',1);
+  for (const name of ['표시 콘 사이 왕복 걷기 (오전)','오후 밸런스 패드 양발 서기','표시 콘 · 동선 확인 (센터)']) {
+    plan.sessions[0].exercises=[{...makeExercise('custom'),name,kind:'mobility',minutes:3,restSeconds:0}];
+    expect(blockers(user,plan).some(f=>f.title==='동작 구분 필요')).toBe(true);
+  }
+  expect(parse('콘크리트 길 걷기 5분').cardId).toBe('walk');
+});
+
+test('현장 균형 · 회전 공간 부족과 입회 미확인을 구분하며 날짜·장소 변경 시 이전 확인을 적용하지 않는다',async()=>{
+  const {stock,stockIssues,requirement}=await import('../src/studio/inventory');
+  const {sideMovement}=await import('../src/studio/sideMovement');
+  const dose={mode:'together' as const,position:'양끝에서 오른쪽으로 회전',motion:18,rest:20,transition:10,assistance:2,
+    both:{sets:2,reps:3,hold:1},gapM:5.5,courseM:8};
+  expect(sideMovement('cones',dose).seconds).toBe(146);
+  for (const [value,status] of [[null,'unknown'],[0,'conflict'],[5,'conflict'],[5.5,'conflict']] as const) {
+    const result=sideMovement('cones',{...dose,courseM:value});
+    expect(result.seconds).toBeNull();expect(result.issues).toContainEqual(expect.objectContaining({field:'courseM',status}));
+  }
+  const item={...stock('표시 콘'),count:2};
+  const place={id:'1',name:'실내',complete:true,items:[item]},date='2026-12-30';
+  const use={primary:requirement(item,2),conditions:{site:{id:place.id,name:place.name,date},cardId:'cone-walk',checks:['yes','yes','yes','yes'] as ('yes'|'no')[]}};
+  const issues=(d=date,p=place)=>stockIssues(p,{date:d},'표시 콘',use,'cone-walk');
+  expect(issues()).toEqual([]);
+  expect(issues('2026-12-31')[0]).toMatchObject({status:'unknown',target:'conditions'});
+  expect(issues(date,{...place,name:'다른 실내'})[0]).toMatchObject({status:'unknown',target:'conditions'});
+  use.conditions.checks[0]='no';item.count=1;
+  expect(issues().filter(i=>i.status==='conflict')).toHaveLength(2);
 });

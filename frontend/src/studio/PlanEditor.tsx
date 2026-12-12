@@ -3,7 +3,7 @@ import { directed, keyOf, omissions, pendingComparison } from './rehabOrders';
 import { allowedExercise } from './model';
 import { SideFields } from './SideFields';
 import { detachHandTool, handChange, replaceHandTool, ambiguousVariant, kneeVariantQuestion, sideInfo, sideOf, updateSetup } from './sideMovement';
-import { secondsLabel } from './sideDose';
+import { siteRule, secondsLabel } from './sideDose';
 import { everyday, manualCards, inventoryHint, timingHint, sideTimingHint } from './everyday';
 import { AllocationFields, PlaceSelect } from './InventoryEditor';
 import { allocationLabel, placeAt, resetStrapChecks } from './inventory';
@@ -152,7 +152,10 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
               {exercise.sourceQuote && <blockquote>{exercise.sourceQuote}</blockquote>}
               {manualCards.filter(c=>c.id===ambiguousVariant(exercise.name) || (exercise.name===kneeVariantQuestion && c.id==='seated-knee')).map(card=>
                 <button type="button" key={card.id} onClick={()=>{
+                  const limit=siteRule(card.sideType);
+                  if (limit && !window.confirm(limit+' 원문과 같은 동작인지 확인했나요? 이 동작의 기본 설명을 넣고 실행량과 조건은 다시 확인합니다.')) return;
                   changeExercise(exercise.id,{cardId:card.id,name:card.name,kind:card.kind,equipment:card.equipment,tools:undefined,
+                    ...(limit ? {purpose:card.purpose,instructions:card.instructions,load:'',intensity:'',adjustment:''} : {}),
                     ...(exercise.name===kneeVariantQuestion ? {load:'',instructions:''} : {})});
                 }}>{card.id==='seated-knee' ? '추가 중량 없는 앉은 무릎 펴기' : card.name}로 확인</button>)}
             </div>}

@@ -1,5 +1,6 @@
 // Settings for one equipment specification. Never infer resistance from a colour.
 export type ToolSettings = {
+  padWidth?:number|null; padDepth?:number|null; padThickness?:number|null;
   gripSpan?:string; gripGrade?:string;
   fingerSize?:string; fingerGrade?:string;
   sliderSurface?:string;
@@ -12,6 +13,7 @@ export type ToolSettings = {
   ballKg?: number | null; barKg?: number | null;
 };
 export const TOOL_LABELS = {
+  padWidth:'패드 가로 (cm)', padDepth:'패드 세로 (cm)', padThickness:'패드 두께 (cm)',
   gripSpan:'악력기 시작 간격 (단계 또는 길이와 단위)', gripGrade:'악력기 사용할 저항 설정',
   fingerSize:'손가락 고리 크기 (제품 표기)', fingerGrade:'손가락 고리 저항 등급',
   sliderSurface:'슬라이더 사용 면과 바닥 재질',
@@ -27,6 +29,7 @@ export const TOOL_LABELS = {
 export type ToolKey = keyof ToolSettings;
 export function toolKeys(equipment: string): ToolKey[] {
   switch (equipment) {
+    case '밸런스 패드': return ['padWidth','padDepth','padThickness'];
     case '악력기': return ['gripSpan','gripGrade'];
     case '손가락 운동 고리': return ['fingerSize','fingerGrade'];
     case '슬라이더': return ['sliderSurface'];
@@ -45,7 +48,7 @@ export function toolKeys(equipment: string): ToolKey[] {
     default: return [];
   }
 }
-export const isNumericToolKey = (key: ToolKey) => key==='blockCm' || key==='strapCm' || key==='rollerCm' || key==='miniBallCm' || key === 'stepCm' || key === 'ballKg' || key === 'barKg';
+export const isNumericToolKey = (key: ToolKey) => key==='padWidth' || key==='padDepth' || key==='padThickness' || key==='blockCm' || key==='strapCm' || key==='rollerCm' || key==='miniBallCm' || key === 'stepCm' || key === 'ballKg' || key === 'barKg';
 // A dial's adjustment range does not specify the setting for this hand.
 export function gripRange(value?:string) {
   return /\d\s*(?:kgf?|lbs?|mm|cm|단계|칸|킬로그램|파운드)?\s*(?:[-~〜–—−]|부터|에서|to)\s*\d/i.test(value?.normalize('NFKC') ?? '');
@@ -69,6 +72,7 @@ export function differentSettings(equipment: string, planned?: ToolSettings, ava
 export function setupLabel(equipment: string, settings?: ToolSettings): string {
   if (!settings || missingSettings(equipment, settings).length) return '';
   switch (equipment) {
+    case '밸런스 패드': return '가로 '+settings.padWidth+' × 세로 '+settings.padDepth+' cm · 두께 '+settings.padThickness+' cm';
     case '악력기': return '시작 간격 '+settings.gripSpan+' · 저항 설정 '+settings.gripGrade;
     case '손가락 운동 고리': return '크기 '+settings.fingerSize+' · 저항 등급 '+settings.fingerGrade;
     case '슬라이더': return '사용 면과 바닥 '+settings.sliderSurface;

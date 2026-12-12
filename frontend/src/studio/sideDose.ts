@@ -1,13 +1,19 @@
 // A row is one uninterrupted series of sets. Both arms together count once.
 // Enter switching, positioning, and assistance once for the whole movement.
-export type SideType = 'knee' | 'steps' | 'row' | 'wall' | 'directed' | 'roller' | 'miniBall' | 'reach' | 'yogaRing' | 'block' | 'strap' | 'slider' | 'ankle' | 'wrist' | 'gripper' | 'fingers';
+export type SideType = 'knee' | 'steps' | 'row' | 'wall' | 'directed' | 'roller' | 'miniBall' | 'reach' | 'yogaRing' | 'block' | 'strap' | 'slider' | 'ankle' | 'wrist' | 'gripper' | 'fingers' | 'pad' | 'cones';
 export const jointLabels:Partial<Record<SideType,string>>={
-  roller:'양팔 동시', miniBall:'몸통', block:'앉은 자세', wrist:'양어깨 동시',
+  pad:'양발 서기', cones:'걷기', roller:'양팔 동시', miniBall:'몸통', block:'앉은 자세', wrist:'양어깨 동시',
 };
+export function siteRule(type?:SideType) {
+  if (type==='pad') return '지도자 입회 필수 · 눈을 뜨고 고정 난간을 양손으로 잡으세요.';
+  if (type==='cones') return '지도자 입회 필수 · 양끝에 돌아설 공간이 없으면 시작하지 마세요.';
+}
 export const handTool=(type?:SideType)=>type==='gripper' || type==='fingers';
 export const singleLimb=(type?:SideType)=>type==='ankle' || handTool(type);
 const handHint='한 번에 한 손만 등록하세요. 다른 손은 운동을 따로 추가해 규격과 저항을 확인하세요.';
 export const sideHints:Partial<Record<SideType,string>>={
+  pad:'매회 오르내리는 시간과 패드 위에 서 있는 유지 시간을 나누어 적으세요.',
+  cones:'출발점으로 돌아와 다시 출발 방향을 보면 1왕복입니다. 양끝에서 도는 시간도 포함하세요. 콘 간격은 실제 보행 거리가 아닙니다.',
   gripper:handHint, fingers:handHint,
   slider:'슬라이더를 옆으로 미는 발을 고르세요. 반대 발로 지지합니다.',
   ankle:'중량을 착용할 다리를 한쪽만 고르세요. 다른 쪽은 별도 운동으로 추가해 무게와 시간을 확인하세요.',
@@ -18,8 +24,9 @@ export const sideHints:Partial<Record<SideType,string>>={
   block:'양쪽을 한 자세로 셉니다. 다리를 교차했다가 푸는 시간을 동작 시간에 적으세요.',
 };
 export const togetherOnly=(type:SideType)=>!!jointLabels[type];
-export const needsHold=(type:SideType)=>['roller','yogaRing','block','strap','ankle'].includes(type);
+export const needsHold=(type:SideType)=>['pad','roller','yogaRing','block','strap','ankle'].includes(type);
 export const ranges:Partial<Record<SideType,string>>={
+  pad:'패드 위 두 발 간격', cones:'출발 위치와 회전 동선',
   gripper:'손잡이를 쥘 범위', fingers:'다섯 손가락을 벌릴 범위',
   slider:'발을 옆으로 밀 범위', ankle:'커프를 착용하고 무릎을 펼 범위', wrist:'양쪽 어깨를 올릴 범위',
   block:'다리를 교차하는 방법', strap:'다리를 들어 올릴 범위',
@@ -31,7 +38,7 @@ export type SideRow = { sets:number|null; reps:number|null; hold:number|null };
 export type SideDose = {
   mode?: Mode; left?:SideRow; right?:SideRow; both?:SideRow;
   motion?:number|null; rest?:number|null; transition?:number|null; assistance?:number|null;
-  position?:string;
+  position?:string; gapM?:number|null; courseM?:number|null;
 };
 export const modes: Record<Mode,Side[]> = {
   left:['left'], right:['right'], leftFirst:['left','right'], rightFirst:['right','left'], together:['both'],
@@ -43,6 +50,7 @@ export const timeLabels = {
 };
 export const sideFields = {
   mode:'수행 방식', left:'왼쪽 실행량', right:'오른쪽 실행량', both:'동시 실행량',
+  gapM:'콘 중심 사이 간격 (m)', courseM:'양끝 여유 포함 사용 가능 길이 (m)',
   position:'착용 위치·도달 범위', ...timeLabels,
 };
 type Problem = {field:keyof typeof sideFields; status:'unknown'|'conflict'|'unsupported'; message:string};
@@ -51,7 +59,7 @@ export function sides(dose?:SideDose):Side[] {
 }
 export const secondsLabel = (n:number) => n<60 ? n+'초' :
   Math.floor(n/60)+'분'+(n%60 ? ' '+n%60+'초' : '');
-export const unit = (type:SideType) => type==='steps' ? '걸음' : '회';
+export const unit = (type:SideType) => type==='steps' ? '걸음' : type==='cones' ? '왕복' : '회';
 export const rowLabel = (type:SideType,side:Side) => {
   if (jointLabels[type]) return jointLabels[type]!;
   if (handTool(type)) return side==='left'?'왼손':side==='right'?'오른손':'양손';
@@ -60,6 +68,15 @@ export const rowLabel = (type:SideType,side:Side) => {
   if (type==='yogaRing') return sideLabels[side]+' 팔';
   return sideLabels[side]+(type==='steps'?' 방향':'');
 };
+export function timeLabel(type:SideType,key:keyof typeof timeLabels) {
+  if (key==='motion' && type==='cones') return '1왕복 시간 (회전 포함, 정지 제외, 초)';
+  if (key==='motion' && type==='steps') return '1걸음 시간 (유지 제외, 초)';
+  if (togetherOnly(type) || singleLimb(type)) {
+    if (key==='transition') return '준비·이동 합계 (초)';
+    if (key==='rest') return '세트 사이 휴식 (초)';
+  }
+  return timeLabels[key];
+}
 const timeKeys = Object.keys(timeLabels) as (keyof typeof timeLabels)[];
 const valid = (n:number|null|undefined,min:number):n is number =>
   n!=null && Number.isSafeInteger(n) && n>=min;
@@ -91,8 +108,8 @@ export function measureDose(type:SideType, dose:SideDose={}) {
     const row=dose[side];
     const name=rowLabel(type,side);
     check(side,row?.sets,name+' 세트',1);
-    check(side,row?.reps,name+(type==='steps'?' 걸음 수':' 반복 수'),1);
-    check(side,row?.hold,name+' 매 '+quantity+' 유지 시간',needsHold(type)?1:0);
+    check(side,row?.reps,name+(type==='steps'?' 걸음 수':type==='cones'?' 왕복 수':' 반복 수'),1);
+    check(side,row?.hold,type==='cones'?'매 왕복 후 정지 시간':name+' 매 '+quantity+' 유지 시간',needsHold(type)?1:0);
     const n=(row?.sets??0)*(row?.reps??0);
     count+=n;
     hold+=n*(row?.hold??0);
@@ -101,7 +118,7 @@ export function measureDose(type:SideType, dose:SideDose={}) {
     const duration=(needsHold(type) || handTool(type)) && row?.hold ? ' · 매회 '+row.hold+'초 유지' : '';
     amounts.push(name+' '+(row?.sets??'?')+'세트 × '+(row?.reps??'?')+quantity+duration);
   }
-  for (const key of timeKeys) check(key,dose[key],togetherOnly(type) && key==='rest'?'세트 사이 휴식 (초)':timeLabels[key],key==='motion'?1:0);
+  for (const key of timeKeys) check(key,dose[key],timeLabel(type,key),key==='motion'?1:0);
   const rest=pauses*(dose.rest??0);
   const active=count*(dose.motion??0);
   const total=active+hold+rest+(dose.transition??0)+(dose.assistance??0);
@@ -112,9 +129,10 @@ export function measureDose(type:SideType, dose:SideDose={}) {
   const summary=amounts.join('\n');
   const timing=ready ? [
     '1'+quantity+' 동작 '+dose.motion+'초',
-    ...rows.filter(side=>!needsHold(type) && !(handTool(type) && dose[side]?.hold)).map(side=>rowLabel(type,side)+' 1'+quantity+' 유지 '+dose[side]!.hold+'초'),
+    ...rows.filter(side=>type!=='cones' && !needsHold(type) && !(handTool(type) && dose[side]?.hold)).map(side=>rowLabel(type,side)+' 1'+quantity+' 유지 '+dose[side]!.hold+'초'),
+    type==='cones' && dose.both?.hold ? '매 왕복 후 정지 '+dose.both.hold+'초' : '',
     (handTool(type)?'준비·이동 ':'준비·이동·전환 ')+dose.transition+'초','추가 보조 '+dose.assistance+'초',
-  ].join(' · ') : '';
+  ].filter(Boolean).join(' · ') : '';
   return {issues,seconds,summary,timing,sets:ready?sets:null,count:ready?count:null,
     breakdown:ready ? {active,hold,rest} : null};
 }

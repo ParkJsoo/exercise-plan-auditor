@@ -1,5 +1,5 @@
 import { ambiguousVariant, sideMovement } from './sideMovement';
-import type { SideDose } from './sideDose';
+import { siteRule, type SideDose } from './sideDose';
 import { comparable, everyday, movementName } from './everyday';
 import { visitPlaceId, visitDependencies, visitStockIssues } from './visitEquipment';
 import { allocateCard, loan, pickStock, placeAt, requirement, allocationLabel } from './inventory';
@@ -10,7 +10,7 @@ import { createEntryId } from './entryId';
 import { ambiguousIntensity, blankMember, CARDS, seoulDate, validDate, type Fact, type Member } from './model';
 import type { BodyMeasurement } from './BodyInput';
 
-export const VISIT_POLICY = 'single-visit-2026-12-12.9';
+export const VISIT_POLICY = 'single-visit-2026-12-12.10';
 export type VisitCheckType = 'question' | 'measurement' | 'environment';
 export type VisitAction = {
   sideDose?:SideDose;
@@ -61,9 +61,13 @@ export function editVisit(draft: VisitDraft, update: (next: VisitDraft) => void)
   for (const action of next.actions) {
     if (action.kind !== 'exercise') continue;
     const before = draft.actions.find(a=>a.id===action.id);
+    const site=siteRule(everyday(action.cardId,action.title)?.sideType);
+    const rescheduled=site && before && (before.when!==action.when || before.where!==action.where ||
+      before.recurrence!==action.recurrence || before.useFrom!==action.useFrom || before.useUntil!==action.useUntil || draft.date!==next.date);
+    if (rescheduled && action.allocation) action.allocation.conditions=undefined;
     const changed = before && (draft.member.inventory || next.member.inventory) &&
       visitDependencies(draft,before)!==visitDependencies(next,action);
-    if (changed || differentSettings(action.equipment, draft.member.tools, next.member.tools).length ||
+    if (rescheduled || changed || differentSettings(action.equipment, draft.member.tools, next.member.tools).length ||
         (draft.member.equipment.includes(action.equipment) && !next.member.equipment.includes(action.equipment))) {
       action.fieldCheck = '';
       if (action.status === 'selected') action.status = 'candidate';

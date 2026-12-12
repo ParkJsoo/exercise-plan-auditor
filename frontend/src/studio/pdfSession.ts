@@ -65,6 +65,7 @@ function layoutRow(s:Sheet,r:ExerciseRow,i:number,local:Set<Condition>,showSetti
     if(line)lines.push({height:16,draw:(sheet,y)=>sheet.text(line,columns[0],y,11,muted)});
   }
   const details=[
+    ...(r.site ? [{label:'현장 조건',value:r.site}] : []),
     ...(r.timing ? [{label:'시간',value:r.timing}] : []),
     {label:'방법',value:r.instructions},
     {label:'강도',value:r.intensity},
@@ -72,7 +73,7 @@ function layoutRow(s:Sheet,r:ExerciseRow,i:number,local:Set<Condition>,showSetti
   ];
   for(const {label,value} of details){
     if(!value.trim())continue;
-    const color=label==='조절·중단'?rust:ink;
+    const color=label==='조절·중단' || label==='현장 조건'?rust:ink;
     s.wrap(value,W-114,12).forEach((line,index)=>{
       lines.push({height:detailLeading,draw:(sheet,y,firstOnPage)=>{
         if(index===0 || firstOnPage)sheet.text(label,columns[0],y,11,color,true);

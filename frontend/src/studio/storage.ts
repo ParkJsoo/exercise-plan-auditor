@@ -76,6 +76,7 @@ const goal = enumeration("fitness", "body_composition", "strength", "hypertrophy
 const kind = enumeration("resistance", "aerobic", "mobility");
 const fact = object({ status, value: text, source: text, confirmedAt: short });
 const toolSettings = optional(object({
+  padWidth: optional(amount), padDepth: optional(amount), padThickness: optional(amount),
   gripSpan: optional(short), gripGrade: optional(short), fingerSize: optional(short), fingerGrade: optional(short),
   sliderSurface: optional(short),
   blockCm: optional(amount), strapCm: optional(amount),
@@ -87,6 +88,7 @@ const toolSettings = optional(object({
 const sideRow = optional(object({sets:amount,reps:amount,hold:amount}));
 const sideDose = optional(object({
   mode:optional(enumeration('left','right','leftFirst','rightFirst','together')), left:sideRow,right:sideRow,both:sideRow,
+  gapM:optional(amount), courseM:optional(amount),
   motion:optional(amount), rest:optional(amount), transition:optional(amount), assistance:optional(amount), position:optional(short),
 }));
 const allowed = object({
@@ -112,7 +114,8 @@ const trainingProfile = object({
 });
 const specification = { equipment: short, tools: toolSettings, kg: optional(amount), detail: optional(short) };
 const requirement = object({ ...specification, itemId: short, quantity: amount });
-const conditions = optional(object({cardId:short, checks:array(enumeration('unknown','yes','no'), 10), grip:optional(short)}));
+const conditions = optional(object({cardId:short,
+  site:optional(object({id:short,name:short,date:short})), checks:array(enumeration('unknown','yes','no'), 10), grip:optional(short)}));
 const allocation = optional(object({conditions, other:optional(requirement), primary: optional(requirement), support: optional(requirement)}));
 const item = object({ ...specification, id: short, count: amount, preferred: optional(boolean),
   access: enumeration("available","received","pending","absent","unknown"), start: optional(short), end: optional(short) });

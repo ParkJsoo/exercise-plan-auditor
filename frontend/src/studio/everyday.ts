@@ -34,6 +34,14 @@ export const everydayCards: EverydayCard[] = [
     checks:['움직이지 않는 의자에서 앉은 자세 유지','등받이에 걸리지 않는 등 뒤 밴드 경로','양손 잡기와 앞으로 밀 공간'] },
 ];
 export const communityCards: EverydayCard[] = [
+  { id:'pad-stand', name:'밸런스 패드 양발 서기', english:'Supported two-foot stance on a balance pad',
+    purpose:'양발 지지와 균형 유지', kind:'mobility', sideType:'pad', equipment:'밸런스 패드', support:'난간', units:1, compare:[],
+    instructions:'지도자와 함께 고정 난간을 양손으로 잡고 패드에 오릅니다. 눈을 뜨고 두 발을 벌려 선 뒤 난간을 잡은 채 내려옵니다. 휘청이거나 어지러우면 멈추고 도움을 요청합니다.',
+    checks:['매번 현장 지도자가 곁에서 보조 가능','고정 난간을 오르내릴 때부터 끝까지 양손으로 잡기','패드와 바닥이 미끄러지지 않고 주변 공간 확보','눈을 뜨고 양발을 패드 안에 벌려 서고 내려오기'] },
+  { id:'cone-walk', name:'표시 콘 사이 왕복 걷기', english:'Supervised out-and-back cone walk',
+    purpose:'보행과 방향 전환', kind:'mobility', sideType:'cones', equipment:'표시 콘', units:2, compare:[],
+    instructions:'지도자와 출발 콘 옆에서 반대편 콘까지 걸어가 돌아옵니다. 출발점에 돌아와 다음 출발 방향으로 서면 한 왕복입니다. 휘청이거나 어지러우면 멈추고 도움을 요청합니다.',
+    checks:['매번 현장 지도자가 곁에서 보조 가능','평탄하고 미끄럽지 않은 바닥에 장애물과 교차 통행 없음','두 콘 양끝에 돌아설 여유 공간 확보','보행 보조기 없이 걷기와 방향 전환 및 정지 가능'] },
   { id:'hand-grip', name:'한 손 악력기 쥐기', english:'Single-hand gripper squeeze',
     purpose:'손으로 쥐고 풀기', kind:'resistance', sideType:'gripper', equipment:'악력기', units:1, compare:[],
     instructions:'표시한 손으로 한쪽 손잡이를 손바닥에 대고 다른 손잡이를 손가락으로 감쌉니다. 손목을 곧게 두고 정한 범위까지 쥔 뒤 튕기지 않게 천천히 풉니다. 통증이나 저림이 생기거나 손잡이가 미끄러지면 멈춥니다.',

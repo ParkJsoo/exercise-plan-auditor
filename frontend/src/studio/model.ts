@@ -1,6 +1,6 @@
 import { directed, missingOrderGrade, keyOf, orderFor, orderGroups, orderIssues, omissions, pendingComparison, sameDose, type OrderRole } from './rehabOrders';
 import { noAnchor } from './inventory';
-import { handTool, sideFields, secondsLabel, type SideDose } from './sideDose';
+import { siteRule, handTool, sideFields, secondsLabel, type SideDose } from './sideDose';
 import { sideInfo, sideOf, ambiguousVariant } from './sideMovement';
 import { comparable, everyday, manualCards, movementName, timingHint, sideTimingHint } from './everyday';
 import { assignStock, equipmentIssues, sessionEnvironment } from './sessionEquipment';
@@ -10,7 +10,7 @@ import { allocationLabel, placeAt, placeIssue, type Allocation, type Inventory }
 import { differentSettings, missingSettings, settingsFor, setupLabel, toolKeys, TOOL_LABELS, unresolved, type ToolSettings } from './tools';
 import { createEntryId } from './entryId';
 /** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
-export const POLICY_VERSION = "studio-2026-12-12.14";
+export const POLICY_VERSION = "studio-2026-12-12.15";
 export type FactStatus = "confirmed" | "unknown" | "not_applicable" | "conflict";
 export type Fact = { status: FactStatus; value: string; source: string; confirmedAt: string };
 export type Goal = "fitness" | "body_composition" | "strength" | "hypertrophy" | "rehab";
@@ -559,7 +559,7 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
         add("unsupported",true,"동작 구분 필요","수행 자세·지지물·운동할 쪽을 확인한 뒤 구체적인 동작 이름을 적으세요.",{...exLoc,exerciseFields:["name"]});
       if (measured) {
         for (const issue of measured.issues)
-          add(issue.status,true,"좌우 실행량 확인",issue.message,{...exLoc,exerciseFields:[issue.field]});
+          add(issue.status,true,siteRule(movement?.sideType)?"현장 조건과 실행량 확인":"좌우 실행량 확인",issue.message,{...exLoc,exerciseFields:[issue.field]});
         if ([ex.sets,ex.reps,ex.minutes,ex.restSeconds,ex.blockMinutes].some(v=>v!=null))
           add("conflict",true,"기존 실행량과 좌우 입력이 겹칩니다","원문과 대조하고 수행 방식을 다시 선택하세요.",{...exLoc,exerciseFields:["mode"]});
       } else if (ex.sideDose) add("conflict",true,"좌우 실행량이 남아 있습니다","운동 이름과 실행량을 다시 확인하세요.",exLoc);
