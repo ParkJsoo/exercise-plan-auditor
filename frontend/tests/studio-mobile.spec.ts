@@ -164,8 +164,10 @@ test('검토 의견은 숨겨진 원문과 운동 편집 위치를 연다', asyn
   await page.getByRole('checkbox', { name: /원문과 일정/ }).check();
   await page.locator('.exercise-card summary').click();
   await panel(page, 'work', '검토·확정');
-  await page.locator('.review-findings li').filter({ hasText: '운동 실행 정보 부족' }).getByRole('button', { name: '해당 세션 보기' }).click();
-  await expect(page.getByLabel('수행 설명', { exact: true })).toBeVisible();
+  const finding = page.locator('.review-findings li').filter({ hasText: '운동 실행 정보 부족' });
+  await expect(finding).toContainText('맨몸 스쿼트');
+  await finding.getByRole('button', { name: /맨몸 스쿼트 수행 설명 수정/ }).click();
+  await expect(page.getByLabel('수행 설명', { exact: true })).toBeFocused();
 });
 
 test('선택 세션의 주차 이동과 빈 날짜를 복구하고 같은 검토 링크로 돌아간다', async ({ page }) => {
@@ -180,21 +182,41 @@ test('선택 세션의 주차 이동과 빈 날짜를 복구하고 같은 검토
   await page.getByLabel('세션 날짜', { exact: true }).fill('2027-01-07');
   await panel(page, 'work', '검토·확정');
   await page.getByRole('button', { name: '현재 계획 재검토', exact: true }).click();
-  await page.locator('.review-findings li').filter({ hasText: '운동 실행 정보 부족' }).getByRole('button', { name: '해당 세션 보기' }).click();
+  await page.locator('.review-findings li').filter({ hasText: '운동 실행 정보 부족' }).getByRole('button', { name: /수행 설명 수정$/ }).click();
   await expect(page.getByLabel('보기 기준일', { exact: true })).toHaveValue('2027-01-07');
-  await expect(page.getByLabel('수행 설명', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('수행 설명', { exact: true })).toBeFocused();
 });
 
 test('다른 주차의 검토 링크도 렌더 후 해당 운동을 열고 초점을 둔다', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await member(page, 'import');
-  await page.getByLabel('기존 계획 원문', { exact: true }).fill('2026-12-30\n맨몸 스쿼트 2세트 8회; 휴식 60초\n2027-01-06\n맨몸 스쿼트 2세트 8회; 휴식 60초\n힙 브리지 2세트 8회; 휴식 60초');
+  await page.getByLabel('기존 계획 원문', { exact: true }).fill('2026-12-30\n맨몸 스쿼트 2세트 8회; 휴식 60초\n2027-01-06\n맨몸 스쿼트 2세트 8회; 휴식 60초\n힙 브리지 2세트; 휴식 60초');
   await page.getByRole('button', { name: '원문 읽고 확인하기', exact: true }).click();
   await panel(page, 'work', '검토·확정');
   await page.getByRole('button', { name: '현재 계획 재검토', exact: true }).click();
-  await page.locator('.review-findings li').filter({ hasText: '운동 실행 정보 부족' }).last().getByRole('button', { name: '해당 세션 보기' }).click();
+  const finding = page.locator('.review-findings li').filter({ hasText: '실행량 확인 필요' });
+  await expect(finding).toContainText('힙 브리지');
+  await expect(finding.getByRole('button')).toHaveCount(1);
+  await finding.getByRole('button', { name: '2027-01-06 2회차 2번 운동 힙 브리지 세트당 반복 수정' }).press('Enter');
   await expect(page.getByLabel('보기 기준일', { exact: true })).toHaveValue('2027-01-06');
   const exercise = page.locator('.exercise-card').filter({ has: page.getByText('힙 브리지', { exact: true }) });
-  await expect(exercise.getByLabel('수행 설명', { exact: true })).toBeVisible();
-  await expect(exercise).toBeFocused();
+  const reps = exercise.getByLabel('세트당 반복', { exact: true });
+  await expect(reps).toBeFocused();
+  await reps.fill('8');
+  await panel(page, 'work', '검토·확정');
+  await expect(page.getByRole('button', { name: '회원용 계획 확정', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: '현재 계획 재검토', exact: true }).click();
+  await expect(finding).toHaveCount(0);
+});
+
+test('같은 날짜와 운동 이름을 가진 검토 항목도 회차가 맞는 입력칸으로 이동한다', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await member(page, 'import');
+  await page.getByLabel('기존 계획 원문', { exact: true }).fill('2026-12-30\n맨몸 스쿼트 2세트; 휴식 60초\n2026-12-30\n맨몸 스쿼트 3세트; 휴식 60초');
+  await page.getByRole('button', { name: '원문 읽고 확인하기', exact: true }).click();
+  await panel(page, 'work', '검토·확정');
+  await page.getByRole('button', { name: '현재 계획 재검토', exact: true }).click();
+  await page.getByRole('button', { name: '2026-12-30 2회차 1번 운동 맨몸 스쿼트 세트당 반복 수정' }).click();
+  await expect(page.getByLabel('세트', { exact: true })).toHaveValue('3');
+  await expect(page.getByLabel('세트당 반복', { exact: true })).toBeFocused();
 });

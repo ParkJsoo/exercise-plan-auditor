@@ -5,10 +5,10 @@ export const goals: Record<Member['goal'], string> = {
   fitness: '체력 증진', body_composition: '체성분 관리', strength: '근력', hypertrophy: '근비대', rehab: '확인된 재활 범위',
 };
 const statuses: Record<Fact['status'], string> = { confirmed: '확인됨', unknown: '미확인', not_applicable: '해당 없음', conflict: '자료 간 상충' };
-export function Field({ label, value, onChange, type = 'text', min, max, step }: {
-  label: string; value: string | number | null; onChange: (v: string) => void; type?: string; min?: number; max?: number; step?: number | 'any';
+export function Field({ label, value, onChange, type = 'text', min, max, step, inputId }: {
+  label: string; value: string | number | null; onChange: (v: string) => void; type?: string; min?: number; max?: number; step?: number | 'any'; inputId?: string;
 }) {
-  return <label className="studio-field"><span>{label}</span><input type={type} inputMode={type === 'number' ? 'decimal' : undefined} value={value ?? ''} min={min} max={max} step={step} onChange={e => onChange(e.target.value)} /></label>;
+  return <label className="studio-field"><span>{label}</span><input id={inputId} type={type} inputMode={type === 'number' ? 'decimal' : undefined} value={value ?? ''} min={min} max={max} step={step} onChange={e => onChange(e.target.value)} /></label>;
 }
 export function FactEditor({ label, fact, onChange }: { label: string; fact: Fact; onChange: (f: Fact) => void }) {
   return <fieldset className="fact-field"><legend>{label}</legend>

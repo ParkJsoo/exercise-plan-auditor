@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { blankMember, emptyPlan, generatePlan, editPlan, reviewPlan, reviewIsCurrent, proposeAlternatives, applyAlternative, restorePlan, finalizePlan, seoulDate, daysBetween, sessionMinutes, sessionTimingReady, type Finding, type Member, type Plan, type Review, type Alternative, type AlternativeRequest, type FinalizedPlan, type Session, type Exercise } from './model';
+import { EXERCISE_FIELD_LABELS, blankMember, emptyPlan, generatePlan, editPlan, reviewPlan, reviewIsCurrent, proposeAlternatives, applyAlternative, restorePlan, finalizePlan, seoulDate, daysBetween, sessionMinutes, sessionTimingReady, type Finding, type Member, type Plan, type Review, type Alternative, type AlternativeRequest, type FinalizedPlan, type Session, type Exercise, type ExerciseField } from './model';
 import { MemberEditor, Field, goals } from './MemberEditor';
-import { PlanEditor } from './PlanEditor';
+import { PlanEditor, type PlanFocusTarget } from './PlanEditor';
 import { BodyInput, type BodyMeasurement } from './BodyInput';
 import { readPlanText } from './importer';
 import { saveWorkspace, loadWorkspace } from './storage';
@@ -35,7 +35,7 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
   const [bodyDraftDirty, setBodyDraftDirty] = useState(false);
   const [bodyRevision, setBodyRevision] = useState(0);
   const [selectedId, setSelectedId] = useState('');
-  const [focusTarget, setFocusTarget] = useState<{ sessionId: string; exerciseId?: string } | null>(null);
+  const [focusTarget, setFocusTarget] = useState<PlanFocusTarget | null>(null);
   const [notices, setNotices] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -98,11 +98,11 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
       setPlan(next); setReview(null); setPrevious(null); setAlternativeRequest(null); setAlternatives(null); setSelectedId(next.sessions[0]?.id ?? ''); setProfessionalChecked(false); setWorkPanel('plan'); setStep('work');
     });
   }
-  function navigateFinding(finding: Finding) {
+  function navigateFinding(finding: Finding, field?: ExerciseField) {
     if (finding.sessionId) {
       setSelectedId(finding.sessionId);
       setWorkPanel('plan');
-      setFocusTarget({ sessionId: finding.sessionId, exerciseId: finding.exerciseId });
+      setFocusTarget({ sessionId: finding.sessionId, exerciseId: finding.exerciseId, field });
     } else if (finding.memberField) movePanel('work', 'member');
     else if (finding.planField === 'setup') { setStep('setup'); movePanel('setup', 'prepare'); }
     else movePanel('work', 'plan', finding.planField === 'source' ? '.source-review' : finding.planField === 'period' ? '.period-notes' : '.plan-editor');
@@ -231,7 +231,8 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
           </section>}
           {previous && <button style={{ marginTop: 16 }} onClick={() => attempt(() => { const next = restorePlan(plan, previous); setPrevious(null); setPlan(next); runReview(next); })}>대안 적용 전으로 되돌리고 재검토</button>}
         </div><aside id="work-review" tabIndex={-1} data-active={workPanel === 'review'} className="review-sidebar work-task"><span className="eyebrow">REVIEW & CONFIRM</span><h2>검토 의견</h2><span className={`review-status ${current ? 'current' : ''}`}>{current ? '현재 버전 검토 완료' : review ? '평가 갱신 필요 · 이전 결과' : '초안 · 검토 전'}</span><button className="primary" onClick={() => attempt(() => runReview())}>현재 계획 재검토</button><p className="muted">명시 조건과 실행 정보 검사입니다. 추천 품질·임상 안전성의 합격 판정이 아닙니다.</p>
-          {review && <><p className="muted">{review.policyVersion} · {new Date(review.reviewedAt).toLocaleString('ko-KR')}</p><ul className="review-findings">{review.findings.map(f => <li key={f.id}><span className="finding-type">{findingLabels[f.status]}{f.blocking ? ' · 확정 전 해결' : ''}</span><p><strong>{f.title}</strong></p><p>{f.detail}</p>{(f.sessionId || f.blocking) && <button onClick={() => navigateFinding(f)}>{f.sessionId ? '해당 세션 보기' : f.memberField ? '회원 조건 확인하기' : '계획 항목 확인하기'}</button>}</li>)}</ul></>}
+          {review && <><p className="muted">{review.policyVersion} · {new Date(review.reviewedAt).toLocaleString('ko-KR')}</p>
+            <ReviewFindings findings={review.findings} plan={plan} onNavigate={navigateFinding} /></>}
           <div className="confirmation-form"><h3>전문가 확정</h3><Field label="계획 확인자" value={confirmedBy} onChange={setConfirmedBy} /><label className="check-line"><input type="checkbox" checked={professionalChecked} onChange={e => setProfessionalChecked(e.target.checked)} />실행량·제한·부하 결정 방법과 다음 확인 시점을 검토했습니다</label><button className="primary" style={{ marginTop: 15 }} disabled={!current || blockers.length > 0 || !professionalChecked || !confirmedBy.trim()} onClick={finish}>회원용 계획 확정</button><p className="muted">{!current ? '현재 버전의 검토가 필요합니다.' : blockers.length ? `해결할 필수 항목 ${blockers.length}개가 남았습니다.` : '전문가 확인 후 당시 계획을 별도 확정본으로 보존합니다.'}</p></div>
         </aside></div>}
       {step === 'output' && output && <><div className="saved-versions no-print">{finals.map((item, i) => <button key={item.snapshot.id} aria-pressed={item.snapshot.id === shownFinal} onClick={() => setShownFinal(item.snapshot.id)}>확정본 {i + 1} · v{item.snapshot.plan.revision}</button>)}<button onClick={() => { setStep(plan ? 'work' : 'setup'); setWorkPanel('plan'); setSetupPanel('prepare'); setMessage('기존 확정본은 유지됩니다. 현재 초안을 수정하거나 새로 구성한 뒤 다시 검토·확정하세요.'); }}>{plan ? '초안 이어서 편집' : '새 초안 준비하기'}</button><HandoutActions key={output.snapshot.id} prepare={async signal=>(await import('./handoutPdf')).preparePlanPdf(output.snapshot,output.body,finals.indexOf(output)+1,signal)}/></div><article className="member-output"><HandoutContent document={projectPlan(output.snapshot,output.body,finals.indexOf(output)+1)} caption="회원용 운동계획서"/></article></>}
@@ -243,4 +244,37 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
 
 function PanelNavigation({ kind, active, items, onChange }: { kind: string; active: string; items: [string, string][]; onChange: (value: string) => void }) {
   return <nav className="task-navigation compact-only no-print" aria-label={kind === 'setup' ? '정보 입력 이동' : '작업 패널 이동'}>{items.map(([id, label]) => <button key={id} aria-controls={`${kind}-${id}`} aria-current={active === id ? 'true' : undefined} onClick={() => onChange(id)}>{label}</button>)}</nav>;
+}
+
+function ReviewFindings({ findings, plan, onNavigate }: {
+  findings: Finding[]; plan: Plan; onNavigate: (finding: Finding, field?: ExerciseField) => void;
+}) {
+  const sessions = new Map([...plan.sessions].sort((a, b) => a.date.localeCompare(b.date))
+    .map((session, index) => [session.id, { session, round: index + 1 }]));
+  return <ul className="review-findings">{findings.map(finding => {
+    const entry = finding.sessionId ? sessions.get(finding.sessionId) : undefined;
+    const session = entry?.session;
+    const index = session?.exercises.findIndex(exercise => exercise.id === finding.exerciseId) ?? -1;
+    const exercise = session?.exercises[index];
+    const name = exercise?.name.trim() || '이름 미확인 운동';
+    const date = session?.date || '날짜 미확인';
+    const fields = exercise ? (finding.exerciseFields ?? []).filter(field => {
+      if (field === 'sets' || field === 'reps') return exercise.kind === 'resistance';
+      return field !== 'minutes' || exercise.kind !== 'resistance';
+    }) : [];
+    return <li key={finding.id}>
+      <span className="finding-type">{findingLabels[finding.status]}{finding.blocking ? ' · 확정 전 해결' : ''}</span>
+      {exercise && <div className="finding-exercise"><strong>{name}</strong><span>{date} · {entry?.round}회차 · {index + 1}번 운동</span></div>}
+      <p><strong>{finding.title}</strong></p>
+      {finding.detail && <p>{finding.detail}</p>}
+      {fields.length > 0 ? <div className="finding-fields">{fields.map(field =>
+        <button key={field} type="button" onClick={() => onNavigate(finding, field)}
+          aria-label={`${date} ${entry?.round}회차 ${index + 1}번 운동 ${name} ${EXERCISE_FIELD_LABELS[field]} 수정`}>
+          {EXERCISE_FIELD_LABELS[field]}
+        </button>
+      )}</div> : (session || (!finding.sessionId && finding.blocking)) && <button onClick={() => onNavigate(finding)}>
+        {exercise ? '해당 운동 보기' : session ? '해당 세션 보기' : finding.memberField ? '회원 조건 확인하기' : '계획 항목 확인하기'}
+      </button>}
+    </li>;
+  })}</ul>;
 }

@@ -1,5 +1,5 @@
 import type { BodyMeasurement } from "./BodyInput";
-import { refreshDraftLoadGuidance, validDate, type FinalizedPlan, type Member, type Plan } from "./model";
+import { EXERCISE_FIELD_LABELS, refreshDraftLoadGuidance, validDate, type FinalizedPlan, type Member, type Plan } from "./model";
 
 /** Explicitly invoked browser storage only. No originals, previews, or current review are stored. */
 export const WORKSPACE_STORAGE_KEY = "exercise-plan-studio.workspace.v1";
@@ -108,9 +108,11 @@ const plan = object({
   sessions: array(session, 1000), checkpoint: short, progression: text, sourceText: text,
   sourceConfirmed: boolean, origin: enumeration("generated", "imported", "manual"),
 });
+const exerciseFields = Object.keys(EXERCISE_FIELD_LABELS);
 const finding = object({
   id: short, status: enumeration("conflict", "unknown", "unsupported", "option", "clear"),
   blocking: boolean, title: text, detail: text, memberField: optional(short), planField: optional(enumeration("setup", "source", "period", "schedule")), sessionId: optional(short), exerciseId: optional(short),
+  exerciseFields: optional(array(enumeration(...exerciseFields), exerciseFields.length)),
 });
 const review = object({ key: string(MAX_WORKSPACE_BYTES), policyVersion: short, reviewedAt: short, findings: array(finding, 5000) });
 const final = object({

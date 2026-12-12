@@ -1,6 +1,6 @@
 import { createEntryId } from './entryId';
 /** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
-export const POLICY_VERSION = "studio-2026-12-12.5";
+export const POLICY_VERSION = "studio-2026-12-12.6";
 export type FactStatus = "confirmed" | "unknown" | "not_applicable" | "conflict";
 export type Fact = { status: FactStatus; value: string; source: string; confirmedAt: string };
 export type Goal = "fitness" | "body_composition" | "strength" | "hypertrophy" | "rehab";
@@ -42,9 +42,16 @@ export type Plan = {
   sessions: Session[]; checkpoint: string; progression: string; sourceText: string;
   sourceConfirmed: boolean; origin: "generated" | "imported" | "manual";
 };
+export const EXERCISE_FIELD_LABELS = {
+  name: "운동 이름", purpose: "운동 목적", sets: "세트", reps: "세트당 반복", minutes: "운동 시간 (분)",
+  restSeconds: "세트 사이 휴식 (초)", equipment: "필요 장비", intensity: "강도·척도",
+  load: "부하 또는 현장 부하 결정 방법", instructions: "수행 설명", adjustment: "조절·중단·재확인 조건",
+} as const;
+export type ExerciseField = keyof typeof EXERCISE_FIELD_LABELS;
 export type Finding = {
   id: string; status: "conflict" | "unknown" | "unsupported" | "option" | "clear";
   blocking: boolean; title: string; detail: string; memberField?: string; planField?: "setup" | "source" | "period" | "schedule"; sessionId?: string; exerciseId?: string;
+  exerciseFields?: ExerciseField[];
 };
 export type Review = { key: string; policyVersion: string; reviewedAt: string; findings: Finding[] };
 export type AlternativeObjective = "replace_exercise" | "shorten_session" | "extend_aerobic" | "reschedule_week" | "manual";
@@ -360,6 +367,8 @@ function exerciseIdentity(exercise: Exercise): string {
   const recognized = CARDS.find(card => card.kind === exercise.kind && normalize(card.name) === name);
   return recognized?.id ?? `custom:${exercise.kind}:${name}`;
 }
+const executionTextFields = ["name", "purpose", "instructions", "intensity", "load", "adjustment"] as const;
+
 export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review {
   const findings: Finding[] = [];
   const add = (status: Finding["status"], blocking: boolean, title: string, detail: string, location: Partial<Finding> = {}) => {
@@ -422,12 +431,16 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
     for (const ex of session.exercises) {
       const exLoc = { ...loc, exerciseId: ex.id };
       if (exerciseIds.has(ex.id)) add("conflict", true, "운동 식별자 중복", "복사한 항목은 새 식별자로 추가하세요.", exLoc); exerciseIds.add(ex.id);
-      if (!ex.name.trim() || !ex.purpose.trim() || !ex.instructions.trim() || !ex.adjustment.trim() || !ex.intensity.trim() || !ex.load.trim()) add("unknown", true, "운동 실행 정보 부족", "목적·수행 설명·강도와 척도·부하 결정 방법·조절 조건을 입력하세요.", exLoc);
-      if (ambiguousIntensity(ex.intensity)) add("unknown", true, "강도 척도 확인 필요", "RPE는 0~10 또는 6~20 등 사용 척도, 백분율은 HRmax·HRR·1RM 등 기준을 명시하세요. 숫자만으로 다른 척도로 변환하지 않습니다.", exLoc);
-      if (ex.kind === "resistance" ? !wholePositive(ex.sets) || !wholePositive(ex.reps) : !finitePositive(ex.minutes)) add("unknown", true, "실행량 확인 필요", "저항운동은 양의 정수 세트·반복, 시간 운동은 양의 시간을 입력하세요.", exLoc);
-      if (ex.restSeconds === null || !Number.isFinite(ex.restSeconds) || ex.restSeconds < 0) add("unknown", true, "휴식 시간 확인 필요", "휴식이 없으면 0, 미확인이면 빈 값으로 구분하세요.", exLoc);
-      if (!ex.equipment.trim()) add("unknown", true, "장비 확인 필요", "필요한 장비를 입력하세요.", exLoc);
-      else if (!equipmentAvailable(member, ex.equipment)) add("conflict", true, "확인한 장비와 불일치", `${ex.name}에 필요한 ${ex.equipment} 장비를 확인하거나 대체하세요.`, exLoc);
+      const missingText = executionTextFields.filter(field => !ex[field].trim());
+      if (missingText.length) add("unknown", true, "운동 실행 정보 부족", "", { ...exLoc, exerciseFields: missingText });
+      if (ambiguousIntensity(ex.intensity)) add("unknown", true, "강도 척도 확인 필요", "RPE는 0~10 또는 6~20 등 사용 척도, 백분율은 HRmax·HRR·1RM 등 기준을 명시하세요. 숫자만으로 다른 척도로 변환하지 않습니다.", { ...exLoc, exerciseFields: ["intensity"] });
+      const doseFields = ex.kind === "resistance"
+        ? (["sets", "reps"] as const).filter(field => !wholePositive(ex[field]))
+        : (["minutes"] as const).filter(field => !finitePositive(ex[field]));
+      if (doseFields.length) add("unknown", true, "실행량 확인 필요", ex.kind === "resistance" ? "세트와 반복은 1 이상의 정수로 입력하세요." : "운동 시간은 0보다 커야 합니다.", { ...exLoc, exerciseFields: doseFields });
+      if (ex.restSeconds === null || !Number.isFinite(ex.restSeconds) || ex.restSeconds < 0) add("unknown", true, "휴식 시간 확인 필요", "휴식이 없으면 0, 미확인이면 빈 값으로 구분하세요.", { ...exLoc, exerciseFields: ["restSeconds"] });
+      if (!ex.equipment.trim()) add("unknown", true, "장비 확인 필요", "", { ...exLoc, exerciseFields: ["equipment"] });
+      else if (!equipmentAvailable(member, ex.equipment)) add("conflict", true, "확인한 장비와 불일치", `${ex.equipment} 장비를 확인하거나 다른 운동과 비교하세요.`, { ...exLoc, exerciseFields: ["equipment"] });
       const identity = rehab ? ex.cardId || ex.name : exerciseIdentity(ex);
       if (names.has(identity)) add(rehab ? "conflict" : "option", !!rehab, "세션 안 같은 운동 반복", rehab ? "허용 운동을 여러 항목으로 나누면 확인한 세션 용량을 초과할 수 있습니다. 하나의 항목으로 합쳐 확인한 범위에서 구성하세요." : "의도한 구성인지 확인하세요. 중복 자체를 위험이나 오류로 단정하지 않습니다.", exLoc);
       names.add(identity);

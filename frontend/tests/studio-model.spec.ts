@@ -119,12 +119,18 @@ test("원문 확인 전, 누락된 실행량과 장비, 잘못된 수치는 별�
     draft.sessions[0].exercises[1].sets = null;
     draft.sessions[0].exercises[1].restSeconds = Number.NaN;
     draft.sessions[0].exercises[1].equipment = "미확인 장비";
+    draft.sessions[0].exercises[1].purpose = "";
+    draft.sessions[0].exercises[1].instructions = "";
   });
-  const titles = blockers(user, imported).map((finding) => finding.title);
-  expect(titles).toContain("읽힌 계획 확인 대기");
-  expect(titles).toContain("실행량 확인 필요");
-  expect(titles).toContain("휴식 시간 확인 필요");
-  expect(titles).toContain("확인한 장비와 불일치");
+  const findings = blockers(user, imported);
+  expect(findings.some(finding => finding.title === "읽힌 계획 확인 대기")).toBe(true);
+  const exercise = imported.sessions[0].exercises[1];
+  expect(findings.filter(finding => finding.exerciseId === exercise.id).map(({ title, exerciseFields }) => [title, exerciseFields])).toEqual([
+    ["운동 실행 정보 부족", ["purpose", "instructions"]],
+    ["실행량 확인 필요", ["sets"]],
+    ["휴식 시간 확인 필요", ["restSeconds"]],
+    ["확인한 장비와 불일치", ["equipment"]],
+  ]);
 });
 
 test("일·달력 주·월·기간은 월 경계와 주 중간 시작에도 같은 세션을 사용한다", () => {
