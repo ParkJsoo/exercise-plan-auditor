@@ -1,5 +1,5 @@
 import { circuitFindings, type Circuit } from './circuit';
-import { outsideDepth, facility, facilityConflict, facilityLimit } from './facility';
+import { assistanceConflict, assistanceMessage, caneConflict, outsideDepth, facility, facilityConflict, facilityLimit } from './facility';
 import { directed, missingOrderGrade, keyOf, orderFor, orderGroups, orderIssues, omissions, pendingComparison, sameDose, type OrderRole } from './rehabOrders';
 import { noAnchor } from './inventory';
 import { suspensionLimit, suspensionMismatch, suspension } from './suspension';
@@ -14,7 +14,7 @@ import { allocationLabel, placeAt, placeIssue, type Allocation, type Inventory }
 import { differentSettings, missingSettings, settingsFor, setupLabel, toolKeys, TOOL_LABELS, unresolved, type ToolSettings } from './tools';
 import { createEntryId } from './entryId';
 /** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
-export const POLICY_VERSION = "studio-2026-12-12.20";
+export const POLICY_VERSION = "studio-2026-12-13.21";
 export type FactStatus = "confirmed" | "unknown" | "not_applicable" | "conflict";
 export type Fact = { status: FactStatus; value: string; source: string; confirmedAt: string };
 export type Goal = "fitness" | "body_composition" | "strength" | "hypertrophy" | "rehab";
@@ -578,10 +578,13 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
       const variant=!movement && ambiguousVariant(ex.name);
       if (variant)
         add("unsupported",true,"동작 구분 필요",facilityLimit(variant) || (variant==='unsupported-suspension'?suspensionLimit:variant==='unsupported-impact'?impactLimit:"수행 자세·지지물·운동할 쪽을 확인한 뒤 구체적인 동작 이름을 적으세요."),{...exLoc,exerciseFields:["name"]});
+      if(movement?.sideType==='cane' && assistanceConflict(ex.sideDose,ex.instructions,ex.load))
+        add('conflict',true,'동반자 지원 범위 확인',assistanceMessage,{...exLoc,exerciseFields:['gait','companion']});
       const depthIssue=outsideDepth(movement?.sideType,ex.sideDose,ex.allocation?.primary?.tools?.depthCm);
       if(depthIssue) add('conflict',true,'수중 구간 재선택',depthIssue,{...exLoc,exerciseFields:['allocation','minDepth','maxDepth']});
-      for(const field of ['instructions','load','equipment','position','accessPlan'] as const){
-        const problem=facilityConflict(movement?.sideType,field==='position'||field==='accessPlan'?ex.sideDose?.[field]:ex[field]);
+      for(const field of ['instructions','load','equipment','position','accessPlan','gait','companion'] as const){
+        const value=field==='instructions'||field==='load'||field==='equipment'?ex[field]:ex.sideDose?.[field];
+        const problem=facilityConflict(movement?.sideType,value) || caneConflict(movement?.sideType,ex.allocation?.primary?.tools?.caneHand,[value]);
         if(problem) add('unsupported',true,'현장 동작 조건 확인',problem,{...exLoc,exerciseFields:[field]});
       }
       const strapFields=(['instructions','load','equipment','position','strapMark','reach'] as const).filter(field=>{

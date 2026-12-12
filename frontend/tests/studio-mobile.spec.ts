@@ -1,4 +1,4 @@
-import { poolDose, suspensionDose, impactDose, coneWalk, inputMovement, confirmConditions } from './equipmentTask';
+import { caneDose, poolDose, suspensionDose, impactDose, coneWalk, inputMovement, confirmConditions } from './equipmentTask';
 import { checkPrintSource } from './printComparison';
 import { test, expect, type Page } from '@playwright/test';
 
@@ -914,4 +914,23 @@ for (const width of [390,768,1440]) test(width+'px 그룹 순환 · 동시 점�
     await expect(f('현장 관찰')).toHaveValue('yes');}
   await finish(['의자 앉았다 일어나기'],info.outputPath('circuit.pdf'));
   await expect(page.locator('.member-output')).not.toContainText('내부 A구역');
+});
+
+for (const width of [390,768,1440]) test(width+'px 지팡이 동반 · 맞춤 기구와 보행 방법의 손을 대조하고 재확인한다',async({page},info)=>{
+  const {f,add,start,review,finish,exercise}=await beginToolPlan(page,width);
+  await add('개인용 한점 지팡이');await f('개인용 지팡이 표식').fill('파란 띠');
+  await f('손잡이 높이 (cm)').fill('84.5');await f('지팡이 잡는 손').selectOption('왼손');
+  await start('실내 직선 연습');const root=await exercise('cane-walk','개인 맞춤 설정 유지');await caneDose(root);
+  const method=f('전문가가 확인한 지지·부하와 보행 방법');
+  await method.fill('오른손으로 지지');await confirmConditions(root);await review();
+  await expect(page.getByText(/사용할 손이 개인용 지팡이 설정/).first()).toBeVisible();
+  await page.getByRole('button',{name:/동반 직선 보행 전문가가 확인한 지지/}).click();await expect(method).toBeFocused();
+  await method.fill('왼손 지지, 확인한 보폭 유지');await expect(f('전문가가 개인에게 맞춘 지팡이와 높이·사용 측 확인')).toHaveValue('unknown');
+  await method.fill('왼손 지팡이, 부축 필수');
+  const helper=f('동반자 역할과 이동 지원');
+  await helper.fill('곁에서 관찰만 가능');await confirmConditions(root);await review();
+  await expect(page.getByText(/관찰만 가능한 동반자로 진행할 수 없습니다/).first()).toBeVisible();
+  await page.getByRole('button',{name:/동반 직선 보행 동반자 역할/}).click();await expect(helper).toBeFocused();
+  await method.fill('왼손 지지, 확인한 보폭 유지');await helper.fill('곁에서 정지와 이동 보조');
+  await confirmConditions(root);await finish(['파란 띠','왼손','84.5 cm','편도 5 m','이동 보조','55초'],info.outputPath('cane.pdf'));
 });

@@ -8,7 +8,7 @@ export async function inputMovement(root:Locator, mode:'left'|'right'|'together'
   await f(range).fill(value);
   await f(side+' 세트').fill('1');
   await f(side+' 세트당 반복').fill('2');
-  await f(side+(side==='수중 걷기'?' 매회 정지 (초)':' 매번 유지 (초)')).fill(String(hold));
+  await f(side+(side==='수중 걷기'||side==='지팡이 보행'?' 매회 정지 (초)':' 매번 유지 (초)')).fill(String(hold));
   await f('1회 동작 시간 (유지 제외, 초)').fill('4');
   await f(joint?'세트 사이 휴식 (초)':'같은 쪽 세트 사이 휴식 (초)').fill('0');
   await f(joint?'준비·이동 합계 (초)':'준비·이동·좌우 전환 합계 (초)').fill('15');
@@ -61,4 +61,13 @@ export async function poolDose(root:Locator) {
   await f('허용 최소 수심 (cm)').fill('90');await f('허용 최대 수심 (cm)').fill('110');
   await f('편도 구간 길이 (m)').fill('6');await f('입수·퇴수 방법과 도움').fill('지도자와 경사로 이용');
   await f('1회 동작 시간 (유지 제외, 초)').fill('24');await f('준비·이동 합계 (초)').fill('120');
+}
+
+export async function caneDose(root:Locator){
+  const f=(name:string)=>root.getByLabel(name,{exact:true});
+  await inputMovement(root,'together','지팡이 보행','직선 구간과 정지·휴식 위치','복도 표시선 옆 의자',2);
+  await f('편도 구간 길이 (m)').fill('5');
+  await f('전문가가 확인한 지지·부하와 보행 방법').fill('왼손 지지, 확인한 보폭 유지');
+  await f('동반자 역할과 이동 지원').fill('곁에서 정지와 이동 보조');
+  await f('1회 동작 시간 (유지 제외, 초)').fill('18');
 }

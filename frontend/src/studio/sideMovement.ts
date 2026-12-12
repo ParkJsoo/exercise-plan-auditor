@@ -50,6 +50,23 @@ export function sideMovement(type:SideType, dose:SideDose={}) {
     info.issues.push({field:'mode',status:'conflict',message:'다른 동작의 서스펜션 설정이 남았습니다. 수행 방식을 다시 선택하세요.'});
     info.seconds=null;
   }
+  if(type==='cane'){
+    for (const field of ['gait','companion'] as const){
+      if (unresolved(dose[field]??'') || noAnchor(dose[field]))
+        info.issues.push({field,status:'unknown',message:sideFields[field]+'을 확인하세요.'});
+    }
+    if (dose.segmentM==null || !Number.isFinite(dose.segmentM) || dose.segmentM<=0)
+      info.issues.push({field:'segmentM',status:dose.segmentM==null?'unknown':'conflict',message:'직선 구간 길이를 m 단위로 입력하세요.'});
+    if(dose.companion && (unresolved(dose.companion.replace(/추가\s*보조\s*없음/g,'')) ||
+      /없음|불가|미확인/.test(dose.companion.replace(/\s/g,'').replace(/추가보조없음/g,''))))
+      info.issues.push({field:'companion',status:'unknown',message:'동반자의 역할과 지원 가능 여부를 확인하세요.'});
+    if(dose.transition===0 && ((dose.both?.sets??0)>1 || (dose.both?.reps??0)>1))
+      info.issues.push({field:'transition',status:'conflict',message:'다음 출발점으로 이동하는 시간을 포함하세요.'});
+    if(!info.issues.length) posture='편도 '+dose.segmentM+' m · '+dose.position+'\n지지 '+dose.gait+' · 동반 '+dose.companion;
+  } else if(dose.gait || dose.companion){
+    info.issues.push({field:'mode',status:'conflict',message:'지팡이 보행 설정이 남았습니다. 수행 방식을 다시 선택하세요.'});
+    info.seconds=null;
+  }
   if (type==='water') {
     for(const field of ['minDepth','maxDepth','segmentM'] as const){
       const n=dose[field];
@@ -61,7 +78,7 @@ export function sideMovement(type:SideType, dose:SideDose={}) {
       info.issues.push({field:'accessPlan',status:'unknown',message:'입수와 퇴수 방법 및 필요한 도움을 적으세요.'});
     if(dose.transition===0) info.issues.push({field:'transition',status:'conflict',message:'입수·퇴수와 복귀 시간을 포함하세요.'});
     if(!info.issues.length) posture='허용 수심 '+dose.minDepth+'~'+dose.maxDepth+' cm · 편도 '+dose.segmentM+' m · '+dose.position+'\n입퇴수 '+dose.accessPlan;
-  } else if (dose.minDepth!=null || dose.maxDepth!=null || dose.accessPlan || dose.segmentM!=null) {
+  } else if (dose.minDepth!=null || dose.maxDepth!=null || dose.accessPlan || (type!=='cane' && dose.segmentM!=null)) {
     info.issues.push({field:'mode',status:'conflict',message:'이전 수중 설정이 남았습니다. 수행 방식을 다시 선택하세요.'});
     info.seconds=null;
   }

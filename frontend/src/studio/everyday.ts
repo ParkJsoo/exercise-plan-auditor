@@ -119,6 +119,12 @@ export const suspensionCards: EverydayCard[] = [
     checks:[...suspensionChecks,'고정점을 등지고 줄이 팔에 쓸리지 않게 밀기 확인']},
 ];
 export const facilityCards: EverydayCard[] = [
+  {id:facilities.cane.id,name:'한점 지팡이 동반 직선 보행',english:'Accompanied straight walk with a fitted cane',purpose:'맞춤 보조기 보행',
+    kind:'mobility',sideType:'cane',equipment:facilities.cane.equipment,units:1,compare:[],
+    instructions:'동반자와 함께 확인한 지지 방법으로 출발해 표시선에서 멈춥니다.',
+    checks:['전문가가 개인에게 맞춘 지팡이와 높이·사용 측 확인','해당 회원의 지지 범위와 체중 부하 및 보행 방법 확인',
+      '손잡이·잠금과 고무 팁 마모 여부 및 신발 확인','평탄하고 건조한 실내 직선 통로와 쉴 곳 확보',
+      '동반자가 매번 곁에서 필요한 보조를 제공할 수 있음','정지와 쉬는 위치 및 다음 출발점 이동 지원 확인']},
   {id:facilities.water.id,name:'수중 난간 잡고 앞으로 걷기',english:'Supervised forward pool walk',purpose:'물속에서 걷기',
     kind:'mobility',sideType:'water',equipment:facilities.water.equipment,units:1,compare:[],
     instructions:'발을 바닥에 딛고 표시선까지 앞으로 걸은 뒤 멈춥니다.',

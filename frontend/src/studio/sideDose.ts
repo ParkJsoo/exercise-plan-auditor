@@ -5,7 +5,7 @@ import { suspension } from './suspension';
 // Enter switching, positioning, and assistance once for the whole movement.
 export type SideType = Facility | 'knee' | 'steps' | 'row' | 'wall' | 'directed' | 'roller' | 'miniBall' | 'reach' | 'yogaRing' | 'block' | 'strap' | 'slider' | 'ankle' | 'wrist' | 'gripper' | 'fingers' | 'pad' | 'cones' | 'slam' | 'jump' | 'suspensionRow' | 'suspensionPress';
 export const jointLabels:Partial<Record<SideType,string>>={
-  water:'수중 걷기',dome:'양발 서기',
+  cane:'지팡이 보행',water:'수중 걷기',dome:'양발 서기',
   suspensionRow:'양손 당기기', suspensionPress:'양손 밀기',
   slam:'내리치기', jump:'양발 착지', pad:'양발 서기', cones:'걷기', roller:'양팔 동시', miniBall:'몸통', block:'앉은 자세', wrist:'양어깨 동시',
 };
@@ -26,6 +26,7 @@ const handHint='한 번에 한 손만 등록하세요. 다른 손은 운동을 �
 export const sideHints:Partial<Record<SideType,string>>={
   slam:'머리 위에서 바닥으로 내리친 뒤 공이 멈추면 회수하는 데까지 1회입니다. 회수 후 자세를 다시 잡는 시간은 따로 적으세요.',
   jump:'맨몸으로 제자리에서 양발을 함께 떼고 착지하면 1회입니다. 착지 후 균형을 잡고 멈추는 시간을 따로 적으세요.',
+  cane:'직선 편도를 1회로 셉니다. 출발점으로 다시 이동하는 도움과 시간을 포함하세요. 손과 높이는 전문가가 확인한 값만 사용합니다.',
   water:'표시선까지 한 방향으로 걸으면 1회입니다. 입수·퇴수와 출발점 복귀는 준비·이동에, 정지 시간은 각 편도 끝에 따로 적으세요.',
   dome:'돔에 오르고 내려오는 시간과 서서 유지하는 시간을 분리하세요.',
   pad:'매회 오르내리는 시간과 패드 위에 서 있는 유지 시간을 나누어 적으세요.',
@@ -44,6 +45,7 @@ export const needsHold=(type:SideType)=>impact(type) || ['dome','pad','roller','
 export const ranges:Partial<Record<SideType,string>>={
   suspensionRow:'발 위치·간격', suspensionPress:'발 위치·간격',
   slam:'낙하·회수 구역', jump:'착지 지점과 확인한 점프 범위',
+  cane:'직선 구간과 정지·휴식 위치',
   water:'출발·정지 위치와 복귀 방법',
   dome:'돔 위 두 발 간격',
   pad:'패드 위 두 발 간격', cones:'출발 위치와 회전 동선',
@@ -58,6 +60,7 @@ export type SideRow = { sets:number|null; reps:number|null; hold:number|null };
 export type SideDose = {
   mode?: Mode; left?:SideRow; right?:SideRow; both?:SideRow;
   motion?:number|null; rest?:number|null; transition?:number|null; assistance?:number|null;
+  gait?:string; companion?:string;
   minDepth?:number|null; maxDepth?:number|null; accessPlan?:string; segmentM?:number|null;
   strapMark?:string; lean?:string; angle?:number|null; reach?:string;
   position?:string; gapM?:number|null; courseM?:number|null;
@@ -72,6 +75,7 @@ export const timeLabels = {
 };
 export const sideFields = {
   mode:'수행 방식', left:'왼쪽 실행량', right:'오른쪽 실행량', both:'동시 실행량',
+  gait:'전문가가 확인한 지지·부하와 보행 방법',companion:'동반자 역할과 이동 지원',
   minDepth:'허용 최소 수심 (cm)', maxDepth:'허용 최대 수심 (cm)',accessPlan:'입수·퇴수 방법과 도움',segmentM:'편도 구간 길이 (m)',
   strapMark:'양쪽 줄 길이·표식', lean:'몸의 기울기', angle:'직립 기준 기울기 (°)', reach:'확인한 동작 범위',
   gapM:'콘 중심 사이 간격 (m)', courseM:'양끝 여유 포함 사용 가능 길이 (m)',
@@ -108,7 +112,7 @@ const valid = (n:number|null|undefined,min:number):n is number =>
   n!=null && Number.isSafeInteger(n) && n>=min;
 
 export function pauseLabel(type:SideType) {
-  return type==='water'?'매회 정지':type==='slam'?'회수 후 준비':type==='jump'?'착지 후 멈춤':type==='cones'?'매 왕복 후 정지':'매번 유지';
+  return type==='water'||type==='cane'?'매회 정지':type==='slam'?'회수 후 준비':type==='jump'?'착지 후 멈춤':type==='cones'?'매 왕복 후 정지':'매번 유지';
 }
 export function measureDose(type:SideType, dose:SideDose={}) {
   const issues:Problem[]=[];
@@ -159,7 +163,9 @@ export function measureDose(type:SideType, dose:SideDose={}) {
   const ready=!issues.length;
   const seconds=ready ? total : null;
   const summary=amounts.join('\n');
-  const timing=ready && type==='water' ?
+  const timing=ready && type==='cane' ?
+    '편도 '+dose.motion+'초 · 정지 '+dose.both!.hold+'초 · 준비·이동 '+dose.transition+'초 · 보조 '+dose.assistance+'초'
+    : ready && type==='water' ?
     '편도 '+dose.motion+'초 · 정지 '+dose.both!.hold+'초 · 입퇴수·이동 '+dose.transition+'초 · 보조 '+dose.assistance+'초'
     : ready && suspension(type) ?
     '1회 동작 '+dose.motion+'초 · 유지 '+dose.both!.hold+'초 · 준비·이동 '+dose.transition+'초 · 보조 '+dose.assistance+'초'

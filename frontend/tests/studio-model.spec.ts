@@ -1435,3 +1435,35 @@ test('수중 구간 · 지상 걷기와 구분하고 수심과 입퇴수의 누�
     expect(sideMovement('water',{transition:0}).issues.some(i=>i.field===field)).toBe(true);
   expect(sideMovement('water',{minDepth:100,maxDepth:90}).issues.some(i=>i.field==='maxDepth'&&i.status==='conflict')).toBe(true);
 });
+
+test('지팡이 동반 · 맞춤 기구가 없거나 다른 보행 방식이면 자동으로 대체하지 않는다',async()=>{
+  const {sideMovement,ambiguousVariant}=await import('../src/studio/sideMovement');
+  const {readPlanText}=await import('../src/studio/importer');
+  const {assistanceConflict,cane,caneConflict,facilityConflict}=await import('../src/studio/facility');
+  const {stock,availability}=await import('../src/studio/inventory');
+  const {circuitIssues,newCircuit}=await import('../src/studio/circuit');
+  const parse=(s:string)=>readPlanText(s,member(),'2026-12-30',1).plan.sessions[0].exercises[0];
+  expect(ambiguousVariant(parse('걷기 10분; 장비: 지팡이').name)).toBe('cane-walk');
+  for(const s of ['지팡이 왕복 걷기','네발 지팡이 보행','보행기 걷기','목발로 보행','지팡이 계단 걷기'])
+    expect(ambiguousVariant(parse(s).name),s).toMatch(/^unsupported/);
+  for(const name of ['워커로 걷기 5분','워커 걷기','4발 지팡이 보행']) expect(ambiguousVariant(parse(name).name)).toMatch(/^unsupported/);
+  expect(ambiguousVariant(parse('보행 보조기 없이 표시 콘 사이 왕복 걷기').name)).toBe('cone-walk');
+  expect(caneConflict('cane','왼손',['우측 지팡이 사용'])).toBeTruthy();
+  expect(facilityConflict('cane','지팡이를 사용하지 않고 걷기')).toBeTruthy();
+  expect(facilityConflict('cane','보행 기능 확인, 왼손 지지')).toBeUndefined();
+  for(const companion of ['동반자 없음, 추가 보조 없음','동반자 미확인, 추가 보조 없음','부축 불가, 추가 보조 없음'])
+    expect(sideMovement('cane',{companion}).issues.some(i=>i.field==='companion')).toBe(true);
+  expect(assistanceConflict({gait:'왼손 지팡이, 부축 필수',companion:'곁에서 관찰만 가능'})).toBe(true);
+  expect(assistanceConflict({gait:'왼손 지팡이, 부축 필요',companion:'곁에서 부축'})).toBe(false);
+  expect(facilityConflict('cones','지팡이로 걷기')).toBeTruthy();
+  expect(facilityConflict('cones','보행 보조기 없이 이동')).toBeUndefined();
+  expect(caneConflict('cane','왼손',['오른쪽 손으로 잡기'])).toBeTruthy();
+  const s={id:'s',title:'걸음',date:'2026-12-30',exercises:[makeExercise('cane-walk')]};
+  const item={...stock(cane,{caneMark:'띠',handleCm:81,caneHand:'오른손'}),count:1};
+  expect(availability(item,s)).toEqual([]);
+  expect(availability({...item,count:2},s)).not.toHaveLength(0);
+  expect(availability({...item,access:'received',start:s.date,end:s.date},s)).not.toHaveLength(0);
+  for(const field of ['gait','companion','segmentM'])
+    expect(sideMovement('cane',{}).issues.some(i=>i.field===field)).toBe(true);
+  expect(circuitIssues(member(),{...s,circuit:newCircuit(s)}).join()).toContain('개인 맞춤 지팡이');
+});

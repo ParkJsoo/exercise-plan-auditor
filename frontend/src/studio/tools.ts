@@ -1,8 +1,9 @@
-import { pool, dome, facilityChoices } from './facility';
+import { cane,pool, dome, facilityChoices } from './facility';
 import { anchor, mounts, trainer } from './suspension';
 
 // Settings for one equipment specification. Never infer resistance from a colour.
 export type ToolSettings = {
+  caneMark?:string; caneHand?:string; handleCm?:number|null;
   poolLane?:string; depthCm?:number|null;
   domeModel?:string; surface?:string;
   trainerModel?:string; anchorSite?:string; anchorMount?:string; anchorRecord?:string;
@@ -19,6 +20,7 @@ export type ToolSettings = {
   ballKg?: number | null; barKg?: number | null;
 };
 export const TOOL_LABELS = {
+  caneMark:'개인용 지팡이 표식',caneHand:'지팡이 잡는 손',handleCm:'손잡이 높이 (cm)',
   poolLane:'풀 구간 이름',depthCm:'구간 수심 (cm)',
   domeModel:'균형기구 모델',surface:'위로 향한 면',
   trainerModel:'서스펜션 제품 모델', anchorSite:'시설 내 고정점 위치·번호', anchorMount:'전용 고정점 연결 방식', anchorRecord:'시설 점검 근거 (내부 기록)',
@@ -38,6 +40,7 @@ export const TOOL_LABELS = {
 export type ToolKey = keyof ToolSettings;
 export function toolKeys(equipment: string): ToolKey[] {
   switch (equipment) {
+    case cane: return ['caneMark','caneHand','handleCm'];
     case pool: return ['poolLane','depthCm'];
     case dome: return ['domeModel','surface'];
     case trainer: return ['trainerModel'];
@@ -61,7 +64,7 @@ export function toolKeys(equipment: string): ToolKey[] {
     default: return [];
   }
 }
-export const isNumericToolKey = (key: ToolKey) => key==='depthCm' || key==='padWidth' || key==='padDepth' || key==='padThickness' || key==='blockCm' || key==='strapCm' || key==='rollerCm' || key==='miniBallCm' || key === 'stepCm' || key === 'ballKg' || key === 'barKg';
+export const isNumericToolKey = (key: ToolKey) => key==='handleCm' || key==='depthCm' || key==='padWidth' || key==='padDepth' || key==='padThickness' || key==='blockCm' || key==='strapCm' || key==='rollerCm' || key==='miniBallCm' || key === 'stepCm' || key === 'ballKg' || key === 'barKg';
 // A dial's adjustment range does not specify the setting for this hand.
 export function gripRange(value?:string) {
   return /\d\s*(?:kgf?|lbs?|mm|cm|단계|칸|킬로그램|파운드)?\s*(?:[-~〜–—−]|부터|에서|to)\s*\d/i.test(value?.normalize('NFKC') ?? '');
@@ -87,6 +90,7 @@ export function differentSettings(equipment: string, planned?: ToolSettings, ava
 export function setupLabel(equipment: string, settings?: ToolSettings): string {
   if (!settings || missingSettings(equipment, settings).length) return '';
   switch (equipment) {
+    case cane: return settings.caneMark+' · '+settings.caneHand+' · 손잡이 높이 '+settings.handleCm+' cm';
     case pool: return settings.poolLane+' · 수심 '+settings.depthCm+' cm';
     case dome: return settings.domeModel+' · '+settings.surface;
     case trainer: return settings.trainerModel!;

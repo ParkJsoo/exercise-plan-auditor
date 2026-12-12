@@ -145,6 +145,7 @@ export function circuitFindings(member:Member, session:OperatingSession) {
   });
   const stock=new Map<string,Stock>(place?.items.map(i=>[i.id,i]));
   for (const e of session.exercises) {
+    if (sideOf(e)==='cane') report('개인 맞춤 지팡이 보행은 그룹에 배정할 수 없습니다.','unsupported');
     if (place && equipmentIssues(member,session,e).length) missing(e.name+'의 장비 배정과 수행 조건을 운동 입력란에서 확인하세요.');
     const a=e.allocation;
     for (const r of [a?.primary,a?.support,a?.other]) {

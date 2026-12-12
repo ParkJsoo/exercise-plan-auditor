@@ -1,4 +1,4 @@
-import { pool, dome, facility, facilityChoices, facilityConflict } from './facility';
+import { cane, caneConflict, pool, dome, facility, facilityChoices, facilityConflict } from './facility';
 import { anchor, excludedMount, suspension, suspensionGear, suspensionMention } from './suspension';
 import { siteRule } from './sideDose';
 import { communityTool } from './communityTools';
@@ -66,6 +66,9 @@ export function availability(item: Stock, period: Window, cardId = ''): StockIss
       issues.push(conflict('사용 가능 기간은 ' + (first || '미확인') + ' ~ ' + (last || '미확인') + '입니다.'));
   }
   if (missingSettings(item.equipment, item.tools).length) issues.push(unknown('보유 장비의 규격과 설정을 확인하세요.'));
+  if(item.equipment===cane && (item.count!==1 || loan(item) || noAnchor(item.tools?.caneMark) ||
+      facilityConflict('cane',item.tools?.caneMark) || caneConflict('cane',item.tools?.caneHand,[item.detail,item.tools?.caneMark])))
+    issues.push((item.count==null?unknown:conflict)('개인에게 맞춘 한점 지팡이 한 개의 표식·높이·사용 측을 확인하세요. 공유·대여는 지원하지 않습니다.'));
   if(item.equipment===pool && (noAnchor(item.tools?.poolLane) || facilityConflict('water',item.tools?.poolLane)))
     issues.push(conflict('전 구간에 난간이 있는 시설 풀의 지정 구간을 확인하세요.'));
   if (item.equipment===dome && (item.tools?.domeModel && item.tools.domeModel!==facilityChoices.domeModel[0] ||
@@ -162,6 +165,7 @@ function movementIssues(place: Place, date:string, equipment: string, cardId: st
 export function stockIssues(place: Place, period: Window, equipment: string, use?: Allocation, cardId = '', twoArms = false): StockIssue[] {
   const issues = movementIssues(place,period.date,equipment,cardId,use);
   const type=everyday(cardId)?.sideType;
+  if(type==='cane' && facilityConflict(type,place.name)) issues.push(conflict('실내 직선 통로가 있는 장소를 선택하세요.'));
   if(type==='water' && facilityConflict(type,place.name)) issues.push(conflict('지정된 실내 풀에서만 수중 걷기를 지원합니다. 장소를 다시 확인하세요.'));
   for(const target of ['allocation','support'] as const){
     const row=target==='allocation'?use?.primary:use?.support;
