@@ -1,3 +1,4 @@
+import type { Allocation } from './inventory';
 import { differentSettings, missingSettings, setupLabel, toolKeys, unresolved } from './tools';
 import { createEntryId } from './entryId';
 import { ambiguousIntensity, blankMember, CARDS, seoulDate, validDate, type Fact, type Member } from './model';
@@ -6,6 +7,7 @@ import type { BodyMeasurement } from './BodyInput';
 export const VISIT_POLICY = 'single-visit-2026-12-12.3';
 export type VisitCheckType = 'question' | 'measurement' | 'environment';
 export type VisitAction = {
+  placeId?: string; allocation?: Allocation; useFrom?: string; useUntil?: string;
   checkType?: VisitCheckType;
   id: string; kind: 'exercise' | 'check'; status: 'candidate' | 'selected' | 'held' | 'declined'; recurrence: 'once' | 'repeat';
   purpose: string; title: string; rationale: string; when: string; where: string; method: string; amount: string; intensity: string;

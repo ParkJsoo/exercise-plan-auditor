@@ -26,3 +26,17 @@ test('원본을 대조한 측정값과 페이지가 없는 위치 설명을 상�
   expect(restored.draft.body).toEqual(record.draft.body);
   expect(restored.entries[0].final.body).toEqual(record.draft.body);
 });
+
+test('새 상담 초안의 대여와 장소 설정을 복원해도 이전 상담 확정판은 변경되지 않는다',async()=>{
+  const {startInventory, requirement} = await import('../src/studio/inventory');
+  const {createVisitAction} = await import('../src/studio/visitModel');
+  const db=local(), record=example(), book=startInventory({equipment:['의자']});
+  const place=book.places[0], item=place.items[0];
+  item.access='pending';item.end='2026-12-12';
+  record.draft.member.inventory=book;
+  record.draft.actions.push({...createVisitAction('exercise'),placeId:place.id,allocation:{primary:requirement(item)},useUntil:item.end});
+  writeVisit(db,record,null);
+  const restored=readVisit(db,record.draft.id).value;
+  expect(restored).toEqual(record);
+  expect(restored.entries[0].final.draft.member.inventory).toBeUndefined();
+});

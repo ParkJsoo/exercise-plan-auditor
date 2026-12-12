@@ -8,7 +8,7 @@ const prefix = 'exercise-plan-studio.visit.v1.';
 const invalid = () => new Error('상담 저장 자료의 형식 또는 방문자·확정본 연결이 맞지 않습니다. 현재 화면은 유지합니다.');
 const uuid = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 const iso = (date: string) => Number.isFinite(Date.parse(date)) && new Date(date).toISOString() === date;
-const action = s.object({ id:s.short, kind:s.enumeration('exercise','check'), checkType:s.optional(s.enumeration('question','measurement','environment')), status:s.enumeration('selected','held','declined','candidate'), recurrence:s.enumeration('once','repeat'),
+const action = s.object({ placeId:s.optional(s.short), allocation:s.allocation, useFrom:s.optional(s.short), useUntil:s.optional(s.short), id:s.short, kind:s.enumeration('exercise','check'), checkType:s.optional(s.enumeration('question','measurement','environment')), status:s.enumeration('selected','held','declined','candidate'), recurrence:s.enumeration('once','repeat'),
   purpose:s.text,title:s.text,rationale:s.text,when:s.text,where:s.text,method:s.text,amount:s.text,intensity:s.text,rest:s.text,alternative:s.text,adjustment:s.text,fieldCheck:s.text,holdReason:s.text,equipment:s.short,minutes:s.nullable(s.number),cardId:s.short });
 const draft = s.object({ id:s.short,revision:s.counter,date:s.short,reason:s.text,question:s.text,summary:s.text,nextCheck:s.text,publicFacts:s.optional(s.text),teachBack:s.text,professional:s.short,organization:s.short,
   member:s.member,body:s.nullable(s.body),bodyRevision:s.counter,selectedMetrics:s.array(s.short,5),place:s.text,preference:s.text,actions:s.array(action,100),handoff:s.object({active:s.boolean,procedure:s.text,record:s.text}) });

@@ -1,3 +1,6 @@
+import { validDate } from './dates';
+export { validDate } from './dates';
+import type { Allocation, Inventory } from './inventory';
 import { differentSettings, missingSettings, settingsFor, setupLabel, toolKeys, TOOL_LABELS, unresolved, type ToolSettings } from './tools';
 import { createEntryId } from './entryId';
 /** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
@@ -10,6 +13,7 @@ export const GOAL_LABELS: Record<Goal, string> = {
 };
 export type Kind = "resistance" | "aerobic" | "mobility";
 export type Exercise = {
+  allocation?: Allocation;
   tools?: ToolSettings;
   id: string; cardId: string; name: string; purpose: string; kind: Kind; equipment: string;
   sets: number | null; reps: number | null; minutes: number | null; restSeconds: number | null;
@@ -35,12 +39,13 @@ export type TrainingProfile = {
   maxResistanceSets: number | null;
 };
 export type Member = {
+  inventory?: Inventory;
   tools?: ToolSettings;
   revision: number; age: number | null; goal: Goal; experience: string; activity: string;
   equipment: string[]; daysPerWeek: number | null; minutes: number | null;
   health: Fact; restrictions: Fact; information: Fact; rehab: Rehab | null; trainingProfile?: TrainingProfile;
 };
-export type Session = { id: string; date: string; title: string; exercises: Exercise[] };
+export type Session = { placeId?: string; id: string; date: string; title: string; exercises: Exercise[] };
 export type Plan = {
   id: string; revision: number; startDate: string; weeks: number; timezone: string; goal: Goal;
   sessions: Session[]; checkpoint: string; progression: string; sourceText: string;
@@ -128,11 +133,6 @@ const seoulDayFormatter = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seo
 export function seoulDate(time = new Date()): string {
   const parts = Object.fromEntries(seoulDayFormatter.formatToParts(time).map(({ type, value }) => [type, value]));
   return `${parts.year}-${parts.month}-${parts.day}`;
-}
-export function validDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00Z`);
-  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 export function addDays(date: string, days: number): string {
   if (!validDate(date) || !Number.isInteger(days)) throw new Error("유효한 날짜와 일수를 입력하세요.");

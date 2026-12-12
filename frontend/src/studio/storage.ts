@@ -98,18 +98,32 @@ const trainingProfile = object({
   maxAerobicMinutes: amount,
   maxResistanceSets: amount,
 });
+const specification = { equipment: short, tools: toolSettings, kg: optional(amount), detail: optional(short) };
+const requirement = object({ ...specification, itemId: short, quantity: amount });
+const allocation = optional(object({primary: optional(requirement), support: optional(requirement)}));
+const item = object({ ...specification, id: short, count: amount, preferred: optional(boolean),
+  access: enumeration("available","received","pending","absent","unknown"), start: optional(short), end: optional(short) });
+const book = object({ places: array(object({id: short, name: short, complete: boolean, items: array(item, 200)}), 30), weekly: array(short, 7) });
+const inventory: Rule = (value, budget) => {
+  const decoded = book(value, budget) as NonNullable<Member["inventory"]>;
+  const ids = decoded.places.flatMap(p => [p.id, ...p.items.map(i => i.id)]);
+  if (!ids.length || ids.some(id => !id.trim()) || new Set(ids).size !== ids.length) throw malformed();
+  return decoded;
+};
 const member = object({
+  inventory: optional(inventory),
   tools: toolSettings,
   revision: counter, age: amount, goal, experience: text, activity: text, equipment: array(short, 100),
   daysPerWeek: amount, minutes: amount, health: fact, restrictions: fact, information: fact, rehab: nullable(rehab), trainingProfile: optional(trainingProfile),
 });
 const exercise = object({
+  allocation,
   tools: toolSettings,
   id: short, cardId: short, name: short, purpose: text, kind, equipment: short,
   sets: amount, reps: amount, minutes: amount, restSeconds: amount,
   intensity: text, load: text, instructions: text, adjustment: text, sourceQuote: text,
 });
-const session = object({ id: short, date: short, title: text, exercises: array(exercise, 200) });
+const session = object({ placeId: optional(short), id: short, date: short, title: text, exercises: array(exercise, 200) });
 const plan = object({
   id: short, revision: counter, startDate: short, weeks: number, timezone: short, goal,
   sessions: array(session, 1000), checkpoint: short, progression: text, sourceText: text,
@@ -211,4 +225,4 @@ export function loadWorkspace(storage: Storage): SavedWorkspace | null {
 }
 
 // Consultation records use a separate key and schema but share the same bounded value decoders.
-export const storageSchema = { object, array, optional, nullable, enumeration, counter, number, boolean, text, short, string, member, body, confirmedMeasurement, deepFreeze, enforceSize };
+export const storageSchema = { allocation, object, array, optional, nullable, enumeration, counter, number, boolean, text, short, string, member, body, confirmedMeasurement, deepFreeze, enforceSize };

@@ -243,3 +243,20 @@ test("이전 판을 보존하며 소도구별 설정을 복원하고 잘못된 �
   expect(() => saveWorkspace(storage, value)).toThrow();
   expect(loadWorkspace(storage)).toEqual(loaded);
 });
+
+test('장소별 장비와 회차 배정을 보존하고 중복 식별자 저장 실패 시 구형 이력을 유지한다', async () => {
+  const {startInventory, requirement} = await import('../src/studio/inventory');
+  const storage = new MemoryStorage(), value = complete();
+  const book = startInventory({equipment:['의자']});
+  value.member.inventory = book;
+  const place = book.places[0]; book.weekly = [place.id];
+  const session = value.plan!.sessions[0]; session.placeId = place.id;
+  session.exercises[0].allocation = {support:requirement(place.items[0])};
+  saveWorkspace(storage,value);
+  place.items.push(place.items[0]);
+  expect(()=>saveWorkspace(storage,value)).toThrow();
+  const saved = loadWorkspace(storage)!;
+  expect(saved.member.inventory!.places[0].items).toHaveLength(1);
+  expect(saved.plan!.sessions[0]).toEqual(session);
+  expect(saved.finals[0].snapshot.member.inventory).toBeUndefined();
+});

@@ -1,4 +1,4 @@
-// One setup per tool for the current environment. Never infer resistance from a colour.
+// Settings for one equipment specification. Never infer resistance from a colour.
 export type ToolSettings = {
   bandGrade?: string; bandAnchor?: string;
   stepCm?: number | null; stepSupport?: string;
