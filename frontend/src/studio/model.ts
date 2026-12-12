@@ -47,11 +47,11 @@ export type Finding = {
   blocking: boolean; title: string; detail: string; memberField?: string; planField?: "setup" | "source" | "period" | "schedule"; sessionId?: string; exerciseId?: string;
 };
 export type Review = { key: string; policyVersion: string; reviewedAt: string; findings: Finding[] };
-export type AlternativeObjective = "replace_exercise" | "shorten_session" | "reschedule_week" | "manual";
+export type AlternativeObjective = "replace_exercise" | "shorten_session" | "extend_aerobic" | "reschedule_week" | "manual";
 export type AlternativeRequest = {
   scope: "exercise" | "session" | "week"; sessionId?: string; exerciseId?: string; week?: number;
   reason: string; goal: string; objective?: AlternativeObjective; targetMinutes?: number;
-  targetEquipment?: string; targetFirstDate?: string; minAerobicMinutes?: number;
+  targetEquipment?: string; targetFirstDate?: string; minAerobicMinutes?: number; maxAddedAerobicMinutes?: number;
 };
 export type Alternative = {
   id: string; baseKey: string; scope: AlternativeRequest["scope"]; title: string; reason: string;
@@ -91,6 +91,10 @@ export const CARDS: Card[] = [
   ...Object.values(machineCards),
 ];
 const clone = <T>(value: T): T => structuredClone(value);
+const defaultProgression = "첫 주가 끝나기 전 수행 가능 여부·노력도·회복·불편과 환경 변화를 확인합니다. 이후 주차의 부하는 자동으로 증가하지 않습니다.";
+const defaultLoad = "가벼운 부하로 동작을 확인한 뒤 목표 반복을 정확한 형태로 수행할 부하를 전문가가 선택합니다. 첫 세션 반응을 보고 조정합니다.";
+const defaultAdjustment = "새롭거나 악화되는 불편, 예상과 다른 반응이 있으면 해당 운동을 중단하고 담당자와 수행 범위를 재확인합니다.";
+const defaultAerobicIntensity = "대화가 가능한 노력으로 시작, 첫 수행에서 전문가 확인";
 export const blankFact = (): Fact => ({ status: "unknown", value: "", source: "", confirmedAt: "" });
 export function blankMember(): Member {
   return { revision: 1, age: null, goal: "fitness", experience: "", activity: "", equipment: [], daysPerWeek: null,
@@ -113,7 +117,7 @@ export function emptyPlan(member: Member, startDate: string, weeks = 4): Plan {
   if (!validDate(startDate) || !Number.isInteger(weeks) || weeks < 1 || weeks > 8) throw new Error("시작일과 1~8주 기간을 확인하세요.");
   return { id: createEntryId(), revision: 1, startDate, weeks, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Seoul",
     goal: member.goal, sessions: [], checkpoint: addDays(startDate, 6),
-    progression: "첫 주가 끝나기 전 수행 가능 여부·노력도·회복·불편과 환경 변화를 확인합니다. 이후 주차의 부하는 자동으로 증가하지 않습니다.",
+    progression: defaultProgression,
     sourceText: "", sourceConfirmed: true, origin: "manual" };
 }
 export function makeExercise(cardId = "squat"): Exercise {
@@ -122,9 +126,17 @@ export function makeExercise(cardId = "squat"): Exercise {
     equipment: card?.equipment ?? "맨몸", sets: card?.kind === "resistance" || !card ? 2 : null,
     reps: card?.kind === "resistance" || !card ? 8 : null, minutes: card?.kind === "resistance" || !card ? null : 5,
     restSeconds: card?.kind === "resistance" || !card ? 60 : 0,
-    intensity: card?.kind === "aerobic" ? "대화가 가능한 노력으로 시작, 첫 수행에서 전문가 확인" : card?.kind === "mobility" ? "편안한 범위에서 호흡이 가쁘지 않은 낮은 노력으로 수행" : "시작 옵션: 자각적 노력 0~10 중 4~6, 첫 수행에서 전문가 확인",
-    load: "가벼운 부하로 동작을 확인한 뒤 목표 반복을 정확한 형태로 수행할 부하를 전문가가 선택합니다. 첫 세션 반응을 보고 조정합니다.",
-    instructions: card?.instructions ?? "", adjustment: "새롭거나 악화되는 불편, 예상과 다른 반응이 있으면 해당 운동을 중단하고 담당자와 수행 범위를 재확인합니다.", sourceQuote: "" };
+    intensity: card?.kind === "aerobic" ? defaultAerobicIntensity : card?.kind === "mobility" ? "편안한 범위에서 호흡이 가쁘지 않은 낮은 노력으로 수행" : "시작 옵션: 자각적 노력 0~10 중 4~6, 첫 수행에서 전문가 확인",
+    load: defaultLoad,
+    instructions: card?.instructions ?? "", adjustment: defaultAdjustment, sourceQuote: "" };
+}
+function canExtendAerobicExercise(exercise: Exercise): boolean {
+  if (exercise.kind !== "aerobic" || !["walk", "cycle"].includes(exercise.cardId) || exercise.sourceQuote.trim()) return false;
+  const card = CARDS.find(item => item.id === exercise.cardId);
+  // Individual instructions can prescribe a maximum duration which the numeric checks do not interpret.
+  return !!card && exercise.name === card.name && exercise.purpose === card.purpose && exercise.equipment === card.equipment &&
+    exercise.instructions === card.instructions && exercise.intensity === defaultAerobicIntensity &&
+    exercise.load === defaultLoad && exercise.adjustment === defaultAdjustment;
 }
 function equipmentAvailable(member: Member, equipment: string): boolean {
   return equipment === "맨몸" || member.equipment.includes(equipment);
@@ -435,9 +447,11 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
   if (!request.reason.trim() || !request.goal.trim()) return [];
   const expectedObjective: Record<AlternativeRequest["scope"], AlternativeObjective> = { exercise: "replace_exercise", session: "shorten_session", week: "reschedule_week" };
   const objective = request.objective ?? expectedObjective[request.scope];
-  if (objective !== expectedObjective[request.scope]) return [];
-  const { targetEquipment, targetFirstDate, minAerobicMinutes, targetMinutes: requestedMinutes } = request;
-  if (requestedMinutes !== undefined && (objective !== "shorten_session" || !finitePositive(requestedMinutes))) return [];
+  const extending = request.scope === "session" && objective === "extend_aerobic";
+  if (!extending && objective !== expectedObjective[request.scope]) return [];
+  const { targetEquipment, targetFirstDate, minAerobicMinutes, maxAddedAerobicMinutes, targetMinutes: requestedMinutes } = request;
+  if (requestedMinutes !== undefined && (request.scope !== "session" || !finitePositive(requestedMinutes))) return [];
+  if (!extending && maxAddedAerobicMinutes !== undefined) return [];
   if (minAerobicMinutes !== undefined && (objective !== "shorten_session" || !finitePositive(minAerobicMinutes))) return [];
   if (targetEquipment !== undefined && (objective !== "replace_exercise" || !equipmentAvailable(member, targetEquipment))) return [];
   if (targetFirstDate !== undefined && (objective !== "reschedule_week" || !validDate(targetFirstDate))) return [];
@@ -452,7 +466,8 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
     const conflicts = reviewPlan(member, candidate, bodyRevision).findings.filter((finding) => finding.status === "conflict");
     if (conflicts.some((finding) => !before.has(signature(finding)))) return;
     if (conflicts.length) tradeoff += ` 대상 밖 기존 충돌 ${conflicts.length}건이 남아 있으며 확정 전에 해결해야 합니다.`;
-    const preserved = request.scope === "exercise" ? "선택 운동의 움직임 목적과 대상 밖 세션"
+    const preserved = extending ? "운동 종류·순서, 저항운동의 세트·횟수, 강도·휴식, 다른 회차"
+      : request.scope === "exercise" ? "선택 운동의 움직임 목적과 대상 밖 세션"
       : request.scope === "session" ? "운동 종류·순서·휴식과 대상 밖 세션" + (minAerobicMinutes === undefined ? "" : ` · 유산소 최소 ${minAerobicMinutes}분`)
       : "운동 종류·실행량·세션 간격과 대상 밖 주차";
     proposals.push({ id: createEntryId(), baseKey, scope: request.scope, title, reason: request.reason, objective, ...(request.targetMinutes === undefined ? {} : { targetMinutes: request.targetMinutes }), requestedGoal: request.goal, preserved, changed, tradeoff, plan: candidate });
@@ -483,6 +498,30 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
         ...(exercise.intensity !== replacement.intensity ? [`강도 ${exercise.intensity || "미확인"} → ${replacement.intensity}`] : []),
       ];
       push(`${exercise.name} → ${replacement.name}`, changed.join(" · "), tradeoff, next);
+    }
+  } else if (extending && session) {
+    if (restricted || !plan.sourceConfirmed || plan.sourceText.trim() || plan.progression !== defaultProgression ||
+        !sessionTimingReady(session) || !finitePositive(member.minutes) ||
+        !wholePositive(maxAddedAerobicMinutes) || [member.information, member.health, member.restrictions].some(fact => fact.status === "conflict") ||
+        (member.restrictions.status === "confirmed" && member.restrictions.value.trim())) return [];
+    const aerobicExercises = session.exercises.filter(exercise => exercise.kind === "aerobic");
+    const [aerobic] = aerobicExercises;
+    if (aerobicExercises.length !== 1 || !canExtendAerobicExercise(aerobic) ||
+        !equipmentAvailable(member, aerobic.equipment) || !finitePositive(aerobic.minutes)) return [];
+    const limit = Math.min(requestedMinutes ?? member.minutes, member.minutes);
+    const before = sessionMinutes(session);
+    const aerobicLimit = factReady(member.information) ? member.trainingProfile?.maxAerobicMinutes ?? Infinity : Infinity;
+    const added = Math.floor(Math.min(limit - before, aerobicLimit - aerobic.minutes, maxAddedAerobicMinutes) + 1e-9);
+    if (!(added >= 1)) return [];
+    const minutes = aerobic.minutes + added;
+    const next = editPlan(plan, draft => {
+      const target = draft.sessions.find(item => item.id === session.id)!;
+      target.exercises.find(item => item.id === aerobic.id)!.minutes = minutes;
+    });
+    const after = sessionMinutes(next.sessions.find(item => item.id === session.id)!);
+    if (after <= limit) {
+      push("기존 유산소 시간 늘리기", `${aerobic.name} ${aerobic.minutes} → ${minutes}분 · 회차 예상 ${before.toFixed(1)} → ${after.toFixed(1)}분 · 상한 ${limit}분까지 약 ${(limit - after).toFixed(1)}분 여유`,
+        "추가 시간은 비교용입니다. 현재 활동·건강 조건과 늘린 분량을 실제로 수행할 수 있는지 확인하세요.", next);
     }
   } else if (request.scope === "session" && session) {
     if (!sessionTimingReady(session)) return [];

@@ -61,6 +61,42 @@ test('머신을 기종별로 선택해 초안을 만들고, 기존 벽 밀기를
   await expect(page.getByText('현재 버전 검토 완료', { exact: true })).toBeVisible();
 });
 
+test('회당 상한에 가까운 유산소 대안을 비교·적용·재검토하고 미확인 상태로는 확정할 수 없다', async ({ page }) => {
+  await fillMember(page);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  await field('우선 목표 / 케이스').selectOption('body_composition');
+  await field('회당 가능 시간 (분)').fill('45');
+  for (const name of ['현재 증상·건강 확인', '운동 제한']) await field(`확인 상태 · ${name}`).selectOption('unknown');
+  await field('현재 활동·확인한 기능').fill('');
+  await page.getByRole('checkbox', { name: '체스트 프레스 머신', exact: true }).check();
+  await button('초안 구성하기').click();
+  await button('기간').click();
+  const rows = page.locator('.schedule-list li button');
+  await expect(rows.nth(0)).toContainText('약 33분');
+  await button('세션 대안').click();
+  await field('자동 대안 기준').selectOption('extend_aerobic');
+  await expect(field('대안 목표 시간 (분 이하)')).toHaveValue('45');
+  await field('바꾸려는 이유').fill('회당 가능 시간 안에서 걷기 시간 비교');
+  await expect(button('대안 찾기')).toBeDisabled();
+  await field('최대 추가 유산소 시간 (분)').fill('12');
+  await button('대안 찾기').click();
+  const option = page.locator('.alternative-card');
+  await expect(option).toContainText('걷기 20 → 32분');
+  await expect(option).toContainText('예상 32.9 → 44.9분');
+  await option.getByRole('button', { name: '이 대안 적용·재검토', exact: true }).click();
+  await expect(rows.nth(0)).toContainText('약 45분');
+  await expect(rows.nth(1)).toContainText('약 33분');
+  await expect(page.getByText('현재 버전 검토 완료', { exact: true })).toBeVisible();
+  await expect(page.getByText('운동 제한 확인 필요', { exact: true })).toBeVisible();
+  await expect(page.getByText('경험·현재 활동 확인 필요', { exact: true })).toBeVisible();
+  await field('계획 확인자').fill('합성 검토자');
+  await page.getByRole('checkbox', { name: /실행량·제한·부하 결정 방법과 다음 확인 시점/ }).check();
+  await expect(button('회원용 계획 확정')).toBeDisabled();
+  await button('대안 적용 전으로 되돌리고 재검토').click();
+  await expect(rows.nth(0)).toContainText('약 33분');
+});
+
 test('새 케이스: 대안 적용·되돌리기·stale 차단·월 경계·이전 확정본 보존', async ({ page }) => {
   await fillMember(page);
   await page.getByRole('button', { name: '초안 구성하기', exact: true }).click();

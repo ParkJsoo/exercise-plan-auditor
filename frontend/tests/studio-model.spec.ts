@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   addDays, applyAlternative, blankMember, editPlan, emptyPlan, filterSessions, finalizePlan, generatePlan,
   makeExercise, proposeAlternatives, restorePlan, reviewIsCurrent, reviewPlan, sessionMinutes, totals,
-  type Fact, type Member, type Plan, type Rehab, type Session,
+  type AlternativeRequest, type Fact, type Member, type Plan, type Rehab, type Session,
 } from "../src/studio/model";
 
 const confirmed = (value: string): Fact => ({ status: "confirmed", value, source: "합성 확인 기록", confirmedAt: "2026-12-11" });
@@ -182,6 +182,57 @@ test("세션과 주간 대안은 대상 밖을 보존하고 되돌리기는 새 
   const moved = applyAlternative(user, plan, weekOptions[0]);
   expect(totals(moved.sessions)).toEqual(totals(plan.sessions));
   expect(moved.sessions.slice(3)).toEqual(plan.sessions.slice(3));
+});
+
+test("유산소 연장 대안은 상한에 근접하도록 해당 회차의 시간만 바꾸고 미확인 상태를 보존한다", () => {
+  const user: Member = { ...member(), goal: "body_composition", minutes: 45, health: blankMember().health, restrictions: blankMember().restrictions };
+  const plan = generatePlan(user, "2026-12-11", 1);
+  const session = plan.sessions[0];
+  const request: AlternativeRequest = { scope: "session", objective: "extend_aerobic", sessionId: session.id,
+    reason: "가용 시간 활용", goal: "근력운동과 휴식 유지", targetMinutes: 50, maxAddedAerobicMinutes: 20 };
+  const [option] = proposeAlternatives(user, plan, request);
+  expect(option.changed).toContain("32.9 → 44.9분");
+  const changed = applyAlternative(user, plan, option);
+  expect(changed.sessions[0].exercises).toEqual(session.exercises.map(exercise =>
+    exercise.cardId === "walk" ? { ...exercise, minutes: 32 } : exercise));
+  expect(changed.sessions.slice(1)).toEqual(plan.sessions.slice(1));
+  expect(blockers(user, changed).map(finding => finding.memberField)).toEqual(["health", "restrictions"]);
+  expect(() => applyAlternative(user, plan, option, 1)).toThrow("다시 비교");
+  expect(proposeAlternatives(user, plan, { ...request, maxAddedAerobicMinutes: 3 })[0].changed).toContain("32.9 → 35.9분");
+  expect(proposeAlternatives(user, plan, { ...request, targetMinutes: 33.9 })[0].changed).toContain("32.9 → 33.9분");
+  expect(proposeAlternatives(user, plan, { ...request, targetMinutes: 33, maxAddedAerobicMinutes: 10 })).toEqual([]);
+});
+
+test("유산소 연장 대안은 확인된 활동 상한과 재활·제한·원문·실행량의 보류를 지킨다", () => {
+  const profile = { familiarResistanceIds: [], aerobicCardId: null, maxAerobicMinutes: 22, maxResistanceSets: null };
+  const user: Member = { ...member(), goal: "fitness", minutes: 45, trainingProfile: profile };
+  const plan = generatePlan(user, "2026-12-11", 1);
+  const session = plan.sessions[0];
+  const request: AlternativeRequest = { scope: "session", objective: "extend_aerobic", sessionId: session.id,
+    reason: "가용 시간 활용", goal: "동작 유지", targetMinutes: 45, maxAddedAerobicMinutes: 12 };
+  const [limited] = proposeAlternatives(user, plan, request);
+  expect(limited.changed).toContain("걷기 20 → 22분");
+  expect(proposeAlternatives({ ...user, trainingProfile: { ...profile, maxAerobicMinutes: 20 } }, plan, request)).toEqual([]);
+  expect(proposeAlternatives({ ...user, restrictions: confirmed("담당자 유산소 제한") }, plan, request)).toEqual([]);
+  expect(proposeAlternatives({ ...user, information: { ...user.information, status: "conflict" } }, plan, request)).toEqual([]);
+  expect(proposeAlternatives({ ...user, rehab: rehabMember().rehab }, plan, request)).toEqual([]);
+  expect(proposeAlternatives(user, { ...plan, sourceConfirmed: false }, request)).toEqual([]);
+  expect(proposeAlternatives(user, { ...plan, sourceText: "회차당 유산소는 20분까지만 합니다." }, request)).toEqual([]);
+  expect(proposeAlternatives(user, plan, { ...request, maxAddedAerobicMinutes: undefined })).toEqual([]);
+  const withoutAerobic = editPlan(plan, draft => { draft.sessions[0].exercises = session.exercises.filter(exercise => exercise.kind !== "aerobic"); });
+  expect(proposeAlternatives(user, withoutAerobic, request)).toEqual([]);
+  const twoAerobics = editPlan(plan, draft => { draft.sessions[0].exercises.push(makeExercise("walk")); });
+  expect(proposeAlternatives(user, twoAerobics, request)).toEqual([]);
+  const withoutRest = editPlan(plan, draft => { draft.sessions[0].exercises[0].restSeconds = null; });
+  expect(proposeAlternatives(user, withoutRest, request)).toEqual([]);
+  const customProgression = editPlan(plan, draft => { draft.progression = "유산소 총 20분을 넘기지 않습니다."; });
+  expect(proposeAlternatives(user, customProgression, request)).toEqual([]);
+  for (const field of ["instructions", "adjustment", "sourceQuote"] as const) {
+    const customAerobic = editPlan(plan, draft => {
+      draft.sessions[0].exercises.find(exercise => exercise.kind === "aerobic")![field] = "20분에 반드시 끝냅니다.";
+    });
+    expect(proposeAlternatives(user, customAerobic, request)).toEqual([]);
+  }
 });
 
 test("대안 요청 목적·이유가 없거나 가능한 후보가 없으면 조작된 후보를 반환하지 않는다", () => {
