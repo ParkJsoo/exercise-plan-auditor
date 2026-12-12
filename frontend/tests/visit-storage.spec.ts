@@ -1,0 +1,12 @@
+import { test,expect } from '@playwright/test';
+import { newVisit,finalizeVisit,reviewVisit } from '../src/studio/visitModel';
+import { writeVisit,readVisit,listVisits,type VisitRecord } from '../src/studio/visitStorage';
+import { WORKSPACE_STORAGE_KEY } from '../src/studio/storage';
+const local=():Storage=>{ const m=new Map<string,string>();return {get length(){return m.size;},key:i=>Array.from(m.keys())[i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>{m.set(k,v);},clear:()=>m.clear(),removeItem:k=>{m.delete(k);}}; };
+function example():VisitRecord{const d={...newVisit('2026-12-12'),reason:'결과 설명',question:'다음 확인 사항은?',nextCheck:'같은 조건인지 확인',summary:'함께 확인한 내용',professional:'합성',teachBack:'질문을 들음'};return {version:1,draft:d,entries:[{final:finalizeVisit(d,reviewVisit(d)),receipt:null}],handoffAt:null};}
+test('방문자별 보관, 별도 기간 계획 키 보존 및 오래된 탭 쓰기 거부',()=>{
+ const db=local();db.setItem(WORKSPACE_STORAGE_KEY,'기존 기간자료');const a=example(),b=example();const t=writeVisit(db,a,null);writeVisit(db,b,null);expect(listVisits(db).sort()).toEqual([a.draft.id,b.draft.id].sort());expect(db.getItem(WORKSPACE_STORAGE_KEY)).toBe('기존 기간자료');const restored=readVisit(db,a.draft.id).value;expect(restored.entries[0].final).toEqual(a.entries[0].final);expect(Object.isFrozen(restored.entries[0].final.draft)).toBe(true);restored.draft.summary='새로 확인';writeVisit(db,restored,t);expect(()=>writeVisit(db,a,t)).toThrow('다른 화면');expect(readVisit(db,a.draft.id).value.draft.summary).toBe('새로 확인');
+});
+test('타인 확정본·선택 내용 변조·확정보다 이른 전달 기록·원본 필드를 거절',()=>{
+ const db=local();const a=example();for(const mutate of [(x:VisitRecord)=>{x.entries[0].final.visitId=crypto.randomUUID();},(x:VisitRecord)=>{x.entries[0].final.draft.summary='다른 요점';},(x:VisitRecord)=>{x.entries[0].receipt={by:'합성',method:'paper',at:'2020-01-01T00:00:00.000Z'};},(x:VisitRecord)=>{Object.assign(x.draft,{originalImage:'미보관'});}]){const changed=structuredClone(a);mutate(changed);expect(()=>writeVisit(db,changed,null)).toThrow();expect(db.length).toBe(0);}
+});

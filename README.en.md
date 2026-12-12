@@ -91,3 +91,11 @@ npm --prefix frontend run test:e2e
 Browser tests start separate servers on API port 8014 and web port 5204. Override them with `STUDIO_TEST_API_PORT` and `STUDIO_TEST_WEB_PORT`. Set `AUDITOR_CHROME_PATH` to an installed Chrome executable to skip downloading Chromium.
 
 Software regression checks cover state/calendar consistency and synthetic tasks. Real professional workflows, recommendation quality, clinical outcomes, and actual body composition report accuracy require separate validation. Automatic recommendations for minors and rehabilitation-stage recommendations are unsupported. Narrative health restrictions are not automatically interpreted or cleared; professionals must adjust general drafts using confirmed load-selection procedures and observed responses.
+
+## Single-visit consultation and action guide
+
+Choose **1회 상담·실천 안내** on the start screen. No plan duration or member account is required. Record the reason for the visit and today's question, then confirm relevant information. Body composition data is optional; select only confirmed measurements relevant to the discussion. Discuss and select, edit, or hold individual actions with a reason. A concrete exercise requires confirmation of adult scope, activity and restrictions, dose, intensity, rest, and observed execution. When rehabilitation restrictions apply, the consultation can document questions for follow-up but cannot approve a specific exercise.
+
+Record the key points, follow-up questions, actual conversation, and professional before reviewing. Zero selected actions can yield an **explanation and follow-up guide**. An institutional handoff is recorded separately from ordinary guide delivery. Edit the current draft and review again to issue a revised guide; earlier versions remain available. Opening the print dialog does not mark a guide as delivered. Record the actual delivery method and reviewer separately.
+
+**이 상담 저장** saves each visit separately in the current browser. Starting the next visitor shows unsaved changes and undelivered guides before opening a blank visit. Originals and unconfirmed measurement entries are excluded. Explicitly saved visits can be reopened by their storage number. Period-plan records remain separate. There is no automatic conversion to a long-term plan or synchronization between devices.

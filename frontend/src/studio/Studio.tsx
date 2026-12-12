@@ -5,13 +5,22 @@ import { PlanEditor } from './PlanEditor';
 import { BodyInput, type BodyMeasurement } from './BodyInput';
 import { readPlanText } from './importer';
 import { saveWorkspace, loadWorkspace } from './storage';
+import { VisitStudio } from './VisitStudio';
 import './studio.css';
 
 type SavedPlan = { snapshot: FinalizedPlan; body: BodyMeasurement | null };
 const findingLabels = { conflict: '명시 조건과 충돌', unknown: '추가 확인 필요', unsupported: '지원 밖', option: '검토 선택지', clear: '검사 범위 내 확인' };
 const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
 
+type VisitContext = { member: Member; body: BodyMeasurement | null; bodyRevision: number };
 export function Studio() {
+  const seed = useRef<VisitContext | null>(null);
+  const [visiting, setVisiting] = useState(false);
+  useEffect(() => { if (visiting) seed.current = null; }, [visiting]);
+  return visiting ? <VisitStudio initialContext={seed.current ?? {}} onExit={() => setVisiting(false)} /> : <PlanStudio onVisit={context => { seed.current = context; setVisiting(true); }} />;
+}
+function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
+  const [switching, setSwitching] = useState(false);
   const [step, setStep] = useState<'start' | 'setup' | 'work' | 'output'>('start');
   const [mode, setMode] = useState<'new' | 'import'>('new');
   const [member, setMember] = useState<Member>(blankMember);
@@ -70,6 +79,11 @@ export function Studio() {
   const modifyBody = (next: BodyMeasurement | null) => { setBody(next); setBodyRevision(v => v + 1); setProfessionalChecked(false); };
   const attempt = (action: () => void) => { setError(''); setMessage(''); try { action(); } catch (e) { setError(e instanceof Error ? e.message : '작업을 완료하지 못했습니다. 입력을 유지했으니 다시 시도하세요.'); } };
   function changePlan(update: (draft: Plan) => void) { if (plan) { setPlan(editPlan(plan, update)); setProfessionalChecked(false); } }
+  function enterVisit() { onVisit(structuredClone({ member, body, bodyRevision })); }
+  function chooseVisit() {
+    if (canonical(member) !== canonical(blankMember()) || body || bodyDraftDirty || plan || finals.length || dirty) setSwitching(true);
+    else enterVisit();
+  }
   function begin(kind: 'new' | 'import') { setMode(kind); setStep('setup'); setError(''); }
   function compose(kind: 'generate' | 'manual' | 'read') {
     attempt(() => {
@@ -133,7 +147,7 @@ export function Studio() {
       <div className="studio-intro"><div><span className="eyebrow">CASE → PLAN → REVIEW</span><h1>{step === 'start' ? '회원의 상황에서 시작하는 계획' : step === 'setup' ? '확인한 정보가 계획의 기준이 됩니다' : step === 'output' ? '회원에게 전달할 계획' : '계획을 다듬고, 함께 검토하세요'}</h1><p>{step === 'start' ? '케이스를 바탕으로 만들거나, 이미 있는 계획을 가져와 비교·편집하세요.' : '한 계획의 일정·실행량·확인 상태를 연결합니다.'}</p></div><span className="muted">전문가 검토용 · 로컬 구성 규칙</span></div>
       <nav className="flow-steps" aria-label="계획 작성 단계">{([['start', '시작'], ['setup', '케이스·정보 확인'], ['work', '계획·대안·검토'], ['output', '회원용 확정본']] as const).map(([key, label], index) => <button key={key} aria-current={step === key ? 'step' : undefined} disabled={(key === 'work' && !plan) || (key === 'output' && !finals.length)} onClick={() => { setStep(key); setError(''); }}><span className="step-number">{index + 1}</span>{label}</button>)}</nav>
       {error && <p role="alert" className="studio-notice error">{error}</p>}{message && <p role="status" className="studio-notice">{message}</p>}
-      {step === 'start' && <><div className="start-paths"><button className="start-card" onClick={() => begin('new')}><span className="path-icon">＋</span><strong>케이스로 계획 만들기</strong><p>목표, 시간, 장비와 확인한 제한을 바탕으로 편집 가능한 초안을 만듭니다.</p><span className="arrow">→</span></button><button className="start-card" onClick={() => begin('import')}><span className="path-icon">≡</span><strong>기존 계획 검토하기</strong><p>원문을 대조하고 빠진 정보를 채워, 실제로 실행할 계획으로 다듬습니다.</p><span className="arrow">→</span></button></div><div className="scope-note">성인의 체력·체성분 관리·근력·근비대 목표, 담당자가 확인한 재활 허용 범위의 구성을 지원합니다. 생성값은 검토할 시작 옵션이며 회원의 능력이나 임상 안전성을 인증하지 않습니다.</div></>}
+      {step === 'start' && <><div className="start-paths"><button className="start-card" onClick={() => begin('new')}><span className="path-icon">＋</span><strong>케이스로 계획 만들기</strong><p>목표, 시간, 장비와 확인한 제한을 바탕으로 편집 가능한 초안을 만듭니다.</p><span className="arrow">→</span></button><button className="start-card" onClick={() => begin('import')}><span className="path-icon">≡</span><strong>기존 계획 검토하기</strong><p>원문을 대조하고 빠진 정보를 채워, 실제로 실행할 계획으로 다듬습니다.</p><span className="arrow">→</span></button><button className="start-card" onClick={chooseVisit}><span className="path-icon">◎</span><strong>1회 상담·실천 안내</strong><p>오늘의 질문을 확인하고 함께 고른 행동이나 더 확인할 내용을 안내문으로 전달합니다.</p><span className="arrow">→</span></button></div>{switching && <section className="studio-panel" aria-label="상담 전환 확인"><h2>현재 방문자의 상담으로 전환</h2><p>현재 회원 정보·건강 제한과 확인된 측정값을 상담에 가져옵니다. 현재 계획 화면을 닫으므로 보관하려는 계획과 확정본은 먼저 저장하세요. 확인 전 원본·입력은 가져오지 않습니다. 저장한 기간 계획은 유지됩니다.</p><div className="button-row"><button onClick={() => setSwitching(false)}>계획 화면 유지</button><button onClick={saveLocal}>현재 계획 먼저 저장</button><button onClick={enterVisit}>같은 방문자의 상담 시작</button></div></section>}<div className="scope-note">성인의 체력·체성분 관리·근력·근비대 목표, 담당자가 확인한 재활 허용 범위의 구성을 지원합니다. 생성값은 검토할 시작 옵션이며 회원의 능력이나 임상 안전성을 인증하지 않습니다.</div></>}
       {step === 'setup' && <PanelNavigation kind="setup" active={setupPanel} onChange={next => movePanel('setup', next)} items={[["member", "회원 정보"], ["prepare", "계획 준비"], ["body", "선택 자료"]]} />}
       <div hidden={step !== 'setup'} className="setup-grid"><section id="setup-member" tabIndex={-1} data-active={setupPanel === 'member'} className="studio-panel setup-task"><span className="eyebrow">01 · CASE INFORMATION</span><h2>케이스와 회원 정보</h2>{step === 'setup' && <MemberEditor member={member} onChange={modifyMember} />}<button className="compact-only primary" onClick={() => movePanel('setup', 'prepare')}>계획 준비로 이동</button></section><div className="setup-secondary"><section id="setup-prepare" tabIndex={-1} data-active={setupPanel === 'prepare'} className="studio-panel setup-task"><span className="eyebrow">02 · PLAN SETTINGS</span><h2>계획 준비</h2><div className="field-pair"><Field label="계획 시작일" type="date" value={startDate} onChange={setStartDate} /><Field label="계획 기간 (주)" type="number" min={1} max={8} value={weeks} onChange={v => setWeeks(Number(v))} /></div>
         <p className="muted">1~8주를 하나의 일정으로 구성합니다. 가까운 세션의 반응을 확인한 뒤 다음 구간을 편집하세요.</p>

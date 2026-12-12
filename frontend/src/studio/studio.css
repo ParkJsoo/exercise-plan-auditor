@@ -54,3 +54,4 @@
   .studio .start-card { padding:24px; }
 }
 @media print { .studio .task-navigation,.studio .save-state { display:none!important; } }
+@media(min-width:801px) { .studio .start-paths { max-width:1200px; grid-template-columns:repeat(3,minmax(0,1fr)); } }

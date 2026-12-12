@@ -191,3 +191,6 @@ export function loadWorkspace(storage: Storage): SavedWorkspace | null {
   catch { throw malformed(); }
   return decode(value);
 }
+
+// Consultation records use a separate key and schema but share the same bounded value decoders.
+export const storageSchema = { object, array, optional, nullable, enumeration, counter, number, boolean, text, short, string, member, body, confirmedMeasurement, deepFreeze, enforceSize };
