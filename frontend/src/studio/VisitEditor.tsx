@@ -14,7 +14,7 @@ import { Field, FactEditor, EquipmentEditor } from './MemberEditor';
 import { setupLabel, toolKeys } from './tools';
 import { CARDS, type Member } from './model';
 import {
-  applyVisitAlternative, createVisitAction, editVisit, proposeVisitAlternatives, suggestVisitActions,
+  applyVisitAlternative, createVisitAction, editVisit, proposeVisitAlternatives, suggestVisitActions, visitAerobicLimit,
   setVisitCheckType, VISIT_CHECK_TEMPLATES, type VisitAction, type VisitCheckType, type VisitDraft,
 } from './visitModel';
 import './visit.css';
@@ -50,6 +50,7 @@ function ActionForm({ action, index, onChange: commit, draft, onApply }: {
   const movement = everyday(action.cardId,action.title);
   const choices = CARDS.filter(c=>!everyday(c.id) || (!draft.member.rehab && draft.member.goal!=='rehab'));
   const timedCard = exercise && CARDS.find(card => card.id === action.cardId)?.kind === 'aerobic';
+  const aerobic = visitAerobicLimit(draft, action);
   const onChange = (patch: Partial<VisitAction>) => {
     if ('cardId' in patch || 'title' in patch && movement?.sideType) patch.sideDose=undefined;
     if ('equipment' in patch || 'cardId' in patch) patch.allocation=undefined;
@@ -109,7 +110,8 @@ function ActionForm({ action, index, onChange: commit, draft, onApply }: {
     {exercise && <fieldset><legend>운동 실행 조건</legend>
       <p className="visit-hint">운동 카드는 논의할 동작을 식별합니다. 기입한 운동량·강도·방법을 현장에서 확인하세요.</p>
       <label className="studio-field"><span>비교할 운동 카드</span><select aria-label="비교할 운동 카드" value={action.cardId} onChange={e => { const card = CARDS.find(c => c.id === e.target.value); onChange({ cardId: card?.id ?? '', title: card?.name ?? action.title, purpose: card?.purpose ?? action.purpose, equipment: card?.equipment ?? '', amount: '', minutes: null, intensity: '', rest: '', method: card && everyday(card.id) ? card.instructions : '', fieldCheck: '', status: 'candidate' }); }}><option value="">직접 작성 / 카드 미지정</option>{choices.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-      <div className="visit-pair"><Field label="필요 장비" value={action.equipment} onChange={equipment => onChange({ equipment })} />{!movement?.sideType && <Field label="행동에 드는 시간 (분)" type="number" min={1} value={action.minutes} onChange={v => onChange({ minutes: v === '' ? null : Number(v), ...(timedCard ? { amount: v === '' ? '' : `휴식 포함 총 ${v}분` } : {}) })} />}</div>
+      <div className="visit-pair"><Field label="필요 장비" value={action.equipment} onChange={equipment => onChange({ equipment })} />{!movement?.sideType && <Field label="행동에 드는 시간 (분)" type="number" min={0.1} step="any" value={action.minutes} onChange={v => onChange({ minutes: v === '' ? null : Number(v), ...(timedCard ? { amount: v === '' ? '' : `휴식 포함 총 ${v}분` } : {}) })} />}</div>
+      {aerobic && <p className="visit-hint" role="status">{aerobic.problem?.detail ?? aerobic.hint}</p>}
       {movement && !book && <p className="visit-hint">정보·측정에서 장소별 장비 관리를 시작하고 장소를 확인하세요. 도구를 쓰면 규격과 수량도 등록하세요.</p>}
       {book && <PlaceSelect book={book} label="실천 장비 장소" value={location} onChange={placeId=>onChange({placeId,where:'',allocation:undefined,backup:undefined})}/>}
       {movement?.sideType && <SideFields type={movement.sideType} dose={action.sideDose} onChange={sideDose=>onChange({
@@ -151,7 +153,7 @@ function ActionForm({ action, index, onChange: commit, draft, onApply }: {
     <Note label={exercise ? '조절·중단·재확인 조건' : '다시 확인할 조건'} value={action.adjustment} onChange={adjustment => onChange({ adjustment })} />
     {exercise && <details className="visit-alternatives"><summary>여건을 바꿔 대안 비교</summary>
       <label className="studio-field"><span>변경 이유</span><select aria-label="변경 이유" value={objective} onChange={e => { setObjective(e.target.value as typeof objective); reset(); }}><option value="time">시간 줄이기</option><option value="equipment">사용할 장비 바꾸기</option><option value="preference">선호하는 운동으로 바꾸기</option></select></label>
-      {objective === 'time' && <Field label="목표 시간 (분)" value={targetMinutes} type="number" min={1} onChange={v => { setTargetMinutes(v); reset(); }} />}
+      {objective === 'time' && <Field label="목표 시간 (분)" value={targetMinutes} type="number" min={0.1} step="any" onChange={v => { setTargetMinutes(v); reset(); }} />}
       {objective!=='time' && site?.items.some(loan) && <div className="visit-pair">
         <Field type="date" label="대여 대안 시작일" value={from || action.useFrom || ''} onChange={v=>{setFrom(v);reset();}} />
         {action.recurrence==='repeat' && <Field type="date" label="대여 대안 마지막 실천일" value={until || action.useUntil || ''} onChange={v=>{setUntil(v);reset();}} />}
@@ -208,6 +210,11 @@ export function VisitEditor({ draft, onChange, onBodyDraftChange, onReview }: {
         <details><summary>활동·경험·실천 여건</summary>
           <div className="visit-pair"><Field label="나이 (선택)" type="number" value={draft.member.age} min={0} max={120} onChange={v => member({ age: v === '' ? null : Number(v) }, true)} />
             <Field label="가능 시간 (분)" type="number" min={1} value={draft.member.minutes} onChange={v => member({ minutes: v === '' ? null : Number(v) }, true)} /></div>
+          <Field label="회당 유산소 시간 상한 (분, 선택)" type="number" min={0.1} max={240} step="any" value={draft.member.trainingProfile?.maxAerobicMinutes ?? null}
+            onChange={v => member({ trainingProfile: {
+              ...(draft.member.trainingProfile ?? { familiarResistanceIds: [], aerobicCardId: null, maxResistanceSets: null }),
+              maxAerobicMinutes: v === '' ? null : Number(v),
+            } }, true)} />
           <Field label="현재 활동" value={draft.member.activity} onChange={activity => member({ activity }, true)} />
           <Field label="운동 경험·확인한 기능" value={draft.member.experience} onChange={experience => member({ experience }, true)} />
           <Field label="가능한 장소" value={draft.place} onChange={v => field('place', v)} /><Field label="선호·실천이 어려운 점" value={draft.preference} onChange={v => field('preference', v)} />

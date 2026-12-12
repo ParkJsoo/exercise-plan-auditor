@@ -589,3 +589,27 @@ test('TUG · 같은 방문자 전환 시 작성 중인 검사도 상담에 이�
   await expect(field(page,'TUG 실측 시간 (초)')).toHaveValue('15.30');
   await by(page,'이 상담 저장').click();await expect(page.locator('.visit-save')).toContainText('새 변경이 없습니다');
 });
+
+test('유산소 상한 · 케이스에서 온 5분 상한을 넘는 8분 걷기는 수정 후 다시 합의해야 한다',async({page},info)=>{
+  page.setDefaultTimeout(5000);await page.goto('/');await page.getByRole('button',{name:/케이스로 계획 만들기/}).click();
+  const f=(n:string)=>field(page,n),click=(n:string)=>by(page,n).click();
+  for(const [name,v] of Object.entries({'실제 나이':'36','주당 가능 횟수':'3','회당 가능 시간 (분)':'45','운동 경험·수행 가능한 동작':'합성 걷기 확인','현재 활동·확인한 기능':'합성 주 3회 걷기'}))await f(name).fill(v);
+  await page.getByText('확인한 동작과 시작 분량 (선택)',{exact:true}).click();
+  await f('현재 수행을 확인한 유산소 운동 (선택)').selectOption('walk');
+  await f('확인한 회당 유산소 시간 상한 (분, 선택)').fill('5');
+  for(const n of ['기본 정보·환경','현재 증상·건강 확인','운동 제한']){
+    await f('확인 상태 · '+n).selectOption(n==='기본 정보·환경'?'confirmed':'not_applicable');
+    await f('출처 · '+n).fill('합성 확인');await f('확인일 · '+n).fill('2026-12-11');
+  }
+  await f('내용 · 기본 정보·환경').fill('합성 장비 확인');await click('1 시작');
+  await page.getByRole('button',{name:/1회 상담·실천 안내/}).click();await click('같은 방문자의 상담 시작');
+  await intro(page);await pane(page,'행동 선택');await click('운동 행동 직접 추가');await f('비교할 운동 카드').selectOption('walk');
+  for(const [n,v] of Object.entries({'언제 시작할지':'퇴근 후','어디서 할지':'실내 복도','구체적인 시작 방법':'8분 연속 걷기','행동에 드는 시간 (분)':'8','강도와 척도':'대화 가능','휴식 방법':'계획된 휴식 없음','여건이 어려울 때의 대안':'보류하고 다시 확인','조절·중단·재확인 조건':'불편하면 중단','현장 수행 확인':'합성 확인'}))await f(n).fill(v);
+  await f('선택 상태').selectOption('selected');await notes(page);await click('현재 상담 내용 검토');
+  await page.getByRole('checkbox',{name:/상담자로서 요점/}).check();await expect(by(page,'방문자 안내문 확정')).toBeDisabled();
+  const issue=page.getByRole('status').filter({hasText:/상한 5분/});await expect(issue).toBeVisible();await issue.evaluate(e=>e.scrollIntoView({block:'center'}));
+  await page.screenshot({path:info.outputPath('visit.png')});
+  await click('상담 내용 수정');await pane(page,'행동 선택');await f('구체적인 시작 방법').fill('확인한 복도에서 걷기');
+  await f('행동에 드는 시간 (분)').fill('5');await f('현장 수행 확인').fill('합성 재확인');await f('선택 상태').selectOption('selected');
+  await pane(page,'검토 준비');await finish(page);
+});

@@ -20,6 +20,53 @@ function walk(d: VisitDraft): VisitAction {
 }
 const blocking = (d: VisitDraft) => reviewVisit(d).findings.filter(f => f.blocking);
 
+test('같은 방문자의 회당 유산소 상한은 연속 실행과 휴식 포함 총시간을 구분한다', () => {
+  const d = adult();
+  d.member = newVisit(date, { member: { ...d.member, minutes: 30, trainingProfile: {
+    familiarResistanceIds: [], aerobicCardId: 'walk', maxResistanceSets: null, maxAerobicMinutes: 5,
+  } } }).member;
+  const action = { ...walk(d), amount: '휴식 포함 총 8분', minutes: 8, method: '8분 연속 걷기', rest: '없음' };
+  d.actions = [action];
+  expect(blocking(d)).toContainEqual(expect.objectContaining({ status: 'conflict', detail: expect.stringContaining('상한 5분'), actionId: action.id }));
+  expect(() => finalizeVisit(d,reviewVisit(d))).toThrow();
+  action.method = '복도에서 천천히 걷기'; action.rest = '필요할 때 멈춰 쉬기';
+  expect(blocking(d)).toContainEqual(expect.objectContaining({ status: 'unknown', detail: expect.stringContaining('상한 5분') }));
+  expect(proposeVisitAlternatives(d,action.id,{objective:'time',targetMinutes:6})).toHaveLength(0);
+  const [alt] = proposeVisitAlternatives(d,action.id,{objective:'time',targetMinutes:5});
+  expect(applyVisitAlternative(d,alt).actions[0]).toMatchObject({status:'candidate', minutes:5, fieldCheck:''});
+  action.status = 'held'; action.holdReason = '실제 활동 시간을 먼저 확인';
+  expect(finalizeVisit(d,reviewVisit(d))).toMatchObject({ kind:'explanation', selected:[] });
+  action.status = 'selected'; action.minutes = 5; action.amount = '휴식 포함 총 5분';
+  expect(blocking(d)).toEqual([]);
+  const revised = editVisit(d, v => { v.member.trainingProfile!.maxAerobicMinutes = 4; });
+  expect(revised.actions[0]).toMatchObject({ status: 'candidate', fieldCheck: '' });
+  action.method = '연속 8분 걷기는 금지';
+  expect(blocking(d)).toContainEqual(expect.objectContaining({ status: 'unknown', detail: expect.stringContaining('제한인지') }));
+  action.cardId = ''; action.method = '연속 8분 걷기';
+  expect(blocking(d).some(f => f.status === 'conflict')).toBe(true);
+  d.member.information.status = 'unknown';
+  expect(blocking(d).every(f => f.status === 'unknown')).toBe(true);
+});
+
+test('소요 시간만 단축하고 실행 방법·휴식·실행량에 남겨 둔 긴 시간은 다시 선택해도 확정되지 않는다', () => {
+  const d = adult();
+  d.member.trainingProfile = { familiarResistanceIds: [], aerobicCardId: null, maxResistanceSets: null, maxAerobicMinutes: 5 };
+  const base = { ...walk(d), minutes: 5, amount: '휴식 포함 총 5분', rest: '휴식 없음' };
+  for (const patch of [
+    { method: '복도에서 8분 걷기' }, { method: '걷기 8분간 진행' }, { method: '8분 동안 연속 걷기' },
+    { rest: '8분 쉬기' }, { amount: '8분 걷기' }, { method: '480초 걷기' }, { method: '연속 5분 30초 걷기' },
+  ]) {
+    d.actions = [{ ...base, ...patch }];
+    expect(blocking(d)).toContainEqual(expect.objectContaining({status:'conflict',actionId:base.id}));
+    expect(() => finalizeVisit(d,reviewVisit(d))).toThrow();
+  }
+  d.actions = [{ ...base, method: '8분 걷기 금지' }];
+  expect(blocking(d)).toContainEqual(expect.objectContaining({status:'unknown',actionId:base.id}));
+  expect(() => finalizeVisit(d,reviewVisit(d))).toThrow();
+  d.actions = [{ ...base, method: '복도에서 4분 60초 걷기' }];
+  expect(blocking(d)).toEqual([]);
+});
+
 test('미래 상담일은 검토·확정에서 막고 한국시간 자정이 지나면 같은 날짜를 확정할 수 있다', () => {
   const d = { ...explanation(), date: '2026-12-13' };
   const before = new Date('2026-12-12T14:59:59Z');
