@@ -8,7 +8,7 @@ import { dayName } from '../src/studio/pdfPlan';
 import { guideDose } from '../src/studio/pdfGuide';
 import fontkit from '@pdf-lib/fontkit';
 import { handoutFontOptions, renderHandout } from '../src/studio/handoutRender';
-import { blankMember, finalizePlan, generatePlan, reviewPlan, type Fact } from '../src/studio/model';
+import { blankMember, editPlan, finalizePlan, generatePlan, makeExercise, reviewPlan, type Fact } from '../src/studio/model';
 import { finalizeVisit, newVisit, reviewVisit, createVisitAction, setVisitCheckType, type VisitAction } from '../src/studio/visitModel';
 
 const date = '2026-12-12';
@@ -170,7 +170,12 @@ test('장비 설정이 있는 근력 회차는 사용한 조건만 해당 운동
   const m = { ...member(), goal: 'strength' as const, daysPerWeek: 3, equipment: ['스텝박스','메디슨볼','밴드','바벨'],
     tools: { stepCm: 10, stepSupport: '오른쪽 난간', ballKg: 1.5, barKg: 15, bandGrade: 'A형 약', bandAnchor: '가슴 높이 전용 고리' },
     trainingProfile: { familiarResistanceIds: ['step-up','barbell-rdl','ball-squat'], aerobicCardId: null, maxAerobicMinutes: null, maxResistanceSets: null } };
-  const p = generatePlan(m, '2026-12-14', 1);
+  const draft = generatePlan(m, '2026-12-14', 1);
+  expect(draft.sessions.map(s=>s.exercises[1].cardId)).toEqual(['step-up','barbell-rdl','step-up']);
+  // Strength drafts repeat the reference movement. Change just the final session before printing.
+  const p = editPlan(draft, current => {
+    current.sessions[2].exercises[1] = makeExercise('ball-squat',m.tools);
+  });
   const h = projectPlan(finalizePlan(m,p,reviewPlan(m,p),'합성 확인자'),null,1);
   const sessions = h.plan!.sessions;
   expect(sessions.map(s => s.rows[1].setup)).toEqual(['높이 10 cm · 지지 방법 오른쪽 난간','바 포함 15 kg','공 1.5 kg']);
