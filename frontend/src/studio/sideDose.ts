@@ -1,0 +1,82 @@
+// A row is one uninterrupted series of sets. Both arms together count once.
+// Enter switching, positioning, and assistance once for the whole movement.
+export type SideType = 'knee' | 'steps' | 'row' | 'wall';
+export type Mode = 'left' | 'right' | 'leftFirst' | 'rightFirst' | 'together';
+export type Side = 'left' | 'right' | 'both';
+export type SideRow = { sets:number|null; reps:number|null; hold:number|null };
+export type SideDose = {
+  mode?: Mode; left?:SideRow; right?:SideRow; both?:SideRow;
+  motion?:number|null; rest?:number|null; transition?:number|null; assistance?:number|null;
+  position?:string;
+};
+export const modes: Record<Mode,Side[]> = {
+  left:['left'], right:['right'], leftFirst:['left','right'], rightFirst:['right','left'], together:['both'],
+};
+export const sideLabels = {left:'왼쪽',right:'오른쪽',both:'양팔 동시'};
+export const timeLabels = {
+  motion:'1회 동작 시간 (유지 제외, 초)', rest:'같은 쪽 세트 사이 휴식 (초)',
+  transition:'준비·이동·좌우 전환 합계 (초)', assistance:'추가 보조 시간 합계 (초)',
+};
+export const sideFields = {
+  mode:'수행 방식', left:'왼쪽 실행량', right:'오른쪽 실행량', both:'양팔 동시 실행량',
+  position:'착용 위치·도달 범위', ...timeLabels,
+};
+type Problem = {field:keyof typeof sideFields; status:'unknown'|'conflict'|'unsupported'; message:string};
+export function sides(dose?:SideDose):Side[] {
+  return dose?.mode && Object.hasOwn(modes,dose.mode) ? modes[dose.mode] : [];
+}
+export const secondsLabel = (n:number) => n<60 ? n+'초' :
+  Math.floor(n/60)+'분'+(n%60 ? ' '+n%60+'초' : '');
+export const unit = (type:SideType) => type==='steps' ? '걸음' : '회';
+export const rowLabel = (type:SideType,side:Side) => sideLabels[side]+(type==='steps'?' 방향':'');
+const timeKeys = Object.keys(timeLabels) as (keyof typeof timeLabels)[];
+const valid = (n:number|null|undefined,min:number):n is number =>
+  n!=null && Number.isSafeInteger(n) && n>=min;
+
+export function measureDose(type:SideType, dose:SideDose={}) {
+  const issues:Problem[]=[];
+  const rows=sides(dose);
+  const quantity=unit(type);
+  const check=(field:Problem['field'],value:number|null|undefined,label:string,min:number)=>{
+    if (!valid(value,min)) issues.push({field,status:value==null?'unknown':'conflict',
+      message:label+'에 '+min+' 이상의 정수를 입력하세요.'});
+  };
+  if (!rows.length) issues.push({field:'mode',status:'unknown',message:'수행할 쪽과 순서를 선택하세요.'});
+  if (dose.mode==='together' && type!=='wall')
+    issues.push({field:'mode',status:'unsupported',message:'이 동작은 양쪽 동시 수행을 지원하지 않습니다.'});
+  for (const side of ['left','right','both'] as const) {
+    if (!rows.includes(side) && dose[side])
+      issues.push({field:'mode',status:'conflict',message:'선택한 방식과 다른 쪽의 실행량이 남아 있습니다. 방식을 다시 선택하세요.'});
+  }
+  let sets=0, count=0, hold=0, pauses=0;
+  const amounts:string[]=[];
+  for (const side of rows) {
+    const row=dose[side];
+    const name=rowLabel(type,side);
+    check(side,row?.sets,name+' 세트',1);
+    check(side,row?.reps,name+(type==='steps'?' 걸음 수':' 반복 수'),1);
+    check(side,row?.hold,name+' 매 '+quantity+' 유지 시간',0);
+    const n=(row?.sets??0)*(row?.reps??0);
+    count+=n;
+    hold+=n*(row?.hold??0);
+    sets+=row?.sets??0;
+    pauses+=Math.max(0,(row?.sets??0)-1);
+    amounts.push(name+' '+(row?.sets??'?')+'세트 × '+(row?.reps??'?')+quantity);
+  }
+  for (const key of timeKeys) check(key,dose[key],timeLabels[key],key==='motion'?1:0);
+  const rest=pauses*(dose.rest??0);
+  const active=count*(dose.motion??0);
+  const total=active+hold+rest+(dose.transition??0)+(dose.assistance??0);
+  if (!issues.length && !Number.isSafeInteger(total))
+    issues.push({field:'mode',status:'unsupported',message:'시간 계산 범위를 초과했습니다. 실행량과 시간을 확인하세요.'});
+  const ready=!issues.length;
+  const seconds=ready ? total : null;
+  const summary=amounts.join('\n');
+  const timing=ready ? [
+    '1'+quantity+' 동작 '+dose.motion+'초',
+    ...rows.map(side=>rowLabel(type,side)+' 1'+quantity+' 유지 '+dose[side]!.hold+'초'),
+    '준비·이동·전환 '+dose.transition+'초','추가 보조 '+dose.assistance+'초',
+  ].join(' · ') : '';
+  return {issues,seconds,summary,timing,sets:ready?sets:null,count:ready?count:null,
+    breakdown:ready ? {active,hold,rest} : null};
+}
