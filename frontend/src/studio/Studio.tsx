@@ -6,6 +6,8 @@ import { BodyInput, type BodyMeasurement } from './BodyInput';
 import { readPlanText } from './importer';
 import { saveWorkspace, loadWorkspace } from './storage';
 import { VisitStudio } from './VisitStudio';
+import { HandoutActions, HandoutContent } from './Handout';
+import { projectPlan } from './handoutDocument';
 import './studio.css';
 
 type SavedPlan = { snapshot: FinalizedPlan; body: BodyMeasurement | null };
@@ -168,7 +170,7 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
           {review && <><p className="muted">{review.policyVersion} · {new Date(review.reviewedAt).toLocaleString('ko-KR')}</p><ul className="review-findings">{review.findings.map(f => <li key={f.id}><span className="finding-type">{findingLabels[f.status]}{f.blocking ? ' · 확정 전 해결' : ''}</span><p><strong>{f.title}</strong></p><p>{f.detail}</p>{(f.sessionId || f.blocking) && <button onClick={() => navigateFinding(f)}>{f.sessionId ? '해당 세션 보기' : f.memberField ? '회원 조건 확인하기' : '계획 항목 확인하기'}</button>}</li>)}</ul></>}
           <div className="confirmation-form"><h3>전문가 확정</h3><Field label="계획 확인자" value={confirmedBy} onChange={setConfirmedBy} /><label className="check-line"><input type="checkbox" checked={professionalChecked} onChange={e => setProfessionalChecked(e.target.checked)} />실행량·제한·부하 결정 방법과 다음 확인 시점을 검토했습니다</label><button className="primary" style={{ marginTop: 15 }} disabled={!current || blockers.length > 0 || !professionalChecked || !confirmedBy.trim()} onClick={finish}>회원용 계획 확정</button><p className="muted">{!current ? '현재 버전의 검토가 필요합니다.' : blockers.length ? `해결할 필수 항목 ${blockers.length}개가 남았습니다.` : '전문가 확인 후 당시 계획을 별도 확정본으로 보존합니다.'}</p></div>
         </aside></div>}
-      {step === 'output' && output && <><div className="saved-versions no-print">{finals.map((item, i) => <button key={item.snapshot.id} aria-pressed={item.snapshot.id === shownFinal} onClick={() => setShownFinal(item.snapshot.id)}>확정본 {i + 1} · v{item.snapshot.plan.revision}</button>)}<button onClick={() => { setStep(plan ? 'work' : 'setup'); setWorkPanel('plan'); setSetupPanel('prepare'); setMessage('기존 확정본은 유지됩니다. 현재 초안을 수정하거나 새로 구성한 뒤 다시 검토·확정하세요.'); }}>{plan ? '초안 이어서 편집' : '새 초안 준비하기'}</button><button className="primary" onClick={() => window.print()}>선택 확정본 인쇄 / PDF</button></div><MemberOutput saved={output} /></>}
+      {step === 'output' && output && <><div className="saved-versions no-print">{finals.map((item, i) => <button key={item.snapshot.id} aria-pressed={item.snapshot.id === shownFinal} onClick={() => setShownFinal(item.snapshot.id)}>확정본 {i + 1} · v{item.snapshot.plan.revision}</button>)}<button onClick={() => { setStep(plan ? 'work' : 'setup'); setWorkPanel('plan'); setSetupPanel('prepare'); setMessage('기존 확정본은 유지됩니다. 현재 초안을 수정하거나 새로 구성한 뒤 다시 검토·확정하세요.'); }}>{plan ? '초안 이어서 편집' : '새 초안 준비하기'}</button><HandoutActions key={output.snapshot.id} download={async signal=>(await import('./handoutPdf')).downloadPlanPdf(output.snapshot,output.body,finals.indexOf(output)+1,signal)}/></div><article className="member-output"><HandoutContent document={projectPlan(output.snapshot,output.body,finals.indexOf(output)+1)} caption="회원용 운동계획서"/></article></>}
       {step !== 'start' && <div className="save-state no-print"><span>{bodyDraftDirty ? '선택 자료에 확인 전 입력이 있습니다. 원본·확인 전 입력은 작업 저장에 포함되지 않습니다.' : dirty ? '저장하지 않은 변경이 있습니다' : '현재 초안·확인값은 저장 이후 변경 없음'}</span><button onClick={saveLocal}>작업 저장</button></div>}
       <footer className="studio-footer no-print"><div><p>기본은 메모리 작업입니다. 기기·브라우저 간 자동 동기화는 지원하지 않습니다. 저장을 누르면 회원 정보·계획·확정 이력·확인값을 이 브라우저에 보관합니다. 결과지 원본은 저장하지 않습니다.</p><p>공용 기기에서는 저장하지 마세요. 불러오기는 현재 초안을 저장본으로 교체하며, 저장 데이터는 브라우저의 이 사이트 데이터 삭제로 제거할 수 있습니다.</p></div><div className="button-row"><button onClick={saveLocal}>이 기기에 작업 저장</button><button onClick={restoreLocal}>저장한 작업 불러오기</button></div></footer>
     </div>
@@ -177,16 +179,4 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
 
 function PanelNavigation({ kind, active, items, onChange }: { kind: string; active: string; items: [string, string][]; onChange: (value: string) => void }) {
   return <nav className="task-navigation compact-only no-print" aria-label={kind === 'setup' ? '정보 입력 이동' : '작업 패널 이동'}>{items.map(([id, label]) => <button key={id} aria-controls={`${kind}-${id}`} aria-current={active === id ? 'true' : undefined} onClick={() => onChange(id)}>{label}</button>)}</nav>;
-}
-
-function MemberOutput({ saved }: { saved: SavedPlan }) {
-  const { snapshot, body } = saved;
-  const p = snapshot.plan;
-  return <article className="member-output"><div className="output-heading"><div><span className="eyebrow">YOUR EXERCISE PLAN</span><h2>{goals[p.goal]} 운동계획</h2><p>{p.startDate} 시작 · {p.weeks}주 · {p.timezone}</p></div><div className="output-meta">전문가 확정 · v{p.revision}<br />확인자 {snapshot.confirmedBy}<br />{new Date(snapshot.confirmedAt).toLocaleString('ko-KR')}<br />{snapshot.review.policyVersion}</div></div>
-    <p><strong>다음 확인</strong> · {p.checkpoint}</p><p>{p.progression}</p>
-    {snapshot.member.rehab && <div className="scope-note">프로토콜 {snapshot.member.rehab.protocol} · {snapshot.member.rehab.version}<br />확인 단계: {snapshot.member.rehab.stage}<br />허용 범위: {snapshot.member.rehab.restrictions}<br />출처: {snapshot.member.rehab.source} · 확인자 {snapshot.member.rehab.confirmedBy}</div>}
-    {body && <p className="output-meta">선택 체성분 참고: {body.measuredOn} 측정 · {body.values.map(v => `${v.metric} ${v.value}${v.unit}`).join(', ')} · 기기: {body.device || '미확인'} · 측정 조건·다음 비교 참고: {body.conditions || '미확인 — 비교 전 확인 필요'} · 확인자 {body.confirmedBy}. 원본 미보관. 변화 해석은 측정 조건 확인 후 진행합니다.</p>}
-    {[...p.sessions].sort((a, b) => a.date.localeCompare(b.date)).map(session => <section key={session.id} className="output-session"><h3>{session.date} · {session.title} <small>예상 약 {Math.ceil(sessionMinutes(session))}분</small></h3>{session.exercises.map((ex, i) => <div key={ex.id} className="output-exercise"><strong>{i + 1}. {ex.name}</strong><p>{ex.kind === 'resistance' ? `${ex.sets}세트 × ${ex.reps}회` : `${ex.minutes}분`} · 휴식 {ex.restSeconds}초 · {ex.equipment}</p><p>목적: {ex.purpose} / 강도: {ex.intensity}</p><p>{ex.instructions}</p><p>부하 결정: {ex.load}</p><p>조절·중단: {ex.adjustment}</p></div>)}</section>)}
-    <p className="output-meta">세션 시간은 반복당 3초, 세트 사이 휴식, 운동 간 전환 30초를 포함한 추정입니다. 실제 수행 속도에 따라 달라집니다. 이 문서는 확인된 조건에 대한 실행 계획이며 임상 안전성이나 운동 효과의 인증서가 아닙니다.</p>
-  </article>;
 }

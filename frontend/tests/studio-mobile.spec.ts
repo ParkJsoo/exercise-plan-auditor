@@ -69,6 +69,10 @@ for (const width of [360, 390, 768, 1024]) for (const mode of ['new', 'import'] 
     await page.getByRole('checkbox', { name: /실행량·제한·부하/ }).check();
     await page.getByRole('button', { name: '회원용 계획 확정', exact: true }).click();
     await expect(page.locator('.member-output')).toContainText('합성 최종 수정');
+    if (mode==='new' && (width===390 || width===768)) {
+      const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button',{name:'PDF 파일 받기',exact:true}).click()]);
+      expect(await file.failure()).toBeNull();
+    }
     await noOverflow(page);
     await page.emulateMedia({ media: 'print' });
     await expect(page.locator('.member-output')).toBeVisible();

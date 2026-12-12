@@ -13,8 +13,12 @@ for(const width of [390,768,1360])test(`${width}px 상담: 행동 일부 선택�
   await by(page,'운동 행동 직접 추가').click();const held=page.getByRole('article',{name:'행동 2 편집'});await held.getByLabel('행동 이름').fill('추가 동작');await held.getByLabel('선택 상태').selectOption('held');await held.getByLabel('보류 이유와 필요한 확인').fill('현장 수행을 확인하지 못해 보류합니다.');
   await notes(page);await finish(page); const guide=page.locator('.visit-guide');await expect(guide).toContainText('함께 정한 실천 안내');await expect(guide.locator('.guide-action')).toHaveCount(1);await expect(guide.locator('.guide-action')).not.toContainText('추가 동작');await expect(guide).toContainText('실행 보류 · 추가 동작');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  if(width===390 || width===768){
+    const [file]=await Promise.all([page.waitForEvent('download'),by(page,'PDF 파일 받기').click()]);
+    expect(await file.failure()).toBeNull();await expect(by(page,'안내문 1판 · 미전달')).toBeVisible();
+  }
   if(width===1360){await page.pdf({path:resolve(process.cwd(),'../.cache/visit-synthetic-guide.pdf'),format:'A4',preferCSSPageSize:true,printBackground:true});}
-  await page.evaluate(()=>{window.print=()=>{};});await by(page,'선택 안내문 인쇄 / PDF').click();await expect(by(page,'안내문 1판 · 미전달')).toBeVisible();
+  await page.evaluate(()=>{window.print=()=>{};});await by(page,'인쇄').click();await expect(by(page,'안내문 1판 · 미전달')).toBeVisible();
   await field(page,'실제 전달 방식').selectOption('screen');await field(page,'전달 확인자').fill('합성 상담자');await by(page,'실제 전달 확인 기록').click();await expect(by(page,'안내문 1판 · 전달 확인')).toBeVisible();
 });
 
@@ -34,4 +38,20 @@ test('현장 인계는 일반 종결·전달을 차단하며 저장 실패에서
 test('기간 작업의 기존 재활 제한 유지·현장 인계 확인 중 배경 변경 금지',async({page})=>{
   await page.goto('/');await page.getByRole('button',{name:/케이스로 계획 만들기/}).click();await by(page,'재활 허용 범위 입력').click();await field(page,'프로토콜·수술/상태').fill('합성 제한표');await by(page,'1 시작').click();await page.getByRole('button',{name:/1회 상담·실천 안내/}).click();await by(page,'현재 계획 먼저 저장').click();await by(page,'같은 방문자의 상담 시작').click();await intro(page);await pane(page,'정보·측정');await page.getByText('불편·건강 상태와 운동 제한',{exact:true}).click();await expect(page.getByText(/유지한 재활 정보:/)).toContainText('합성 제한표');await notes(page);
   await by(page,'다음 방문자 시작').click();await expect(page.getByRole('checkbox',{name:/담당자가 현장 대응 필요/})).toHaveCount(0);await by(page,'현재 상담 유지').click();await finish(page);await expect(page.locator('.visit-guide')).not.toContainText('합성 제한표');
+});
+
+test('이전 방문자의 PDF가 늦게 준비되어도 새 상담 화면에서 내려받지 않는다',async({page})=>{
+  await begin(page);await intro(page);await field(page,'상담일').fill('2026-12-12');await notes(page);await finish(page);
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  await page.route(/\/assets\/handoutPdf-[^/]+\.js$/,async route=>{await gate;await route.continue();},{times:1});
+  const waiting=page.waitForRequest(/\/assets\/handoutPdf-[^/]+\.js$/);
+  const downloads:string[]=[];page.on('download',d=>downloads.push(d.suggestedFilename()));
+  await by(page,'PDF 파일 받기').click();await waiting;
+  await by(page,'다음 방문자 시작').click();await by(page,'현재 화면 닫고 전환').click();
+  const deliveredModule=page.waitForResponse(/\/assets\/handoutPdf-[^/]+\.js$/);
+  release();await (await deliveredModule).finished();
+  await intro(page);await notes(page);await field(page,'상담일').fill('2026-12-13');await finish(page);expect(downloads).toEqual([]);
+  const [newFile]=await Promise.all([page.waitForEvent('download'),by(page,'PDF 파일 받기').click()]);
+  expect(await newFile.failure()).toBeNull();expect(downloads).toEqual(['상담안내문_2026-12-13_1판.pdf']);
 });

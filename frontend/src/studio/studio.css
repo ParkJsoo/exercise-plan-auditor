@@ -55,3 +55,12 @@
 }
 @media print { .studio .task-navigation,.studio .save-state { display:none!important; } }
 @media(min-width:801px) { .studio .start-paths { max-width:1200px; grid-template-columns:repeat(3,minmax(0,1fr)); } }
+
+.handout-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.handout-actions p { flex-basis:100%; margin:0; overflow-wrap:anywhere; }
+.handout-heading { padding-bottom:14px; border-bottom:2px solid #34644c; }
+.handout-heading h1 { font-size:clamp(22px,4vw,34px); margin:.25em 0; }
+.handout-section { margin:20px 0; overflow-wrap:anywhere; }
+.handout-section h2 { font-size:18px; margin:0 0 8px; }
+.handout-section p { white-space:pre-wrap; margin:5px 0; }
+@media print { .handout-break { break-before:page; } .handout-section h2 { break-after:avoid; } .handout-section p { orphans:2; widows:2; } }
