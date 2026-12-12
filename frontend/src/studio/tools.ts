@@ -1,7 +1,9 @@
+import { dome, facilityChoices } from './facility';
 import { anchor, mounts, trainer } from './suspension';
 
 // Settings for one equipment specification. Never infer resistance from a colour.
 export type ToolSettings = {
+  domeModel?:string; surface?:string;
   trainerModel?:string; anchorSite?:string; anchorMount?:string; anchorRecord?:string;
   padWidth?:number|null; padDepth?:number|null; padThickness?:number|null;
   gripSpan?:string; gripGrade?:string;
@@ -16,6 +18,7 @@ export type ToolSettings = {
   ballKg?: number | null; barKg?: number | null;
 };
 export const TOOL_LABELS = {
+  domeModel:'균형기구 모델',surface:'위로 향한 면',
   trainerModel:'서스펜션 제품 모델', anchorSite:'시설 내 고정점 위치·번호', anchorMount:'전용 고정점 연결 방식', anchorRecord:'시설 점검 근거 (내부 기록)',
   padWidth:'패드 가로 (cm)', padDepth:'패드 세로 (cm)', padThickness:'패드 두께 (cm)',
   gripSpan:'악력기 시작 간격 (단계 또는 길이와 단위)', gripGrade:'악력기 사용할 저항 설정',
@@ -33,6 +36,7 @@ export const TOOL_LABELS = {
 export type ToolKey = keyof ToolSettings;
 export function toolKeys(equipment: string): ToolKey[] {
   switch (equipment) {
+    case dome: return ['domeModel','surface'];
     case trainer: return ['trainerModel'];
     case anchor: return ['anchorSite','anchorMount','anchorRecord'];
     case '밸런스 패드': return ['padWidth','padDepth','padThickness'];
@@ -62,6 +66,7 @@ export function gripRange(value?:string) {
 export function missingSettings(equipment: string, settings?: ToolSettings) {
   return toolKeys(equipment).filter(key => {
     const value = settings?.[key];
+    if (key in facilityChoices) return !facilityChoices[key as keyof typeof facilityChoices].includes(String(value));
     if (key==='anchorMount' && !mounts.includes(String(value))) return true;
     if ((key==='gripGrade' || key==='gripSpan') && typeof value==='string' && gripRange(value)) return true;
     return isNumericToolKey(key) ? typeof value !== 'number' || !Number.isFinite(value) || value <= 0
@@ -79,6 +84,7 @@ export function differentSettings(equipment: string, planned?: ToolSettings, ava
 export function setupLabel(equipment: string, settings?: ToolSettings): string {
   if (!settings || missingSettings(equipment, settings).length) return '';
   switch (equipment) {
+    case dome: return settings.domeModel+' · '+settings.surface;
     case trainer: return settings.trainerModel!;
     // Inspection evidence stays in local records, never in the member-facing label.
     case anchor: return settings.anchorSite+' · '+settings.anchorMount;

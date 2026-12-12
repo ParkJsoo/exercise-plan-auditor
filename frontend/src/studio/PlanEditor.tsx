@@ -1,3 +1,4 @@
+import { facility, facilityLimit } from './facility';
 import { OrderComparison, orderName } from './OrderComparison';
 import { directed, keyOf, omissions, pendingComparison } from './rehabOrders';
 import { allowedExercise } from './model';
@@ -157,7 +158,7 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
           <div className="field-pair"><Field {...exerciseInput(exercise.id, 'name')} value={exercise.name} onChange={name => changeExercise(exercise.id, { name, cardId: 'custom' })} /><label className="studio-field"><span>운동 종류</span><select aria-label="운동 종류" value={exercise.kind} onChange={e => changeKind(exercise, e.target.value as Exercise['kind'])}><option value="resistance">저항운동</option><option value="aerobic">유산소</option><option value="mobility">가동성·준비·정리</option></select></label></div>
           {!rehab && member.goal!=='rehab' && ambiguousVariant(exercise.name) &&
             <div className="scope-note">
-              {ambiguousVariant(exercise.name)==='unsupported-suspension' ? <p>{suspensionLimit}</p> : ambiguousVariant(exercise.name)==='unsupported-impact' ? <p>{impactLimit}</p> : <p>{exercise.sourceQuote && '원문과 대조해 '}동작을 확인하세요. 다른 동작이면 자세와 지지물이 드러나도록 이름을 수정하세요.</p>}
+              {facilityLimit(ambiguousVariant(exercise.name)) ? <p>{facilityLimit(ambiguousVariant(exercise.name))}</p> : ambiguousVariant(exercise.name)==='unsupported-suspension' ? <p>{suspensionLimit}</p> : ambiguousVariant(exercise.name)==='unsupported-impact' ? <p>{impactLimit}</p> : <p>{exercise.sourceQuote && '원문과 대조해 '}동작을 확인하세요. 다른 동작이면 자세와 지지물이 드러나도록 이름을 수정하세요.</p>}
               {exercise.sourceQuote && <blockquote>{exercise.sourceQuote}</blockquote>}
               {manualCards.filter(c=>c.id===ambiguousVariant(exercise.name) || (exercise.name===kneeVariantQuestion && c.id==='seated-knee')).map(card=>
                 <button type="button" key={card.id} onClick={()=>{
@@ -182,8 +183,8 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
           {place && <AllocationFields place={place} date={selected.date} sideDose={exercise.sideDose} equipment={exercise.equipment} value={exercise.allocation}
             cardId={everyday(exercise.cardId,exercise.name)?.id ?? exercise.cardId} inputId={key=>exerciseInputId(exercise.id,key)}
             onChange={(allocation,changed)=>changeExercise(exercise.id,{allocation,
-              ...(changed && allocation.primary && !rehab && (!exercise.sourceQuote.trim() || suspension(sideOf(exercise))) ? {tools:allocation.primary.tools} : {})})} />}
-          {!suspension(sideOf(exercise)) && <ToolFields equipment={exercise.equipment} tools={exercise.tools} idFor={key => exerciseInputId(exercise.id, key)}
+              ...(changed && allocation.primary && !rehab && (!exercise.sourceQuote.trim() || facility(sideOf(exercise)) || suspension(sideOf(exercise))) ? {tools:allocation.primary.tools} : {})})} />}
+          {!facility(sideOf(exercise)) && !suspension(sideOf(exercise)) && <ToolFields equipment={exercise.equipment} tools={exercise.tools} idFor={key => exerciseInputId(exercise.id, key)}
             onChange={tools => changeExercise(exercise.id, { tools })} />}
           {everyday(exercise.cardId,exercise.name) && !sideOf(exercise) && <Field {...exerciseInput(exercise.id,'blockMinutes')} type="number" step="any" min={0}
             value={exercise.blockMinutes ?? null} onChange={v=>changeExercise(exercise.id,{blockMinutes:v===''?null:Number(v)})} />}

@@ -858,3 +858,19 @@ for(const width of [390,768,1440]) test(width+'px 서스펜션 · 고정점과 �
   await finish(['합성 S1','2번','직립에서 22.5°','앞으로 가볍게 기울임','A선, 골반 너비','B선, 골반 너비','50초','고정·줄 점검'],info.outputPath('trainer.pdf'));
   await expect(page.locator('.member-output')).not.toContainText('비공개');
 });
+
+for (const width of [390,768,1440]) test(width+'px 반구 균형 · 돔과 지지 확인 후 자세를 변경하고 재검토한다',async({page},info)=>{
+  const {f,add,start,review,finish,exercise}=await beginToolPlan(page,width);
+  await add('난간');await add('반구형 균형기구');
+  await f('균형기구 모델').selectOption({index:1});await f('위로 향한 면').selectOption('돔이 위');
+  await start('지도자와 균형 연습');
+  const root=await exercise('dome-stand','난간 지지와 발 간격 유지');
+  await inputMovement(root,'together','양발 서기','돔 위 두 발 간격','골반 너비',8);
+  await confirmConditions(root);
+  await f('돔 위 두 발 간격').fill('발 사이 12 cm');
+  const guard=f('매회 지도자가 곁에서 직접 보조');
+  await expect(guard).toHaveValue('unknown');await confirmConditions(root);await guard.selectOption('no');await review();
+  await page.getByRole('button',{name:/돔 양발 서기 수행 조건 수정/}).click();
+  await expect(guard).toBeFocused();await confirmConditions(root);
+  await finish(['돔이 위','고정 난간','발 사이 12 cm','39초','매회 8초 유지'],info.outputPath('dome.pdf'));
+});

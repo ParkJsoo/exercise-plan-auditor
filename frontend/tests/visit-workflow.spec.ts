@@ -502,3 +502,20 @@ for(const width of [390,768,1440]) test(width+'px 서스펜션 · 발 위치 변
   await finishToolVisit(page,['센터 운동실','3번','양손 밀기 1세트 × 2회','앞으로 가볍게 기울임','C선, 어깨 너비','25초','고정·줄 점검'],info.outputPath('press.pdf'),
     '센터에서 지도자와 함께하기로 했습니다.','지도자나 전용 고정점이 없으면 생략');
 });
+
+for (const width of [390,768,1440]) test(width+'px 반구 균형 · 같은 장소의 난간과 지지 조건을 확인해 상담을 마친다',async({page},info)=>{
+  const f=(name:string)=>field(page,name);
+  await startEquipmentVisit(page,'반구형 균형기구',width,async()=>{
+    await f('운동 장소 이름').fill('실내 균형실');await f('이용 상태').selectOption('available');
+    await f('균형기구 모델').selectOption({index:1});await f('위로 향한 면').selectOption('돔이 위');
+    await f('등록할 장비').selectOption('난간');await by(page,'+ 장비 등록').click();await f('보유 수량 (개)').fill('1');
+  });
+  await f('비교할 운동 카드').selectOption('dome-stand');await f('실천 장비 장소').selectOption({label:'실내 균형실'});
+  const root=page.locator('.visit-action').first();
+  await inputMovement(root,'together','양발 서기','돔 위 두 발 간격','골반 너비',8);
+  await f('언제 시작할지').fill('토요일 오전');await f('강도와 척도').fill('노력 0~10 중 2');
+  await f('장소별 장비 선택').selectOption({index:1});await f('함께 필요한 지지물 · 난간').selectOption({index:1});
+  await confirmConditions(root);
+  await finishToolVisit(page,['돔이 위','고정 난간','골반 너비','39초'],info.outputPath('dome-guide.pdf'),
+    '센터에서 지도자와 함께 연습합니다.','지도자나 난간이 없으면 생략');
+});

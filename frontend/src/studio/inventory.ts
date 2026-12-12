@@ -1,3 +1,4 @@
+import { dome, facility, facilityChoices, facilityConflict } from './facility';
 import { anchor, excludedMount, suspension, suspensionGear, suspensionMention } from './suspension';
 import { siteRule } from './sideDose';
 import { communityTool } from './communityTools';
@@ -65,6 +66,9 @@ export function availability(item: Stock, period: Window, cardId = ''): StockIss
       issues.push(conflict('사용 가능 기간은 ' + (first || '미확인') + ' ~ ' + (last || '미확인') + '입니다.'));
   }
   if (missingSettings(item.equipment, item.tools).length) issues.push(unknown('보유 장비의 규격과 설정을 확인하세요.'));
+  if (item.equipment===dome && (item.tools?.domeModel && item.tools.domeModel!==facilityChoices.domeModel[0] ||
+      item.tools?.surface && item.tools.surface!==facilityChoices.surface[0]))
+    issues.push(conflict('BOSU Pro의 돔이 위로 향한 경우만 서기를 지원합니다.'));
   if (suspensionGear(item.equipment)) {
     const settings=item.tools;
     const excluded=[item.detail,settings?.trainerModel,settings?.anchorSite,settings?.anchorRecord]
@@ -106,8 +110,10 @@ export function allocateCard(place: Place, period: Window, cardId: string): Allo
   return {primary:primary ? requirement(primary,card.units) : undefined, support:support ? requirement(support,1) : undefined};
 }
 export function siteEquipmentReady(use:Allocation|undefined,cardId:string,place:Place) {
-  if (!suspension(everyday(cardId)?.sideType)) return true;
-  return [use?.primary,use?.support].every(assigned=>{
+  const card=everyday(cardId);
+  if (!suspension(card?.sideType) && !facility(card?.sideType)) return true;
+  const assignedItems=card?.support?[use?.primary,use?.support]:[use?.primary];
+  return assignedItems.every(assigned=>{
     const item=place.items.find(i=>i.id===assigned?.itemId);
     return item && assigned && item.equipment===assigned.equipment && item.detail===assigned.detail &&
       !differentSettings(item.equipment,assigned.tools,item.tools).length;
@@ -153,6 +159,12 @@ function movementIssues(place: Place, date:string, equipment: string, cardId: st
 }
 export function stockIssues(place: Place, period: Window, equipment: string, use?: Allocation, cardId = '', twoArms = false): StockIssue[] {
   const issues = movementIssues(place,period.date,equipment,cardId,use);
+  const type=everyday(cardId)?.sideType;
+  for(const target of ['allocation','support'] as const){
+    const row=target==='allocation'?use?.primary:use?.support;
+    const problem=facilityConflict(type,row?.equipment) || facilityConflict(type,row?.detail);
+    if(problem) issues.push({...conflict(problem),target});
+  }
   if (suspension(everyday(cardId)?.sideType)) {
     if (excludedMount(place.name)) issues.push(conflict('서스펜션은 실내 시설 전용 고정점에서만 지원합니다. 운동 장소를 확인하세요.'));
   } else {

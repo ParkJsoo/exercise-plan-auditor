@@ -1,3 +1,4 @@
+import { facilityVariant, facility } from './facility';
 import { leans, suspension, suspensionVariant } from './suspension';
 import { impactVariant } from './impact';
 import { directed, setupText } from './rehabOrders';
@@ -26,6 +27,7 @@ export function sideMovement(type:SideType, dose:SideDose={}) {
     info.issues.push({field:'position',status:'unknown',message:position+' 입력이 필요합니다.'});
   else if (type==='steps' && !loopPositions.includes(dose.position!))
     info.issues.push({field:'position',status:'unsupported',message:'지원하는 루프 착용 위치를 선택하세요.'});
+  if (facility(type) && noAnchor(dose.position)) info.issues.push({field:'position',status:'conflict',message:position+' 설정을 확인하세요.'});
   let layout='',posture='';
   if (suspension(type)) {
     for (const field of ['strapMark','reach','position'] as const) {
@@ -104,6 +106,8 @@ export const siteQuestions={pad:'밸런스 패드 · 수행 조건 확인',cones
 export const kneeVariantQuestion='앉은 무릎 펴기 · 중량 확인';
 export function ambiguousVariant(name:string) {
   const normalized=movementName(name);
+  const site=facilityVariant(name);
+  if (site && !everyday('',name)) return site;
   const straps=suspensionVariant(name);
   if (straps && !everyday('',name)) return straps==='suspensionRow'?'suspension-row':straps==='suspensionPress'?'suspension-press':'unsupported-suspension';
   const variant=impactVariant(name);

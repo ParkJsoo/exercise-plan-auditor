@@ -1,3 +1,4 @@
+import { facility } from './facility';
 import { sideOf } from './sideMovement';
 import { suspension } from './suspension';
 import { impact, pauseLabel, ranges, timeLabel } from './sideDose';
@@ -269,6 +270,10 @@ function ReviewFindings({ findings, plan, onNavigate }: {
     const date = session?.date || '날짜 미확인';
     const fieldLabel=(field:ExerciseField)=>{
       const type=exercise && sideOf(exercise);
+      if(type && facility(type)){
+        if(field==='position') return ranges[type];
+        if(field==='motion'||field==='rest'||field==='transition') return timeLabel(type,field);
+      }
       if (type && suspension(type)) {
         if (field==='position') return ranges[type];
         if (field==='support') return '서스펜션 전용 고정점';

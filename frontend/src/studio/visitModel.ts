@@ -1,3 +1,4 @@
+import { facilityConflict, facilityLimit } from './facility';
 import { ambiguousVariant, sideMovement } from './sideMovement';
 import { impactVariant, impactCorrection, impactLimit, impactMismatch } from './impact';
 import { excludedMount, suspension, suspensionLimit, suspensionMismatch, suspensionMention } from './suspension';
@@ -12,7 +13,7 @@ import { createEntryId } from './entryId';
 import { ambiguousIntensity, blankMember, CARDS, seoulDate, validDate, type Fact, type Member } from './model';
 import type { BodyMeasurement } from './BodyInput';
 
-export const VISIT_POLICY = 'single-visit-2026-12-12.12';
+export const VISIT_POLICY = 'single-visit-2026-12-12.13';
 export type VisitCheckType = 'question' | 'measurement' | 'environment';
 export type VisitAction = {
   sideDose?:SideDose;
@@ -149,7 +150,11 @@ function exerciseIssues(draft: VisitDraft, action: VisitAction, today: string): 
   const type=everyday(action.cardId,action.title)?.sideType;
   const variant=!type && ambiguousVariant(action.title);
   if (variant)
-    issues.push(issue('unsupported',variant==='unsupported-suspension'?suspensionLimit:variant==='unsupported-impact'?impactLimit:'동작 구분 필요. 운동 카드를 선택하거나 자세와 지지물이 드러나도록 행동 이름을 수정하세요.'));
+    issues.push(issue('unsupported',facilityLimit(variant) || (variant==='unsupported-suspension'?suspensionLimit:variant==='unsupported-impact'?impactLimit:'동작 구분 필요. 운동 카드를 선택하거나 자세와 지지물이 드러나도록 행동 이름을 수정하세요.')));
+  const mismatch=[action.method,action.amount,action.equipment,action.sideDose?.position]
+    .map(value=>facilityConflict(type,value)).find(Boolean);
+  if(mismatch) issues.push(issue('unsupported',mismatch));
+  if(facilityConflict(undefined,action.alternative) || facilityConflict(type,action.alternative)) issues.push(issue('unsupported','현장 확인이 필요한 운동은 대안 문구 대신 별도 운동 행동으로 추가하세요.'));
   if (suspension(type) && excludedMount(action.where)) issues.push(issue('unsupported',suspensionLimit));
   if (suspensionMention(action.alternative) || suspensionMention(action.backup?.equipment??''))
     issues.push(issue('unsupported','서스펜션은 별도 운동 행동으로 추가해 장비와 전용 고정점을 확인하세요.'));

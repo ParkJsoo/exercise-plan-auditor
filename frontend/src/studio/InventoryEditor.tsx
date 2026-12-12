@@ -1,7 +1,7 @@
 import { communityTool, communityTools, matchesTool } from './communityTools';
 import { checkExecution, siteRule, sides, type SideDose } from './sideDose';
 import { directed } from './rehabOrders';
-import { suspensionCards, impactCards, communityCards, everyday, supportFor } from './everyday';
+import { facilityCards, suspensionCards, impactCards, communityCards, everyday, supportFor } from './everyday';
 import { useState } from 'react';
 import { createEntryId } from './entryId';
 import { Field, ToolFields } from './EquipmentFields';
@@ -18,7 +18,7 @@ const extras = ['케틀벨','물병','평밴드','벤치','의자 등받이','�
 function ToolNote({name}:{name:string}) {
   const tool=communityTool(name);
   if (!tool) return null;
-  const card=[...impactCards,...communityCards].find(c=>c.equipment===name);
+  const card=[...facilityCards,...impactCards,...communityCards].find(c=>c.equipment===name);
   return <div className="tool-note">
     <strong>{name} · {tool.english}</strong>
     <p>{tool.note}</p>
@@ -195,7 +195,7 @@ export function AllocationFields({place,equipment,value,date,until,cardId,sideDo
     {bothArms && field('other')}
     {(card || task ? support || value?.support : place.items.length>0 || value?.support || cardId==='wall-push') && field('support')}
     {card && (!siteEquipmentReady(value,cardId,place)
-      ? <p>이 장소의 서스펜션 트레이너와 전용 고정점을 선택하면 점검 항목이 열립니다. 규격이 바뀌면 새 설정을 선택하세요.</p>
+      ? <p>이 장소에서 사용할 장비를 선택하면 점검 항목이 열립니다. 규격이 바뀌면 새 설정을 선택하세요.</p>
       : <>
       <strong>수행 조건</strong>
       {site && <p>장소·날짜·실행량{checkExecution(card.sideType) && '·강도·방법'}이 바뀌면 공간과 지도자 입회를 다시 확인하세요.</p>}

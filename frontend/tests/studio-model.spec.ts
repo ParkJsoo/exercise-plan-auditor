@@ -1370,3 +1370,45 @@ test('서스펜션 · 직접 입력한 지지물과 상담 대안으로 전용 �
   draft.actions[0].alternative='TRX 로우';
   expect(reviewVisit(draft).findings.some(i=>i.blocking && i.detail.includes('서스펜션은 별도'))).toBe(true);
 });
+
+test('반구 균형 · 장비와 지지 방식 충돌 및 원문 보류를 구분한다',async()=>{
+  const {stock,availability,requirement,stockIssues}=await import('../src/studio/inventory');
+  const {dome,facilityChoices,facilityConflict}=await import('../src/studio/facility');
+  const {readPlanText}=await import('../src/studio/importer');
+  const {ambiguousVariant}=await import('../src/studio/sideMovement');
+  const {everyday}=await import('../src/studio/everyday');
+  const {assignStock}=await import('../src/studio/sessionEquipment');
+  const user=member(),plan=emptyPlan(user,'2026-12-30',1);
+  const s:Session={id:'s',title:'균형',date:plan.startDate,exercises:[]};plan.sessions=[s];
+  const item={...stock(dome,{domeModel:facilityChoices.domeModel[0],surface:'돔이 위'}),count:1};
+  const rail={...stock('난간'),count:1};
+  const place={id:'a',name:'균형실',complete:true,items:[rail,item]};
+  user.inventory={weekly:[],places:[place]};
+  for(const settings of [{domeModel:'기타 모델'},{surface:'평평한 판이 위'},{surface:''}])
+    expect(availability({...item,tools:{...item.tools,...settings}},s)).not.toHaveLength(0);
+  const e=assignStock(user,s,makeExercise('dome-stand'));s.exercises=[e];
+  e.intensity='노력 0~10 중 2';e.load='난간 유지';
+  e.sideDose={mode:'together',both:{sets:1,reps:2,hold:8},motion:4,rest:0,transition:15,assistance:0,position:'골반 너비'};
+  e.allocation!.conditions={site:{id:'a',name:'균형실',date:s.date},cardId:e.cardId,checks:everyday(e.cardId)!.checks.map(()=>'yes')};
+  expect(blockers(user,plan)).toEqual([]);
+  expect(blockers({...user,rehab:rehabMember().rehab},plan).some(i=>i.status==='unsupported')).toBe(true);
+  expect(stockIssues(place,s,dome,{...e.allocation,support:undefined},e.cardId).some(i=>i.target==='support')).toBe(true);
+  expect(stockIssues(place,s,'맨몸',{support:requirement(item,1)},'squat').some(i=>i.target==='support')).toBe(true);
+  expect(facilityConflict('dome','확인한 발 간격 유지')).toBeUndefined();
+  for(const text of ['돔이 아래로 향하도록','난간을 잡지 않고','지도자 없이 혼자','이동식 난간','BOSU Home','눈을 감고 서기','한발 서기','난간 없이','뒤집어서 서기','폼 패드 위에서 서기'])
+    expect(facilityConflict('dome',text)).toBeTruthy();
+  const parse=(text:string)=>readPlanText(text,user,s.date,1).plan.sessions[0].exercises[0];
+  expect(ambiguousVariant(parse('BOSU 양발 서기 3회').name)).toBe('dome-stand');
+  for(const text of ['보수볼 점프','BOSU Home 양발 서기','BOSU 한발 서기','BOSU 플랫폼 위 서기']) {
+    const a=parse(text);expect(a.sourceQuote).toBe(text);expect(ambiguousVariant(a.name)).toMatch(/^unsupported/);
+  }
+  const {newVisit,createVisitAction,reviewVisit}=await import('../src/studio/visitModel');
+  const draft=newVisit('2026-12-12',{member:user});
+  draft.actions=[{...createVisitAction('exercise'),status:'selected',cardId:e.cardId,title:e.name,method:e.instructions}];
+  for(const alternative of ['난간 없이 한발로 서기','평평한 판 위에 섭니다','폼 패드 위에서 서기','BOSU 없이 쉬세요']){
+    draft.actions[0].alternative=alternative;
+    expect(reviewVisit(draft).findings.some(i=>i.blocking && i.detail.includes('대안 문구'))).toBe(!alternative.startsWith('BOSU 없이'));
+  }
+  item.tools!.surface='평평한 판이 위';
+  expect(blockers(user,plan).length).toBeGreaterThan(0);
+});

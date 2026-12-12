@@ -1,3 +1,4 @@
+import { facilityQuestions, facilitySource } from './facility';
 import { suspensionVariant, suspensionLimit, suspensionQuestions } from './suspension';
 import { impactLimit, impactQuestions, impactVariant } from './impact';
 import { handTool } from './sideDose';
@@ -7,12 +8,12 @@ import { createEntryId } from './entryId';
 import { CARDS, emptyPlan, makeExercise, type Member, type Plan, type Session } from './model';
 
 // Only the exercise and its setup fields can trigger a supervised movement question.
-const questions={...siteQuestions,...impactQuestions,...suspensionQuestions};
+const questions:Record<string,string>={...facilityQuestions,...siteQuestions,...impactQuestions,...suspensionQuestions};
 const fieldBoundary=/[;|]|(?=(?:수행|방법|장비|도구|기구|강도|척도|조절|부하|휴식|주의|제한)\s*[:：])/;
 function siteQuestion(heading:string, fields:string[]) {
   const setup=fields.filter(field=>/^\s*(?:수행|방법|장비|도구|기구|부하)\s*[:：]/.test(field));
   const description=[heading,...setup].join(' ');
-  const variant=suspensionVariant(description) ?? impactVariant(description);
+  const variant=facilitySource(description) ?? suspensionVariant(description) ?? impactVariant(description);
   if (variant) return variant;
   const parts=[heading];
   if (/걷기|서기|보행/.test(movementName(heading))) {
@@ -84,7 +85,7 @@ export function readPlanText(text: string, member: Member, startDate: string, we
       notices.push('무릎 펴기의 부하와 수행 설명은 원문에서 착용할 쪽과 무게를 대조한 뒤 입력하세요.');
     }
     if (site) {
-      exercise.kind=site==='pad' || site==='cones'?'mobility':'resistance';
+      exercise.kind=Object.hasOwn(facilityQuestions,site) || site==='pad' || site==='cones'?'mobility':'resistance';
       exercise.sets=exercise.reps=exercise.restSeconds=exercise.minutes=null;
       exercise.load=exercise.instructions=exercise.intensity=exercise.adjustment='';
       notices.push(site==='suspensionOther' ? suspensionLimit : site==='outside' ? impactLimit : '현장 지도자와 함께하는 동작인지 원문에서 확인하세요. 공간·지지 조건과 실행량은 직접 대조합니다.');

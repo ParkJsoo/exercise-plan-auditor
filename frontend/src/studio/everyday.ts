@@ -1,3 +1,4 @@
+import { facilities } from './facility';
 import { anchor, trainer } from './suspension';
 import type { SideType } from './sideDose';
 import type { Card } from './model';
@@ -117,7 +118,15 @@ export const suspensionCards: EverydayCard[] = [
     instructions:'고정점을 등지고 양손으로 잡아 앞으로 기울입니다. 몸을 곧게 유지하며 가슴을 손 사이로 내렸다가 밀어 돌아옵니다.',
     checks:[...suspensionChecks,'고정점을 등지고 줄이 팔에 쓸리지 않게 밀기 확인']},
 ];
+export const facilityCards: EverydayCard[] = [
+  {id:facilities.dome.id,name:'BOSU 돔 양발 서기',english:'Supported dome stance',purpose:'양발 균형 유지',
+    kind:'mobility',sideType:'dome',equipment:facilities.dome.equipment,support:'난간',units:1,compare:[],
+    instructions:'지도자가 곁에 있을 때 난간을 잡고 돔에 오릅니다. 정한 간격으로 서서 유지한 뒤 난간을 잡은 채 내려옵니다.',
+    checks:['매회 지도자가 곁에서 직접 보조','제품 설명서와 회원의 사용·하중 조건 대조','돔이 위로 향하고 공기 주입 상태와 손상 여부 점검',
+      '평평하고 건조한 바닥과 주변 여유 공간 확보','오르고 내릴 때까지 양손으로 고정 난간을 잡을 수 있음','눈을 뜨고 정한 간격으로 양발 지지와 내려오기 확인']},
+];
 export const manualCards: EverydayCard[] = [
+  ...facilityCards,
   ...suspensionCards,
   ...impactCards,
   ...communityCards,
