@@ -671,3 +671,29 @@ for(const width of [390,768,1440]) test(width+'px 블록과 스트랩 · 잡는 
   if(width===1440){await click('작업 저장');await page.reload();await click('저장한 작업 불러오기');}
   await finish(['높이 8 cm','전체 길이 180 cm','잡는 위치 양쪽 파란 표시선','매회 12초 유지','왼쪽 다리 1세트','1분 26초'],info.outputPath('yoga.pdf'));
 });
+
+for(const width of [390,768,1440]) test(width+'px 슬라이더와 커프 · 미는 발과 개당 무게를 구분하고 수량 충돌을 고친다',async({page},info)=>{
+  const {f,add,start,review,finish,exercise}=await beginToolPlan(page,width);
+  await page.getByRole('button',{name:/1\. 의자/}).click();await f('보유 수량 (개)').fill('1');
+  await add('슬라이더');await f('슬라이더 사용 면과 바닥 재질').fill('천 면과 마루');
+  await add('발목 중량 커프');await f('개당 무게 (kg)').fill('0.5');
+  await add('손목 중량 커프','2');await f('개당 무게 (kg)').fill('0.25');
+  await start('옆 이동과 의자 운동');
+  const slider=await exercise('slider-lunge','확인한 바닥에서만 실시');
+  await inputMovement(slider,'left','왼쪽 발','발을 옆으로 밀 범위','바닥 표시선까지',0);
+  await confirmConditions(slider);
+  const ankle=await exercise('ankle-knee','확인한 한쪽 중량 유지');
+  await inputMovement(ankle,'right','오른쪽 다리','커프를 착용하고 무릎을 펼 범위','직접 확인한 높이까지',3);
+  await confirmConditions(ankle);
+  const wrist=await exercise('wrist-shrug','양 손목에 각각 한 개');
+  await inputMovement(wrist,'together','양어깨 동시','양쪽 어깨를 올릴 범위','몸통을 세울 수 있는 범위',0);
+  const amount=wrist.getByLabel('사용 수량 (개)',{exact:true});
+  await amount.fill('1');await confirmConditions(wrist);await noOverflow(page);
+  await review();
+  await page.getByRole('button',{name:/앉아 어깨 올리기 사용 수량 수정/}).click();
+  await expect(amount).toBeFocused();await amount.fill('2');
+  await expect(f('두 손목에 착용한 커프의 개당 무게 일치와 체결 상태 확인')).toHaveValue('unknown');
+  await confirmConditions(wrist);
+  await wrist.locator('.allocation-fields').screenshot({path:info.outputPath('wrist-setup.png')});
+  await finish(['왼쪽 발 1세트','천 면과 마루','오른쪽 다리 1세트','개당 0.5 kg','개당 0.25 kg','양어깨 동시 1세트','1분 15초'],info.outputPath('equipment.pdf'));
+});

@@ -1,5 +1,6 @@
 // Settings for one equipment specification. Never infer resistance from a colour.
 export type ToolSettings = {
+  sliderSurface?:string;
   blockCm?:number|null; strapCm?:number|null;
   rollerCm?:number|null; miniBallCm?:number|null;
   puttyGrade?: string;
@@ -9,6 +10,7 @@ export type ToolSettings = {
   ballKg?: number | null; barKg?: number | null;
 };
 export const TOOL_LABELS = {
+  sliderSurface:'슬라이더 사용 면과 바닥 재질',
   blockCm:'요가 블록의 넓은 면을 바닥에 놓은 높이 (cm)', strapCm:'요가 스트랩 전체 길이 (cm)',
   rollerCm:'폼롤러 길이 (cm)', miniBallCm:'미니짐볼 지름 (cm)',
   puttyGrade: '치료용 퍼티 저항·제품 등급',
@@ -21,6 +23,7 @@ export const TOOL_LABELS = {
 export type ToolKey = keyof ToolSettings;
 export function toolKeys(equipment: string): ToolKey[] {
   switch (equipment) {
+    case '슬라이더': return ['sliderSurface'];
     case '요가 블록': return ['blockCm'];
     case '요가 스트랩': return ['strapCm'];
     case '폼롤러': return ['rollerCm'];
@@ -55,6 +58,7 @@ export function differentSettings(equipment: string, planned?: ToolSettings, ava
 export function setupLabel(equipment: string, settings?: ToolSettings): string {
   if (!settings || missingSettings(equipment, settings).length) return '';
   switch (equipment) {
+    case '슬라이더': return '사용 면과 바닥 '+settings.sliderSurface;
     case '요가 블록': return '넓은 면 아래 · 높이 '+settings.blockCm+' cm';
     case '요가 스트랩': return '전체 길이 '+settings.strapCm+' cm';
     case '폼롤러': return '길이 '+settings.rollerCm+' cm';

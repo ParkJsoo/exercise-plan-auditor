@@ -2,7 +2,7 @@ import { OrderComparison, orderName } from './OrderComparison';
 import { directed, keyOf, omissions, pendingComparison } from './rehabOrders';
 import { allowedExercise } from './model';
 import { SideFields } from './SideFields';
-import { ambiguousVariant, sideInfo, sideOf, updateSetup } from './sideMovement';
+import { ambiguousVariant, kneeVariantQuestion, sideInfo, sideOf, updateSetup } from './sideMovement';
 import { secondsLabel } from './sideDose';
 import { everyday, manualCards, inventoryHint, timingHint, sideTimingHint } from './everyday';
 import { AllocationFields, PlaceSelect } from './InventoryEditor';
@@ -133,15 +133,18 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
             <div className="scope-note">
               <p>{exercise.sourceQuote && '원문과 대조해 '}동작을 확인하세요. 다른 동작이면 자세와 지지물이 드러나도록 이름을 수정하세요.</p>
               {exercise.sourceQuote && <blockquote>{exercise.sourceQuote}</blockquote>}
-              <button type="button" onClick={()=>{
-                const card=manualCards.find(c=>c.id===ambiguousVariant(exercise.name))!;
-                changeExercise(exercise.id,{cardId:card.id,name:card.name,kind:card.kind,equipment:card.equipment,tools:undefined});
-              }}>{everyday(ambiguousVariant(exercise.name)!)?.name}로 확인</button>
+              {manualCards.filter(c=>c.id===ambiguousVariant(exercise.name) || (exercise.name===kneeVariantQuestion && c.id==='seated-knee')).map(card=>
+                <button type="button" key={card.id} onClick={()=>{
+                  changeExercise(exercise.id,{cardId:card.id,name:card.name,kind:card.kind,equipment:card.equipment,tools:undefined,
+                    ...(exercise.name===kneeVariantQuestion ? {load:'',instructions:''} : {})});
+                }}>{card.id==='seated-knee' ? '추가 중량 없는 앉은 무릎 펴기' : card.name}로 확인</button>)}
             </div>}
           <Field {...exerciseInput(exercise.id, 'purpose')} value={exercise.purpose} onChange={purpose => changeExercise(exercise.id, { purpose })} />
           {sideOf(exercise) ? <SideFields setup={directed(exercise.cardId)?.setup} type={sideOf(exercise)!} dose={exercise.sideDose}
             inputId={key=>exerciseInputId(exercise.id,key)} onChange={sideDose=>changeExercise(exercise.id,{
               sideDose,sets:null,reps:null,restSeconds:null,minutes:null,blockMinutes:null,
+              ...(sideOf(exercise)==='ankle' && exercise.sideDose?.mode && exercise.sideDose.mode!==sideDose.mode
+                ? {load:'',instructions:''} : {}),
               allocation:updateSetup(sideOf(exercise)!,exercise.sideDose,sideDose,exercise.allocation),
             })}/> : <div className="field-triple">{exercise.kind === 'resistance' ? <><Field {...exerciseInput(exercise.id, 'sets')} type="number" min={1} value={exercise.sets} onChange={v => changeExercise(exercise.id, { sets: v === '' ? null : Number(v) })} /><Field {...exerciseInput(exercise.id, 'reps')} type="number" min={1} value={exercise.reps} onChange={v => changeExercise(exercise.id, { reps: v === '' ? null : Number(v) })} /></> : <Field {...exerciseInput(exercise.id, 'minutes')} type="number" min={0} value={exercise.minutes} onChange={v => changeExercise(exercise.id, { minutes: v === '' ? null : Number(v) })} />}<Field {...exerciseInput(exercise.id, 'restSeconds')} type="number" min={0} value={exercise.restSeconds} onChange={v => changeExercise(exercise.id, { restSeconds: v === '' ? null : Number(v) })} /></div>}
           {everyday(exercise.cardId,exercise.name) && !book && <p className="scope-note">{inventoryHint}</p>}

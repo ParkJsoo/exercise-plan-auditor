@@ -15,7 +15,7 @@ export function sideMovement(type:SideType, dose:SideDose={}) {
   }
   const noGap=rows.length>0 && rows.every(side=>dose[side]?.sets===1);
   if (noGap && dose.rest!=null && dose.rest>0) {
-    info.issues.push({field:'rest',status:'conflict',message:togetherOnly(type)?'한 세트라 세트 사이 휴식은 0초입니다.':'각각 한 세트라 세트 사이 휴식은 0초입니다. 좌우를 바꿀 때 쉬는 시간은 전환에 넣으세요.'});
+    info.issues.push({field:'rest',status:'conflict',message:togetherOnly(type) || type==='ankle'?'한 세트라 세트 사이 휴식은 0초입니다.':'각각 한 세트라 세트 사이 휴식은 0초입니다. 좌우를 바꿀 때 쉬는 시간은 전환에 넣으세요.'});
     info.seconds=null;
   }
   const rest=noGap || !dose.rest ? '없음' : (rows.length===2?'같은 쪽 ':'')+'세트 사이 '+dose.rest+'초';
@@ -39,8 +39,8 @@ export function sideInfo(item:Item) {
 }
 export function updateSetup(type:SideType, before:SideDose|undefined, next:SideDose, allocation?:Allocation) {
   if (!allocation) return;
-  if (before?.mode!==next.mode && type==='row') {
-    // Never transfer the single assigned weight from one arm to another.
+  if (before?.mode!==next.mode && (type==='row' || type==='ankle' && !!before?.mode)) {
+    // Changing sides must not carry a weight over to the other limb.
     return {support:allocation.support};
   }
   if (before?.mode!==next.mode || before?.position!==next.position) {
@@ -49,7 +49,9 @@ export function updateSetup(type:SideType, before:SideDose|undefined, next:SideD
   }
   return allocation;
 }
+export const kneeVariantQuestion='앉은 무릎 펴기 · 중량 확인';
 export function ambiguousVariant(name:string) {
+  if (movementName(name)===movementName(kneeVariantQuestion)) return 'ankle-knee';
   // Ignore list markers and laterality for matching only. Never infer the selected side.
   const normalized=movementName(name);
   const key=normalized

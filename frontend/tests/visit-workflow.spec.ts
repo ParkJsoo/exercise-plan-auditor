@@ -230,8 +230,8 @@ async function startEquipmentVisit(page:Page,equipment:string,width=1360,prepare
   await page.getByText('활동·경험·실천 여건',{exact:true}).click();
   await f('나이 (선택)').fill('32');await f('현재 활동').fill('실내 걷기');await f('운동 경험·확인한 기능').fill('합성 활동 확인');
   await click('장소별 장비 관리 시작');await f('운동 장소 이름').fill('집');
-  if(equipment==='요가링' || equipment==='요가 스트랩'){
-    await f('등록할 장비').selectOption(equipment==='요가링'?'의자':'매트');await click('+ 장비 등록');await f('보유 수량 (개)').fill('1');
+  if(['요가링','요가 스트랩','손목 중량 커프','발목 중량 커프'].includes(equipment)){
+    await f('등록할 장비').selectOption(equipment==='요가 스트랩'?'매트':'의자');await click('+ 장비 등록');await f('보유 수량 (개)').fill('1');
   }
   await f('등록할 장비').selectOption(equipment);await click('+ 장비 등록');
   if(equipment==='요가링'){
@@ -368,4 +368,33 @@ for(const width of [390,768,1440]) test(width+'px 블록과 스트랩 · 상담 
   await expect(f('선택 상태')).toHaveValue('candidate');await expect(f('현장 수행 확인')).toHaveValue('');
   await confirmConditions(root);
   await finishToolVisit(page,['39초','오른쪽 다리','매회 8초 유지','두 번째 표시선'],info.outputPath('strap.pdf'));
+});
+
+for(const width of [390,768,1440]) test(width+'px 슬라이더와 커프 · 양 손목을 동시에 한 번으로 세고 출력한다',async({page},info)=>{
+  page.setDefaultTimeout(5500);
+  const f=(name:string)=>field(page,name);
+  await startEquipmentVisit(page,'손목 중량 커프',width,async()=>{
+    await f('이용 상태').selectOption('available');await f('개당 무게 (kg)').fill('0.25');await f('보유 수량 (개)').fill('2');
+  });
+  await f('비교할 운동 카드').selectOption('wrist-shrug');await f('실천 장비 장소').selectOption({label:'집'});
+  const root=page.locator('.visit-action').first();
+  await inputMovement(root,'together','양어깨 동시','양쪽 어깨를 올릴 범위','목이 불편하지 않은 범위',0);
+  await f('장소별 장비 선택').selectOption({index:1});await f('함께 필요한 지지물 · 의자').selectOption({index:1});
+  await expect(f('사용 수량 (개)')).toHaveValue('2');
+  await confirmConditions(root);
+  await finishToolVisit(page,['23초','양어깨 동시 1세트 × 2회','개당 0.25 kg','2개'],info.outputPath('wrist.pdf'));
+});
+
+test('슬라이더와 커프 · 상담에서 착용할 발목을 바꾸면 직접 쓴 이전 다리 지시를 해제한다',async({page})=>{
+  const f=(name:string)=>field(page,name);
+  await startEquipmentVisit(page,'발목 중량 커프',390,async()=>{
+    await f('이용 상태').selectOption('available');await f('개당 무게 (kg)').fill('0.5');
+  });
+  await f('비교할 운동 카드').selectOption('ankle-knee');
+  await f('실천 장비 장소').selectOption({label:'집'});
+  await f('수행 방식').selectOption('right');await f('장소별 장비 선택').selectOption({index:1});
+  await f('구체적인 시작 방법').fill('오른쪽 발목에 착용');
+  page.once('dialog',d=>d.accept());await f('수행 방식').selectOption('left');
+  await expect(f('구체적인 시작 방법')).toHaveValue('');
+  await expect(f('장소별 장비 선택')).toHaveValue('');
 });

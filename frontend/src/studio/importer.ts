@@ -1,4 +1,4 @@
-import { ambiguousVariant } from './sideMovement';
+import { ambiguousVariant, kneeVariantQuestion } from './sideMovement';
 import { everyday, movementName } from './everyday';
 import { createEntryId } from './entryId';
 import { CARDS, emptyPlan, makeExercise, type Member, type Plan, type Session } from './model';
@@ -21,7 +21,11 @@ export function readPlanText(text: string, member: Member, startDate: string, we
     const heading = line.split(/[;|]|(?:수행|강도|척도|조절|부하|휴식)\s*[:：]/, 1)[0];
     const normalized=movementName(heading);
     const oneArm = /(한팔|원암)(덤벨)?로우/.test(normalized);
-    const card = [...CARDS].sort((a, b) => b.name.length - a.name.length).find(c =>
+    // A load may be given after the heading. Never map a weighted variant to the unweighted card.
+    const kneeVariant=normalized.includes('앉은무릎펴기') &&
+      !normalized.includes('발목중량커프앉은무릎펴기') &&
+      /커프|모래주머니|중량|추가하중|무게|발목추|발목웨이트|앵클웨이트|ankleweights?|\d(?:kg|킬로|g|그램|lbs?|파운드|oz|온스)/i.test(movementName(line.normalize('NFKC')));
+    const card = kneeVariant ? undefined : [...CARDS].sort((a, b) => b.name.length - a.name.length).find(c =>
       everyday(c.id)?.sideType ? normalized.includes(movementName(c.name)) : !(oneArm && c.id==='dumbbell-row') && heading.includes(c.name));
     const exercise = makeExercise(card?.id);
     const number = (unit: string, scoped = line) => {
@@ -31,7 +35,7 @@ export function readPlanText(text: string, member: Member, startDate: string, we
       return Number(hits[0][1]);
     };
     exercise.cardId = card?.id ?? 'custom';
-    exercise.name = card?.name ?? line.split(/\s+\d|[,;|]/)[0].replace(/^[-•]\s*/, '');
+    exercise.name = kneeVariant ? kneeVariantQuestion : card?.name ?? line.split(/\s+\d|[,;|]/)[0].replace(/^[-•]\s*/, '');
     exercise.sets = number('세트');
     exercise.reps = number('회(?!\\s*\\/\\s*주)');
     const activeText = line.replace(/휴식\s*-?\d+(?:\.\d+)?(?:\s*[~～–—-]\s*\d+(?:\.\d+)?)?\s*분/g, '').replace(/-?\d+(?:\.\d+)?(?:\s*[~～–—-]\s*\d+(?:\.\d+)?)?\s*분\s*휴식/g, '');
@@ -47,6 +51,11 @@ export function readPlanText(text: string, member: Member, startDate: string, we
     exercise.load = line.match(/부하\s*[:：]\s*([^;|]+)/)?.[1]?.trim() ?? '';
     exercise.instructions = line.match(/수행\s*[:：]\s*([^;|]+)/)?.[1]?.trim() ?? '';
     exercise.adjustment = line.match(/조절\s*[:：]\s*([^;|]+)/)?.[1]?.trim() ?? '';
+    if (kneeVariant || exercise.cardId==='ankle-knee') {
+      // These source fields may include a side or load that differs from the eventual selection.
+      exercise.load=exercise.instructions='';
+      notices.push('무릎 펴기의 부하와 수행 설명은 원문에서 착용할 쪽과 무게를 대조한 뒤 입력하세요.');
+    }
     if (everyday(exercise.cardId)?.sideType || ambiguousVariant(exercise.name)) {
       exercise.kind=card?.kind ?? 'resistance';
       exercise.sets=exercise.reps=exercise.restSeconds=exercise.minutes=null;
@@ -56,7 +65,8 @@ export function readPlanText(text: string, member: Member, startDate: string, we
       notices.push('재활 지시는 원문으로 추정하지 않습니다. 각 운동에서 허용 지시와 대조하고, 다른 값은 지시대로 수정하세요.');
     exercise.sourceQuote = raw;
     session.exercises.push(exercise);
-    if (!card) notices.push(`“${exercise.name}”: 지원 운동명으로 식별하지 못했습니다. 운동 종류·장비·수행 내용을 직접 확인하세요.`);
+    if (kneeVariant) notices.push('무릎 펴기의 중량 종류와 착용 여부를 원문에서 확인하고 동작을 고르세요. 개당 무게는 장비에서 별도로 확인합니다.');
+    else if (!card) notices.push(`“${exercise.name}”: 지원 운동명으로 식별하지 못했습니다. 운동 종류·장비·수행 내용을 직접 확인하세요.`);
   }
   if (!plan.sessions.length) throw new Error('운동 항목을 읽지 못했습니다. 날짜 아래에 운동을 한 줄씩 입력하거나 직접 작성하세요.');
   if (!/^\d{4}-\d{2}-\d{2}$/m.test(text)) notices.push('원문에 개별 날짜가 없습니다. 시작일의 한 세션으로 임시 배치했습니다. 주당 반복·요일은 추정하지 않으므로 실제 일정을 직접 추가하세요.');

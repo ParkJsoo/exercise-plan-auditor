@@ -3,7 +3,7 @@ import type { Locator } from '@playwright/test';
 export async function inputMovement(root:Locator, mode:'left'|'right'|'together', side:string,
   range:string, value:string, hold:number) {
   const f=(name:string)=>root.getByLabel(name,{exact:true});
-  const joint=mode==='together';
+  const joint=mode==='together' || await root.getByLabel('수행 방식',{exact:true}).locator('option[value=leftFirst]').count()===0;
   await f('수행 방식').selectOption(mode);
   await f(range).fill(value);
   await f(side+' 세트').fill('1');

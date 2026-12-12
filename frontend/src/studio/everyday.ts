@@ -34,6 +34,18 @@ export const everydayCards: EverydayCard[] = [
     checks:['움직이지 않는 의자에서 앉은 자세 유지','등받이에 걸리지 않는 등 뒤 밴드 경로','양손 잡기와 앞으로 밀 공간'] },
 ];
 export const communityCards: EverydayCard[] = [
+  { id:'slider-lunge', name:'슬라이더 옆 런지', english:'Lateral lunge with a slider',
+    purpose:'한쪽 다리 지지와 옆 이동', kind:'resistance', sideType:'slider', equipment:'슬라이더', units:1, compare:[],
+    instructions:'표시한 발을 슬라이더에 올리고 반대 발로 지지합니다. 엉덩이를 뒤로 보내며 표시한 발을 옆으로 밉니다. 지지 무릎은 발 방향으로 두고 발을 다시 모읍니다. 미끄러짐을 조절하기 어려우면 멈춥니다.',
+    checks:['슬라이더 사용 면과 바닥 재질이 맞고 옆 공간 확보','반대 발로 지지하고 무릎을 발 방향으로 유지','정한 거리까지 밀었다가 스스로 돌아오기'] },
+  { id:'ankle-knee', name:'발목 중량 커프 앉은 무릎 펴기', english:'Seated knee extension with ankle weight',
+    purpose:'무릎 펴기', kind:'resistance', sideType:'ankle', equipment:'발목 중량 커프', support:'의자', units:1, compare:[],
+    instructions:'의자에 앉아 표시한 발목에 커프 한 개를 고정합니다. 반대 발을 바닥에 둔 채 표시한 다리의 무릎을 천천히 펴서 유지한 뒤 내립니다. 커프가 움직이거나 압박이 불편하면 멈춥니다.',
+    checks:['안정된 의자에서 반대 발을 바닥에 지지','선택한 발목에 착용할 커프 한 개의 실제 무게와 고정 상태 확인','앞쪽 공간과 추가 중량을 착용하고 무릎을 펼 범위 확인'] },
+  { id:'wrist-shrug', name:'손목 중량 커프 앉아 어깨 올리기', english:'Seated shoulder shrug with wrist weights',
+    purpose:'양쪽 어깨 올리기', kind:'resistance', sideType:'wrist', equipment:'손목 중량 커프', support:'의자', units:2, compare:[],
+    instructions:'양 손목에 같은 무게의 커프를 하나씩 고정합니다. 의자에 앉아 두 발을 바닥에 놓고 팔을 옆으로 내립니다. 팔꿈치를 편 채 양쪽 어깨를 함께 천천히 올렸다 내립니다. 커프가 밀리면 멈춥니다.',
+    checks:['안정된 의자에서 양발 지지와 몸통 유지','두 손목에 착용한 커프의 개당 무게 일치와 체결 상태 확인','팔이 의자에 닿지 않고 팔꿈치를 편 채 양쪽 어깨 올리기'] },
   { id:'block-seat', name:'요가 블록에 앉아 다리 교차 자세 유지', english:'Block-supported easy seated pose',
     purpose:'앉은 자세 유지', kind:'mobility', sideType:'block', equipment:'요가 블록', support:'매트', units:1, compare:[],
     instructions:'매트에 블록의 가장 넓은 면을 대고 양쪽 엉덩이뼈를 받쳐 앉습니다. 정강이를 편하게 교차해 다리를 바닥에 두고 몸통을 세웁니다. 자세를 유지한 뒤 천천히 풉니다. 블록이 기울거나 눌리면 멈춥니다.',

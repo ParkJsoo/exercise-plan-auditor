@@ -101,6 +101,7 @@ function ActionForm({ action, index, onChange: commit, draft, onApply }: {
       {book && <PlaceSelect book={book} label="실천 장비 장소" value={location} onChange={placeId=>onChange({placeId,where:'',allocation:undefined,backup:undefined})}/>}
       {movement?.sideType && <SideFields type={movement.sideType} dose={action.sideDose} onChange={sideDose=>onChange({
         sideDose,amount:'',minutes:null,rest:'',
+        ...(movement.sideType==='ankle' && action.sideDose?.mode && action.sideDose.mode!==sideDose.mode ? {method:''} : {}),
         allocation:updateSetup(movement.sideType!,action.sideDose,sideDose,action.allocation),
       })}/>}
       {site && <AllocationFields sideDose={action.sideDose} place={site} date={action.useFrom || seoulDate()} until={action.recurrence==='repeat'?action.useUntil:undefined}

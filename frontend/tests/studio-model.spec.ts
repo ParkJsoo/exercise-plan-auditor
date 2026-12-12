@@ -978,14 +978,16 @@ test('지역 동작 · 지지물·동시 수행·유지·회차 상한과 불가
   const plan=emptyPlan(user,'2026-12-30',1);
   const s:Session={id:'1',date:plan.startDate,title:'합성',exercises:[]};plan.sessions=[s];
   for(const card of communityCards) {
-    const item={...stock(card.equipment,{rollerCm:90,miniBallCm:20,blockCm:8,strapCm:180}),count:1};
+    const item={...stock(card.equipment,{rollerCm:90,miniBallCm:20,blockCm:8,strapCm:180,sliderSurface:'천 면과 마루'}),
+      count:card.units,kg:card.equipment.includes('커프')?0.5:undefined};
+    const kind=['slider-lunge','ankle-knee','wrist-shrug'].includes(card.id)?'resistance':'mobility';
     const items=[item,...(card.support?[{...stock(card.support),count:1}]:[])];
     user.inventory={weekly:[],places:[{id:'room',name:'운동실',items,complete:true}]};
     const e=assignStock(user,s,makeExercise(card.id));
-    expect(e).toMatchObject({kind:'mobility',minutes:null,sets:null,load:'',intensity:''});
+    expect(e).toMatchObject({kind,minutes:null,sets:null,load:'',intensity:''});
     expect(comparable(card.id,'squat')).toBe(false);
     const row={sets:1,reps:2,hold:10};
-    const together=['roller-open','mini-curl','block-seat'].includes(card.id);
+    const together=['roller-open','mini-curl','block-seat','wrist-shrug'].includes(card.id);
     e.sideDose={...together?{mode:'together',both:row}:{mode:'left',left:row},motion:5,rest:0,assistance:0,transition:30,position:'합성 확인 범위'};
     e.intensity='노력 0~10 중 3';e.load='확인한 범위 유지';
     s.exercises=[e];
@@ -1005,7 +1007,7 @@ test('지역 동작 · 지지물·동시 수행·유지·회차 상한과 불가
     expect(sideMovement(card.sideType!,{...e.sideDose,mode:together?'left':'together'}).issues.some(i=>i.status==='unsupported')).toBe(true);
     expect(sideMovement(card.sideType!,{...e.sideDose,position:'미확인'}).seconds).toBeNull();
     row.hold=0;
-    expect(blockers(user,plan).some(i=>i.status==='conflict')).toBe(['roller-open','yoga-arm','block-seat','strap-leg'].includes(card.id));
+    expect(blockers(user,plan).some(i=>i.status==='conflict')).toBe(['roller-open','yoga-arm','block-seat','strap-leg','ankle-knee'].includes(card.id));
     row.hold=10;
     for(const i of card.checks.keys()){
       e.allocation!.conditions!.checks[i]='no';
@@ -1018,8 +1020,46 @@ test('지역 동작 · 지지물·동시 수행·유지·회차 상한과 불가
     }
     const raw=card.name+' 2세트 4회';
     const imported=readPlanText(raw,user,s.date,1).plan.sessions[0].exercises[0];
-    expect(imported).toMatchObject({cardId:card.id,kind:'mobility',sourceQuote:raw,sets:null,reps:null});
+    expect(imported).toMatchObject({cardId:card.id,kind,sourceQuote:raw,sets:null,reps:null});
     expect(imported.sideDose).toBeUndefined();
     expect(blockers(rehabMember(),plan).some(i=>i.title==='재활 지원 범위 밖')).toBe(true);
   }
+});
+
+test('슬라이더와 커프 · 발목 중량 표시가 있는 무릎 펴기는 원문을 보존하고 변형 선택을 기다린다',async()=>{
+  const {readPlanText}=await import('../src/studio/importer');
+  const user=member();
+  for(const line of ['발목 중량 커프를 착용하고 앉은 무릎 펴기 1세트 2회','앉은 무릎 펴기 2세트 8회; 부하: 발목 중량 1kg',
+    '1) 앉아 무릎 펴기 1세트 2회 | 모래주머니','앉은 무릎 펴기 1세트 2회; 부하: 0.5 KG',
+    '앉은 무릎 펴기 2세트 8회; 부하: 발목 0.5㎏','앉은 무릎 펴기; 부하: 발목 1 lb','앉은 무릎 펴기; 부하: 1파운드']){
+    const {plan}=readPlanText(line,user,'2026-12-30',1);
+    expect(plan.sessions[0].exercises[0]).toMatchObject({cardId:'custom',sets:null,reps:null,sourceQuote:line,equipment:''});
+    expect(blockers(user,plan).some(i=>i.title==='동작 구분 필요')).toBe(true);
+  }
+  const raw='발목 중량 커프 앉은 무릎 펴기 왼쪽; 수행: 왼발에 커프 고정; 부하: 0.5 kg';
+  expect(readPlanText(raw,user,'2026-12-30',1).plan.sessions[0].exercises[0]).toMatchObject({
+    cardId:'ankle-knee',instructions:'',load:'',sourceQuote:raw,
+  });
+  expect(readPlanText('앉은 무릎 펴기 1세트 2회',user,'2026-12-30',1).plan.sessions[0].exercises[0].cardId).toBe('seated-knee');
+});
+
+test('슬라이더와 커프 · 양 손목에 필요한 수량, 단위, 부위와 한쪽 발목 조건을 확인한다',async()=>{
+  const {stock,stockIssues,requirement}=await import('../src/studio/inventory');
+  const {sideMovement}=await import('../src/studio/sideMovement');
+  const wrist={...stock('손목 중량 커프'),kg:0.25,count:1};
+  const ankle={...stock('발목 중량 커프'),kg:0.25,count:1};
+  const chair={...stock('의자'),count:1};
+  const room={id:'1',name:'집',items:[wrist,ankle,chair],complete:true};
+  const issues=()=>stockIssues(room,{date:'2026-12-30'},wrist.equipment,{
+    primary:requirement(wrist,2),support:requirement(chair,1),
+    conditions:{cardId:'wrist-shrug',checks:['yes','yes','yes']},
+  },'wrist-shrug');
+  expect(issues().some(i=>i.status==='conflict' && i.target==='quantity')).toBe(true);
+  wrist.count=2;
+  expect(issues()).toEqual([]);
+  wrist.kg=0;
+  expect(issues().some(i=>i.message.includes('개당 무게'))).toBe(true);
+  const row={sets:1,reps:1,hold:3};
+  expect(sideMovement('ankle',{mode:'leftFirst',left:row,right:row,position:'개별 확인',motion:3,rest:0,transition:10,assistance:0})
+    .issues.some(i=>i.status==='unsupported')).toBe(true);
 });

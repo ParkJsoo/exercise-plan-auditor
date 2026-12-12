@@ -1,18 +1,22 @@
 // A row is one uninterrupted series of sets. Both arms together count once.
 // Enter switching, positioning, and assistance once for the whole movement.
-export type SideType = 'knee' | 'steps' | 'row' | 'wall' | 'directed' | 'roller' | 'miniBall' | 'reach' | 'yogaRing' | 'block' | 'strap';
+export type SideType = 'knee' | 'steps' | 'row' | 'wall' | 'directed' | 'roller' | 'miniBall' | 'reach' | 'yogaRing' | 'block' | 'strap' | 'slider' | 'ankle' | 'wrist';
 export const jointLabels:Partial<Record<SideType,string>>={
-  roller:'양팔 동시', miniBall:'몸통', block:'앉은 자세',
+  roller:'양팔 동시', miniBall:'몸통', block:'앉은 자세', wrist:'양어깨 동시',
 };
 export const sideHints:Partial<Record<SideType,string>>={
+  slider:'슬라이더를 옆으로 미는 발을 고르세요. 반대 발로 지지합니다.',
+  ankle:'중량을 착용할 다리를 한쪽만 고르세요. 다른 쪽은 별도 운동으로 추가해 무게와 시간을 확인하세요.',
+  wrist:'같은 무게의 커프를 손목마다 한 개씩 사용합니다. 양쪽 어깨를 함께 올렸다 내리면 한 번입니다.',
   reach:'뒤로 뻗는 다리를 선택하세요. 반대쪽 발이 바닥을 지지합니다.',
   yogaRing:'머리 뒤로 접을 팔을 선택하세요. 반대 손으로 링을 잡습니다.',
   strap:'스트랩을 걸고 들어 올리는 다리를 선택하세요. 잡는 위치는 장비 선택 후 적으세요.',
   block:'양쪽을 한 자세로 셉니다. 다리를 교차했다가 푸는 시간을 동작 시간에 적으세요.',
 };
 export const togetherOnly=(type:SideType)=>!!jointLabels[type];
-export const needsHold=(type:SideType)=>['roller','yogaRing','block','strap'].includes(type);
+export const needsHold=(type:SideType)=>['roller','yogaRing','block','strap','ankle'].includes(type);
 export const ranges:Partial<Record<SideType,string>>={
+  slider:'발을 옆으로 밀 범위', ankle:'커프를 착용하고 무릎을 펼 범위', wrist:'양쪽 어깨를 올릴 범위',
   block:'다리를 교차하는 방법', strap:'다리를 들어 올릴 범위',
   roller:'양팔을 벌릴 범위', miniBall:'몸통을 굽히고 펼 범위', reach:'다리를 뒤로 뻗을 범위', yogaRing:'팔을 올릴 범위',
 };
@@ -45,7 +49,8 @@ export const secondsLabel = (n:number) => n<60 ? n+'초' :
 export const unit = (type:SideType) => type==='steps' ? '걸음' : '회';
 export const rowLabel = (type:SideType,side:Side) => {
   if (jointLabels[type]) return jointLabels[type]!;
-  if (type==='reach' || type==='strap') return sideLabels[side]+' 다리';
+  if (type==='slider') return sideLabels[side]+' 발';
+  if (type==='reach' || type==='strap' || type==='ankle') return sideLabels[side]+' 다리';
   if (type==='yogaRing') return sideLabels[side]+' 팔';
   return sideLabels[side]+(type==='steps'?' 방향':'');
 };
@@ -62,6 +67,8 @@ export function measureDose(type:SideType, dose:SideDose={}) {
       message:label+'에 '+min+' 이상의 정수를 입력하세요.'});
   };
   if (!rows.length) issues.push({field:'mode',status:'unknown',message:togetherOnly(type)?'수행 방식을 확인하세요.':'수행할 쪽과 순서를 선택하세요.'});
+  if (type==='ankle' && rows.length>1)
+    issues.push({field:'mode',status:'unsupported',message:'발목 중량은 한쪽씩 별도 운동으로 입력하세요.'});
   if (rows.length && togetherOnly(type) && dose.mode!=='together')
     issues.push({field:'mode',status:'unsupported',message:'이 동작은 좌우로 나누지 않고 한 번만 셉니다.'});
   if (dose.mode==='together' && type!=='wall' && !togetherOnly(type))

@@ -1,3 +1,4 @@
+import {inputMovement,confirmConditions} from './equipmentTask';
 import {checkPrintSource} from './printComparison';
 import { expect, test, type Page } from '@playwright/test';
 import { blankMember } from '../src/studio/model';
@@ -554,4 +555,39 @@ test('R1 선택 지시 · 발가락 수건 모으기와 퍼티 쥐기를 직접 
   const file=page.waitForEvent('download');await click('PDF 파일 받기');
   await (await file).saveAs(info.outputPath('selection.pdf'));
   await checkPrintSource(page,info.outputPath('selection.pdf'));
+});
+
+test('슬라이더와 커프 · 기존 무릎 펴기의 발목 중량을 원문과 대조하고 측 변경 후 다시 선택한다',async({page},info)=>{
+  await page.setViewportSize({width:1440,height:940});page.setDefaultTimeout(5500);
+  await fillMember(page,'import');
+  const f=(name:string)=>page.getByLabel(name,{exact:true});
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  await click('장소별 장비 관리 시작');
+  await page.getByRole('button',{name:/1\. 의자/}).click();await f('보유 수량 (개)').fill('1');
+  await f('등록할 장비').selectOption('발목 중량 커프');await click('+ 장비 등록');
+  await f('이용 상태').selectOption('available');await f('개당 무게 (kg)').fill('0.5');await f('보유 수량 (개)').fill('1');
+  await confirmMember(page);
+  const raw='앉은 무릎 펴기 왼쪽 1세트 2회; 강도: 노력 0~10 중 3; 부하: 발목 중량 커프 0.5 kg; 수행: 의자에 앉아 왼쪽 발목에 커프를 고정하고 왼쪽 무릎을 펴서 유지했다 내립니다.; 조절: 불편하면 중단합니다.';
+  await f('기존 계획 원문').fill('2026-12-30\n'+raw);await click('원문 읽고 확인하기');
+  await expect(page.getByRole('button',{name:/추가 중량 없는 앉은 무릎 펴기/})).toBeVisible();
+  await click('발목 중량 커프 앉은 무릎 펴기로 확인');
+  await expect(page.locator('.exercise-card blockquote')).toContainText(raw);
+  await expect(f('수행 설명')).toHaveValue('');await expect(f('부하 또는 현장 부하 결정 방법')).toHaveValue('');
+  await f('운동 목적').fill('무릎 펴기');
+  await f('수행 방식').selectOption('right');await f('장소별 장비 선택').selectOption({index:1});
+  await f('함께 필요한 지지물 · 의자').selectOption({index:1});
+  await f('수행 설명').fill('오른쪽 발목에 고정');await f('부하 또는 현장 부하 결정 방법').fill('오른발만 착용');
+  page.once('dialog',d=>d.accept());
+  const root=page.locator('.exercise-card').first();
+  await inputMovement(root,'left','왼쪽 다리','커프를 착용하고 무릎을 펼 범위','직접 확인한 높이까지',3);
+  await expect(f('장소별 장비 선택')).toHaveValue('');
+  await expect(f('수행 설명')).toHaveValue('');await expect(f('부하 또는 현장 부하 결정 방법')).toHaveValue('');
+  await f('수행 설명').fill('의자에 앉아 왼쪽 발목에 커프를 고정하고 왼쪽 무릎을 펴서 유지했다 내립니다.');
+  await f('부하 또는 현장 부하 결정 방법').fill('확인한 발목 중량 한 개');
+  await f('장소별 장비 선택').selectOption({index:1});await confirmConditions(root);
+  await page.getByRole('checkbox',{name:/원문과 일정/}).check();await finish(page);
+  await expect(page.locator('.member-output')).toContainText('왼쪽 다리 1세트 × 2회');
+  await expect(page.locator('.member-output')).toContainText('개당 0.5 kg');
+  const file=page.waitForEvent('download');await click('PDF 파일 받기');
+  await (await file).saveAs(info.outputPath('ankle.pdf'));await checkPrintSource(page,info.outputPath('ankle.pdf'));
 });
