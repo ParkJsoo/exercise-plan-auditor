@@ -6,7 +6,7 @@ import { ambiguousVariant, sideInfo, sideOf, updateSetup } from './sideMovement'
 import { secondsLabel } from './sideDose';
 import { everyday, manualCards, inventoryHint, timingHint, sideTimingHint } from './everyday';
 import { AllocationFields, PlaceSelect } from './InventoryEditor';
-import { allocationLabel, placeAt } from './inventory';
+import { allocationLabel, placeAt, resetStrapChecks } from './inventory';
 import { assignStock, sessionEnvironment } from './sessionEquipment';
 import { setupLabel } from './tools';
 import { createEntryId } from './entryId';
@@ -73,7 +73,7 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
     if (everyday(e.cardId,e.name)) {
       if ('sets' in patch || 'reps' in patch || 'restSeconds' in patch || 'kind' in patch || 'equipment' in patch ||
           'tools' in patch || 'name' in patch || ('allocation' in patch && patch.allocation?.conditions===undefined)) e.blockMinutes=null;
-      if (e.allocation && ('kind' in patch || 'tools' in patch || 'name' in patch)) e.allocation.conditions=undefined;
+      if (e.allocation && ('kind' in patch || 'tools' in patch || 'name' in patch)) e.allocation.conditions='tools' in patch ? resetStrapChecks(e.allocation) : undefined;
     }
     if (patch.name!==undefined && (sideOf(e) || everyday('',patch.name)?.sideType) &&
         everyday(e.cardId,e.name)?.id!==everyday('',patch.name)?.id) {

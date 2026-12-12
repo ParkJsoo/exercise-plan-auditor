@@ -2,7 +2,7 @@ import { directed, setupText } from './rehabOrders';
 import { everyday, movementName } from './everyday';
 import { ranges, togetherOnly, measureDose, secondsLabel, sides, type SideDose, type SideType } from './sideDose';
 import { unresolved } from './tools';
-import type { Allocation } from './inventory';
+import { resetStrapChecks, type Allocation } from './inventory';
 
 export const loopPositions = ['무릎 바로 위','무릎 바로 아래','정강이','발목'];
 export function sideMovement(type:SideType, dose:SideDose={}) {
@@ -43,7 +43,10 @@ export function updateSetup(type:SideType, before:SideDose|undefined, next:SideD
     // Never transfer the single assigned weight from one arm to another.
     return {support:allocation.support};
   }
-  if (before?.mode!==next.mode || before?.position!==next.position) return {...allocation,conditions:undefined};
+  if (before?.mode!==next.mode || before?.position!==next.position) {
+    const sameSide=!before?.mode || before.mode===next.mode;
+    return {...allocation,conditions:sameSide ? resetStrapChecks(allocation) : undefined};
+  }
   return allocation;
 }
 export function ambiguousVariant(name:string) {

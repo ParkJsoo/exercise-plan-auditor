@@ -10,7 +10,7 @@ import { allocationLabel, placeAt, placeIssue, type Allocation, type Inventory }
 import { differentSettings, missingSettings, settingsFor, setupLabel, toolKeys, TOOL_LABELS, unresolved, type ToolSettings } from './tools';
 import { createEntryId } from './entryId';
 /** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
-export const POLICY_VERSION = "studio-2026-12-12.12";
+export const POLICY_VERSION = "studio-2026-12-12.13";
 export type FactStatus = "confirmed" | "unknown" | "not_applicable" | "conflict";
 export type Fact = { status: FactStatus; value: string; source: string; confirmedAt: string };
 export type Goal = "fitness" | "body_composition" | "strength" | "hypertrophy" | "rehab";
@@ -62,7 +62,7 @@ export type Plan = {
   sourceConfirmed: boolean; origin: "generated" | "imported" | "manual";
 };
 export const EXERCISE_FIELD_LABELS = {
-  ...sideFields, other:"오른팔 덤벨", conditions:"수행 조건", grip:"양손 간격", blockMinutes:"준비·전환·휴식 포함 총시간 (분)",
+  ...sideFields, other:"오른팔 덤벨", conditions:"수행 조건", grip:"양손 간격", strapGrip:"스트랩 잡는 위치", blockMinutes:"준비·전환·휴식 포함 총시간 (분)",
   ...TOOL_LABELS, quantity:"사용 수량", support:"함께 필요한 장비", supportQuantity:"함께 쓰는 수량", allocation: "장소별 장비 선택",
   name: "운동 이름", purpose: "운동 목적", sets: "세트", reps: "세트당 반복", minutes: "운동 시간 (분)",
   restSeconds: "세트 사이 휴식 (초)", equipment: "필요 장비", intensity: "강도·척도",

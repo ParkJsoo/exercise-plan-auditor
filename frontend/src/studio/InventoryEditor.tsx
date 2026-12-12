@@ -5,7 +5,7 @@ import { communityCards, everyday, supportFor } from './everyday';
 import { useState } from 'react';
 import { createEntryId } from './entryId';
 import { Field, ToolFields } from './EquipmentFields';
-import { availability, loan, perUnit, placeAt, placeIssue, requirement, spec, stock, type Allocation, type Inventory, type Place, type Stock } from './inventory';
+import { resetStrapChecks, availability, loan, perUnit, placeAt, placeIssue, requirement, spec, stock, type Allocation, type Inventory, type Place, type Stock } from './inventory';
 import './inventory.css';
 
 const accessLabels: Record<Stock['access'], string> = {
@@ -147,7 +147,7 @@ export function InventoryEditor({book, names, frequency, onChange}:{
 }
 
 export function AllocationFields({place,equipment,value,date,until,cardId,sideDose,inputId,onChange}:{
-  place: Place; equipment: string; value?: Allocation; date: string; until?: string; cardId: string; sideDose?:SideDose; inputId?: (key:'other'|'conditions'|'grip'|'allocation'|'support'|'quantity'|'supportQuantity')=>string;
+  place: Place; equipment: string; value?: Allocation; date: string; until?: string; cardId: string; sideDose?:SideDose; inputId?: (key:'other'|'conditions'|'strapGrip'|'grip'|'allocation'|'support'|'quantity'|'supportQuantity')=>string;
   onChange: (value:Allocation, primaryChanged:boolean)=>void;
 }) {
   const card = everyday(cardId);
@@ -167,7 +167,7 @@ export function AllocationFields({place,equipment,value,date,until,cardId,sideDo
       return [item.equipment, spec(item), loan(item) && (item.end || '기한 미확인')].filter(Boolean).join(' · ');
     };
     const label = key==='other' ? '오른팔 덤벨' : main ? (bothArms ? '왼팔 덤벨' : '장소별 장비 선택') : support ? '함께 필요한 지지물 · '+support : cardId==='wall-push' ? '함께 필요한 지지물 · 벽' : '함께 필요한 장비·지지물 (선택)';
-    const select = (row?:Stock) => onChange({...value,conditions:undefined,[key]:row ? requirement(row,card ? (main ? card.units : 1) : task ? 1 : null) : undefined},main);
+    const select = (row?:Stock) => onChange({...value,conditions:main && r ? undefined : resetStrapChecks(value),[key]:row ? requirement(row,card ? (main ? card.units : 1) : task ? 1 : null) : undefined},main);
     return <div>
       <label className="studio-field"><span>{label}</span>
         <select aria-label={label} id={inputId?.(main?'allocation':key)} value={attached?.id ?? ''} onChange={e=>select(options.find(i=>i.id===e.target.value))}>
@@ -179,7 +179,7 @@ export function AllocationFields({place,equipment,value,date,until,cardId,sideDo
         {card && <small className="selected-stock">{[attached.count==null ? '보유 수량 미확인' : '보유 '+attached.count+'개',
           spec(attached),availability(attached,{date,until},main ? cardId : '')[0]?.message].filter(Boolean).join(' · ')}</small>}
         {(spec(r)!==spec(attached) || r.detail!==attached.detail) && <button type="button" onClick={()=>select(attached)}>변경한 규격으로 다시 선택</button>}
-        {key!=='other' && <Field inputId={inputId?.(main?'quantity':'supportQuantity')} label={main?'사용 수량 (개)':'함께 쓰는 수량 (개)'} type="number" min={1} value={r.quantity} onChange={v=>onChange({...value,conditions:undefined,[key]:{...r,quantity:amount(v)}},false)} />}
+        {key!=='other' && <Field inputId={inputId?.(main?'quantity':'supportQuantity')} label={main?'사용 수량 (개)':'함께 쓰는 수량 (개)'} type="number" min={1} value={r.quantity} onChange={v=>onChange({...value,conditions:resetStrapChecks(value),[key]:{...r,quantity:amount(v)}},false)} />}
         {perUnit(attached.equipment) && <small>개당 무게와 실제 사용하는 개수를 확인하세요.</small>}
       </>}
     </div>;
@@ -192,6 +192,8 @@ export function AllocationFields({place,equipment,value,date,until,cardId,sideDo
     {(card || task ? support || value?.support : place.items.length>0 || value?.support || cardId==='wall-push') && field('support')}
     {card && <>
       <strong>수행 조건</strong>
+      {card.id==='strap-leg' && <Field inputId={inputId?.('strapGrip')} label="스트랩 잡는 위치" value={conditions?.grip ?? ''}
+        onChange={grip=>onChange({...value,conditions:{cardId,grip,checks:checks.map(()=>'unknown')}},false)} />}
       {card.id==='flat-pull-apart' && <Field inputId={inputId?.('grip')} label="양손 간격" value={conditions?.grip ?? ''}
         onChange={grip=>onChange({...value,conditions:{cardId,grip,checks:[checks[0],'unknown']}},false)} />}
       {card.checks.map((question,index)=><label key={question} className="studio-field"><span>{question}</span>

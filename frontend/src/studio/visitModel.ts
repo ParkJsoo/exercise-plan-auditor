@@ -10,7 +10,7 @@ import { createEntryId } from './entryId';
 import { ambiguousIntensity, blankMember, CARDS, seoulDate, validDate, type Fact, type Member } from './model';
 import type { BodyMeasurement } from './BodyInput';
 
-export const VISIT_POLICY = 'single-visit-2026-12-12.7';
+export const VISIT_POLICY = 'single-visit-2026-12-12.8';
 export type VisitCheckType = 'question' | 'measurement' | 'environment';
 export type VisitAction = {
   sideDose?:SideDose;

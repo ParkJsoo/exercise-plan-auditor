@@ -1,3 +1,4 @@
+import { inputMovement, confirmConditions } from './equipmentTask';
 import { checkPrintSource } from './printComparison';
 import { test, expect, type Page } from '@playwright/test';
 
@@ -607,4 +608,66 @@ for(const width of [390,768,1440]) test(width+'px 지역 동작 · 세 동작의
   await noOverflow(page);
   const file=page.waitForEvent('download');await click('PDF 파일 받기');
   await (await file).saveAs(info.outputPath('plan.pdf'));await checkPrintSource(page,info.outputPath('plan.pdf'));
+});
+
+async function beginToolPlan(page:Page,width:number){
+  await page.setViewportSize({width,height:940});
+  page.setDefaultTimeout(5500);
+  await member(page,'new');
+  const f=(name:string)=>page.getByLabel(name,{exact:true});
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  const move=async(area:'work'|'setup',title:string)=>{if(width<1100)await panel(page,area,title);};
+  await f('계획 기간 (주)').fill('1');await move('setup','회원 정보');
+  await click('장소별 장비 관리 시작');await f('운동 장소 이름').fill('운동실');
+  const add=async(name:string,count='1')=>{
+    await f('장비 검색 · 한글 또는 영어').fill(name);await click(name);
+    await click('+ 장비 등록');await f('이용 상태').selectOption('available');await f('보유 수량 (개)').fill(count);
+  };
+  const start=async(title:string)=>{
+    await f('확인 상태 · 기본 정보·환경').selectOption('confirmed');await move('setup','계획 준비');
+    await click('직접 계획 작성');await click('+ 세션 추가');await f('세션 이름').fill(title);
+  };
+  const review=async()=>{await move('work','검토·확정');await click('현재 계획 재검토');};
+  const finish=async(texts:string[],path:string)=>{
+    await review();await f('계획 확인자').fill('합성 확인자');
+    await page.getByRole('checkbox',{name:/실행량·제한·부하/}).check();await click('회원용 계획 확정');
+    for(const text of texts)await expect(page.locator('.member-output')).toContainText(text);
+    await noOverflow(page);
+    const file=page.waitForEvent('download');await click('PDF 파일 받기');
+    await (await file).saveAs(path);await checkPrintSource(page,path);
+  };
+  const exercise=async(id:string,load:string)=>{
+    await f('추가할 운동').selectOption(id);
+    const root=page.locator('.exercise-card').last();
+    await root.getByLabel('강도·척도',{exact:true}).fill('노력 0~10 중 2');
+    await root.getByLabel('부하 또는 현장 부하 결정 방법',{exact:true}).fill(load);
+    return root;
+  };
+  return {f,click,add,start,review,finish,exercise};
+}
+
+for(const width of [390,768,1440]) test(width+'px 블록과 스트랩 · 잡는 위치 누락에서 복구하고 유지 시간과 규격을 출력한다',async({page},info)=>{
+  const {f,click,add,start,review,finish,exercise}=await beginToolPlan(page,width);
+  await add('매트');await add('요가 블록');await f('요가 블록의 넓은 면을 바닥에 놓은 높이 (cm)').fill('8');
+  await add('요가 스트랩');await f('요가 스트랩 전체 길이 (cm)').fill('180');
+  await start('앉은 자세와 다리 움직임');
+  const block=await exercise('block-seat','확인한 블록 한 개만 사용');
+  await inputMovement(block,'together','앉은 자세','다리를 교차하는 방법','오른쪽 정강이가 앞에 오게',12);
+  await confirmConditions(block);
+  const strap=await exercise('strap-leg','표시선을 넘겨 당기지 않기');
+  await inputMovement(strap,'left','왼쪽 다리','다리를 들어 올릴 범위','반대쪽 뒤꿈치가 바닥에 닿는 범위',8);
+  await confirmConditions(strap);await noOverflow(page);
+  await review();await page.getByRole('button',{name:/허벅지 뒤 늘리기 스트랩 잡는 위치 수정/}).click();
+  await expect(f('스트랩 잡는 위치')).toBeFocused();
+  await f('스트랩 잡는 위치').fill('양쪽 파란 표시선');
+  await expect(f('늘어나지 않는 스트랩을 발바닥에 걸고 양손으로 잡기')).toHaveValue('unknown');
+  await confirmConditions(strap);
+  await f('다리를 들어 올릴 범위').fill('반대쪽 다리가 바닥에 닿는 범위');
+  await strap.getByLabel('요가 스트랩 전체 길이 (cm)').fill('180');
+  await expect(f('스트랩 잡는 위치')).toHaveValue('양쪽 파란 표시선');
+  await expect(f('늘어나지 않는 스트랩을 발바닥에 걸고 양손으로 잡기')).toHaveValue('unknown');
+  await confirmConditions(strap);
+  await strap.locator('.allocation-fields').screenshot({path:info.outputPath('strap.png')});
+  if(width===1440){await click('작업 저장');await page.reload();await click('저장한 작업 불러오기');}
+  await finish(['높이 8 cm','전체 길이 180 cm','잡는 위치 양쪽 파란 표시선','매회 12초 유지','왼쪽 다리 1세트','1분 26초'],info.outputPath('yoga.pdf'));
 });

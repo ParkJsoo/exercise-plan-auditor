@@ -16,7 +16,12 @@ export type Inventory = { places: Place[]; weekly: string[] };
 export type Requirement = Pick<Stock, 'equipment' | 'tools' | 'kg' | 'detail'> & { itemId: string; quantity: number | null };
 type Check = 'unknown'|'yes'|'no';
 export type Allocation = { other?: Requirement; conditions?: {cardId:string; checks:Check[]; grip?:string}; primary?: Requirement; support?: Requirement };
-export type StockIssue = { status: 'unknown' | 'conflict'; message: string; target?: 'other'|'conditions'|'grip'|'allocation'|'support'|'quantity'|'supportQuantity' };
+// Keep an entered grip when completing other fields for the same strap and side.
+export function resetStrapChecks(use?:Allocation):Allocation['conditions'] {
+  const current=use?.conditions;
+  return current?.cardId==='strap-leg' && current.grip ? {...current,checks:[]} : undefined;
+}
+export type StockIssue = { status: 'unknown' | 'conflict'; message: string; target?: 'other'|'conditions'|'strapGrip'|'grip'|'allocation'|'support'|'quantity'|'supportQuantity' };
 type Window = { date: string; until?: string };
 export const perUnit = (name: string) => ['덤벨', '케틀벨', '물병', '발목 중량 커프', '손목 중량 커프'].includes(name);
 export function stock(equipment: string, tools?: ToolSettings): Stock {
@@ -74,6 +79,8 @@ export function allocationLabel(use?: Allocation) {
   const label = [use?.primary, use?.support, use?.other].map((r,i) => r && [
     i===1 ? '함께 사용 ' + r.equipment : use?.other ? (i===0?'왼팔':'오른팔') : '', spec(r), r.quantity != null ? r.quantity + (r.equipment==='벽' && use?.conditions?.cardId==='front-wall-raise' ? '면' : '개') : '',
   ].filter(Boolean).join(' · ')).filter(Boolean).join(' / ');
+  if (use?.conditions?.cardId==='strap-leg' && use.conditions.grip)
+    return label+' · 잡는 위치 '+use.conditions.grip;
   const grip = use?.conditions?.cardId==='flat-pull-apart' && use.conditions.grip;
   return grip ? label + ' · 손 간격 ' + grip : label;
 }
@@ -105,6 +112,8 @@ function movementIssues(place: Place, equipment: string, cardId: string, use?: A
   const blocked = card.checks.filter((_,i)=>answers?.checks[i]==='no');
   if (blocked.length) issues.push({...conflict('수행 불가 · '+blocked.join(' / ')),target:'conditions'});
   if (missing.length) issues.push({...unknown('수행 조건 확인 · '+missing.join(' / ')),target:'conditions'});
+  if (card.id==='strap-leg' && (unresolved(answers?.grip ?? '') || noAnchor(answers?.grip)))
+    issues.push({...unknown('스트랩 양쪽을 잡을 위치를 확인하세요.'),target:'strapGrip'});
   if (card.id==='flat-pull-apart' && unresolved(answers?.grip ?? ''))
     issues.push({...unknown('평밴드를 잡을 양손 간격을 확인하세요.'),target:'grip'});
   return issues;

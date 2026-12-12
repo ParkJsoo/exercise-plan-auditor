@@ -1,9 +1,19 @@
 // A row is one uninterrupted series of sets. Both arms together count once.
 // Enter switching, positioning, and assistance once for the whole movement.
-export type SideType = 'knee' | 'steps' | 'row' | 'wall' | 'directed' | 'roller' | 'miniBall' | 'reach' | 'yogaRing';
-export const togetherOnly=(type:SideType)=>type==='roller' || type==='miniBall';
-export const needsHold=(type:SideType)=>type==='roller' || type==='yogaRing';
+export type SideType = 'knee' | 'steps' | 'row' | 'wall' | 'directed' | 'roller' | 'miniBall' | 'reach' | 'yogaRing' | 'block' | 'strap';
+export const jointLabels:Partial<Record<SideType,string>>={
+  roller:'양팔 동시', miniBall:'몸통', block:'앉은 자세',
+};
+export const sideHints:Partial<Record<SideType,string>>={
+  reach:'뒤로 뻗는 다리를 선택하세요. 반대쪽 발이 바닥을 지지합니다.',
+  yogaRing:'머리 뒤로 접을 팔을 선택하세요. 반대 손으로 링을 잡습니다.',
+  strap:'스트랩을 걸고 들어 올리는 다리를 선택하세요. 잡는 위치는 장비 선택 후 적으세요.',
+  block:'양쪽을 한 자세로 셉니다. 다리를 교차했다가 푸는 시간을 동작 시간에 적으세요.',
+};
+export const togetherOnly=(type:SideType)=>!!jointLabels[type];
+export const needsHold=(type:SideType)=>['roller','yogaRing','block','strap'].includes(type);
 export const ranges:Partial<Record<SideType,string>>={
+  block:'다리를 교차하는 방법', strap:'다리를 들어 올릴 범위',
   roller:'양팔을 벌릴 범위', miniBall:'몸통을 굽히고 펼 범위', reach:'다리를 뒤로 뻗을 범위', yogaRing:'팔을 올릴 범위',
 };
 export type Mode = 'left' | 'right' | 'leftFirst' | 'rightFirst' | 'together';
@@ -34,8 +44,8 @@ export const secondsLabel = (n:number) => n<60 ? n+'초' :
   Math.floor(n/60)+'분'+(n%60 ? ' '+n%60+'초' : '');
 export const unit = (type:SideType) => type==='steps' ? '걸음' : '회';
 export const rowLabel = (type:SideType,side:Side) => {
-  if (type==='miniBall') return '몸통';
-  if (type==='reach') return sideLabels[side]+' 다리';
+  if (jointLabels[type]) return jointLabels[type]!;
+  if (type==='reach' || type==='strap') return sideLabels[side]+' 다리';
   if (type==='yogaRing') return sideLabels[side]+' 팔';
   return sideLabels[side]+(type==='steps'?' 방향':'');
 };

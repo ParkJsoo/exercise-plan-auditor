@@ -34,6 +34,14 @@ export const everydayCards: EverydayCard[] = [
     checks:['움직이지 않는 의자에서 앉은 자세 유지','등받이에 걸리지 않는 등 뒤 밴드 경로','양손 잡기와 앞으로 밀 공간'] },
 ];
 export const communityCards: EverydayCard[] = [
+  { id:'block-seat', name:'요가 블록에 앉아 다리 교차 자세 유지', english:'Block-supported easy seated pose',
+    purpose:'앉은 자세 유지', kind:'mobility', sideType:'block', equipment:'요가 블록', support:'매트', units:1, compare:[],
+    instructions:'매트에 블록의 가장 넓은 면을 대고 양쪽 엉덩이뼈를 받쳐 앉습니다. 정강이를 편하게 교차해 다리를 바닥에 두고 몸통을 세웁니다. 자세를 유지한 뒤 천천히 풉니다. 블록이 기울거나 눌리면 멈춥니다.',
+    checks:['바닥에 앉고 일어나기','넓은 면을 아래로 놓았을 때 양쪽 엉덩이뼈를 안정적으로 지지','다리를 무리 없이 교차하고 몸통 세우기'] },
+  { id:'strap-leg', name:'누워 요가 스트랩으로 허벅지 뒤 늘리기', english:'Supine hamstring stretch with yoga strap',
+    purpose:'허벅지 뒤쪽 늘리기', kind:'mobility', sideType:'strap', equipment:'요가 스트랩', support:'매트', units:1, compare:[],
+    instructions:'매트에 바로 누워 표시한 발바닥에 비탄성 스트랩을 걸고 양손으로 잡습니다. 반대 다리는 바닥에 편 채 표시한 다리를 들어 유지한 뒤 천천히 내립니다. 끈이 벗겨지거나 반대 다리가 들리면 멈춥니다.',
+    checks:['바닥에 눕고 일어나기','늘어나지 않는 스트랩을 발바닥에 걸고 양손으로 잡기','반대 다리를 바닥에 둔 채 정한 범위까지 다리 들기'] },
   { id:'roller-open', name:'긴 폼롤러에 누워 가슴 펴기', english:'Chest stretch on a long foam roller',
     purpose:'가슴 앞쪽 늘리기', kind:'mobility', sideType:'roller', equipment:'폼롤러', support:'매트', units:1, compare:[],
     instructions:'매트 위에 롤러를 세로로 놓고 머리부터 엉덩이까지 받쳐 눕습니다. 무릎을 세우고 발바닥을 붙입니다. 팔꿈치를 굽힌 채 양팔을 옆으로 벌려 유지한 뒤 돌아옵니다. 롤러가 움직이면 멈춥니다.',

@@ -1,6 +1,6 @@
 import { Field } from './EquipmentFields';
 import { loopPositions, sideMovement } from './sideMovement';
-import { ranges, togetherOnly, needsHold, secondsLabel, sideFields, sides, timeLabels, unit, rowLabel, type Mode, type SideDose, type SideType } from './sideDose';
+import { jointLabels, sideHints, ranges, togetherOnly, needsHold, secondsLabel, sideFields, sides, timeLabels, unit, rowLabel, type Mode, type SideDose, type SideType } from './sideDose';
 
 const number = (text:string) => text==='' ? null : Number(text);
 export function SideFields({type,dose={},inputId,onChange,setup}:{
@@ -9,21 +9,20 @@ export function SideFields({type,dose={},inputId,onChange,setup}:{
   const joint=togetherOnly(type);
   const info=sideMovement(type,dose);
   const changeMode=(mode:Mode|undefined)=>{
-    const resetRange=type==='reach' || type==='yogaRing';
+    const resetRange=!!ranges[type] && !joint;
     const next:SideDose={mode,position:type==='directed' || resetRange ? undefined : dose.position};
     const active=sides(next);
     const removed=sides(dose).some(k=>dose[k] && !active.includes(k));
-    const prompt=resetRange
+    const prompt=type==='strap' ? '수행할 다리나 순서를 바꾸면 잡는 위치와 동작 범위, 공통 시간과 수행 조건을 다시 입력해야 합니다. 제외한 쪽의 실행량도 지워집니다. 변경할까요?' : resetRange
       ? '쪽이나 순서를 바꾸면 동작 범위와 공통 시간, 수행 조건을 다시 확인해야 합니다. 제외한 쪽의 실행량도 지워집니다. 변경할까요?'
       : '수행 방식을 바꾸면 제외한 쪽의 실행량과 공통 시간, 수행 조건을 다시 입력해야 합니다. 한 팔 로우는 덤벨도 다시 선택합니다. 변경할까요?';
-    if ((resetRange && dose.position || dose.mode && (removed || type==='row' || dose.motion!=null || dose.rest!=null || dose.transition!=null || dose.assistance!=null)) &&
+    if ((type==='strap' && dose.mode || resetRange && dose.position || dose.mode && (removed || type==='row' || dose.motion!=null || dose.rest!=null || dose.transition!=null || dose.assistance!=null)) &&
       !window.confirm(prompt)) return;
     for(const key of active) if(dose[key]) next[key]=dose[key];
     onChange(next);
   };
   return <div className="side-dose">
-    {type==='reach' && <p>뒤로 뻗는 다리를 선택하세요. 반대쪽 발이 바닥을 지지합니다.</p>}
-    {type==='yogaRing' && <p>머리 뒤로 접을 팔을 선택하세요. 반대 손으로 링을 잡습니다.</p>}
+    {sideHints[type] && <p>{sideHints[type]}</p>}
     <label className="studio-field"><span>{type==='steps'?'이동 방향과 순서':'수행 방식'}</span>
       <select id={inputId?.('mode')} aria-label={type==='steps'?'이동 방향과 순서':'수행 방식'}
         value={dose.mode??''} onChange={e=>changeMode(e.target.value as Mode || undefined)}>
@@ -31,7 +30,7 @@ export function SideFields({type,dose={},inputId,onChange,setup}:{
         {!joint && <><option value="left">왼쪽만</option><option value="right">오른쪽만</option>
         {type!=='directed' && <><option value="leftFirst">왼쪽 완료 후 오른쪽</option><option value="rightFirst">오른쪽 완료 후 왼쪽</option></>}
         </>}
-        {(joint || type==='wall') && <option value="together">{type==='miniBall'?'몸통 한 번씩':'양팔 동시'}</option>}
+        {(joint || type==='wall') && <option value="together">{jointLabels[type] ?? '양팔 동시'}</option>}
       </select>
     </label>
     {ranges[type] && (dose.mode || dose.position) && <Field label={ranges[type]!} value={dose.position??''} inputId={inputId?.('position')}
@@ -68,7 +67,7 @@ export function SideFields({type,dose={},inputId,onChange,setup}:{
         </label>)}</div>
       </div>;
     })}
-    <p>{needsHold(type)?'매번 늘린 자세를 유지할 시간을 초 단위로 적으세요.':'유지는 매번 멈추는 시간입니다. 해당 시간이 없으면 0을 적으세요.'} {joint?'한 번 열거나 굽혔다가 돌아오는 시간을 동작 시간에 적으세요.':type==='directed'?'이 지시의 준비·이동 시간과 추가 보조 시간만 합산합니다.':'반대쪽으로 바꿀 때 쉬는 시간은 전환에 한 번만 더하세요.'}</p>
+    <p>{needsHold(type)?'매번 자세를 유지할 시간을 초 단위로 적으세요.':'유지는 매번 멈추는 시간입니다. 해당 시간이 없으면 0을 적으세요.'} {joint?'유지 시간은 동작 시간에서 빼세요.':type==='directed'?'이 지시의 준비·이동 시간과 추가 보조 시간만 합산합니다.':'반대쪽으로 바꿀 때 쉬는 시간은 전환에 한 번만 더하세요.'}</p>
     <div className="side-times">{(Object.keys(timeLabels) as (keyof typeof timeLabels)[]).map(key=>
       <Field key={key} label={key==='transition' && joint?'준비·이동 합계 (초)':key==='motion' && type==='steps'?'1걸음 시간 (유지 제외, 초)':key==='rest' && dose.mode==='together'?'세트 사이 휴식 (초)':timeLabels[key]}
         type="number" inputId={inputId?.(key)} value={dose[key]??null} min={key==='motion'?1:0}

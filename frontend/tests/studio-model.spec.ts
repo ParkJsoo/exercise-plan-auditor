@@ -978,19 +978,23 @@ test('지역 동작 · 지지물·동시 수행·유지·회차 상한과 불가
   const plan=emptyPlan(user,'2026-12-30',1);
   const s:Session={id:'1',date:plan.startDate,title:'합성',exercises:[]};plan.sessions=[s];
   for(const card of communityCards) {
-    const item={...stock(card.equipment,{rollerCm:90,miniBallCm:20}),count:1};
+    const item={...stock(card.equipment,{rollerCm:90,miniBallCm:20,blockCm:8,strapCm:180}),count:1};
     const items=[item,...(card.support?[{...stock(card.support),count:1}]:[])];
     user.inventory={weekly:[],places:[{id:'room',name:'운동실',items,complete:true}]};
     const e=assignStock(user,s,makeExercise(card.id));
     expect(e).toMatchObject({kind:'mobility',minutes:null,sets:null,load:'',intensity:''});
     expect(comparable(card.id,'squat')).toBe(false);
     const row={sets:1,reps:2,hold:10};
-    const together=['roller-open','mini-curl'].includes(card.id);
+    const together=['roller-open','mini-curl','block-seat'].includes(card.id);
     e.sideDose={...together?{mode:'together',both:row}:{mode:'left',left:row},motion:5,rest:0,assistance:0,transition:30,position:'합성 확인 범위'};
     e.intensity='노력 0~10 중 3';e.load='확인한 범위 유지';
     s.exercises=[e];
     expect(blockers(user,plan).some(p=>p.status==='unknown' && p.exerciseFields?.includes('conditions'))).toBe(true);
     e.allocation!.conditions={cardId:card.id,checks:card.checks.map(()=>'yes')};
+    if(card.id==='strap-leg'){
+      expect(blockers(user,plan).some(i=>i.exerciseFields?.includes('strapGrip'))).toBe(true);
+      e.allocation!.conditions.grip='표시선';
+    }
     expect(blockers(user,plan)).toEqual([]);
     expect(sessionMinutes(s)).toBe(1);
     const before=reviewPlan(user,plan);
@@ -1001,7 +1005,7 @@ test('지역 동작 · 지지물·동시 수행·유지·회차 상한과 불가
     expect(sideMovement(card.sideType!,{...e.sideDose,mode:together?'left':'together'}).issues.some(i=>i.status==='unsupported')).toBe(true);
     expect(sideMovement(card.sideType!,{...e.sideDose,position:'미확인'}).seconds).toBeNull();
     row.hold=0;
-    expect(blockers(user,plan).some(i=>i.status==='conflict')).toBe(['roller-open','yoga-arm'].includes(card.id));
+    expect(blockers(user,plan).some(i=>i.status==='conflict')).toBe(['roller-open','yoga-arm','block-seat','strap-leg'].includes(card.id));
     row.hold=10;
     for(const i of card.checks.keys()){
       e.allocation!.conditions!.checks[i]='no';

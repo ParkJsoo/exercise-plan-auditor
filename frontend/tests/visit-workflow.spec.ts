@@ -1,3 +1,4 @@
+import { inputMovement, confirmConditions } from './equipmentTask';
 import { checkPrintSource } from './printComparison';
 import { expect, test, type Page } from '@playwright/test';
 const by = (page:Page,name:string) => page.getByRole('button',{name,exact:true});
@@ -221,7 +222,7 @@ test('생활 운동 · 평밴드 간격을 확인한 뒤 고정점 없이 상담
   await checkPrintSource(page,info.outputPath('guide.pdf'));
 });
 
-async function startEquipmentVisit(page:Page,equipment:string,width=1360){
+async function startEquipmentVisit(page:Page,equipment:string,width=1360,prepare?:(page:Page)=>Promise<void>){
   await page.clock.setFixedTime(new Date('2026-12-12T08:00:00Z'));
   await page.setViewportSize({width,height:900});
   await begin(page);await intro(page);await pane(page,'정보·측정');
@@ -229,8 +230,8 @@ async function startEquipmentVisit(page:Page,equipment:string,width=1360){
   await page.getByText('활동·경험·실천 여건',{exact:true}).click();
   await f('나이 (선택)').fill('32');await f('현재 활동').fill('실내 걷기');await f('운동 경험·확인한 기능').fill('합성 활동 확인');
   await click('장소별 장비 관리 시작');await f('운동 장소 이름').fill('집');
-  if(equipment==='요가링'){
-    await f('등록할 장비').selectOption('의자');await click('+ 장비 등록');await f('보유 수량 (개)').fill('1');
+  if(equipment==='요가링' || equipment==='요가 스트랩'){
+    await f('등록할 장비').selectOption(equipment==='요가링'?'의자':'매트');await click('+ 장비 등록');await f('보유 수량 (개)').fill('1');
   }
   await f('등록할 장비').selectOption(equipment);await click('+ 장비 등록');
   if(equipment==='요가링'){
@@ -239,6 +240,7 @@ async function startEquipmentVisit(page:Page,equipment:string,width=1360){
   }
   if(equipment==='평밴드')await f('평밴드 저항·제품 등급').fill('합성 A형 약');
   await f('보유 수량 (개)').fill('1');
+  await prepare?.(page);
   await click('입력 마침');
   await page.getByText('불편·건강 상태와 운동 제한',{exact:true}).click();
   for(const name of ['활동·실천 여건','불편·건강 상태','담당자 운동 제한']){
@@ -326,4 +328,44 @@ for(const width of [390,768,1440]) test(width+'px 지역 동작 · 요가링 상
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   const file=page.waitForEvent('download');await click('PDF 파일 받기');
   await (await file).saveAs(info.outputPath('visit.pdf'));await checkPrintSource(page,info.outputPath('visit.pdf'));
+});
+
+async function finishToolVisit(page:Page,texts:string[],path:string){
+  const f=(name:string)=>field(page,name);
+  await f('언제 시작할지').fill('토요일 오전');await f('강도와 척도').fill('노력 0~10 중 2');
+  await f('여건이 어려울 때의 대안').fill('도구가 없으면 생략');
+  await f('여건별 대안에 필요한 장비').selectOption('none');
+  await f('조절·중단·재확인 조건').fill('불편하면 중단하고 담당자에게 확인');
+  await f('현장 수행 확인').fill('비공개 합성 확인');await f('선택 상태').selectOption('selected');
+  await notes(page);await finish(page);
+  const guide=page.getByLabel('방문자용 확정 안내문',{exact:true});
+  for(const t of texts)await expect(guide).toContainText(t);
+  await expect(guide).not.toContainText('비공개');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  const file=page.waitForEvent('download');await by(page,'PDF 파일 받기').click();
+  await (await file).saveAs(path);await checkPrintSource(page,path);
+}
+for(const width of [390,768,1440]) test(width+'px 블록과 스트랩 · 상담 중 잡는 위치 변경 후 다시 확인한다',async({page},info)=>{
+  page.setDefaultTimeout(5500);
+  const f=(name:string)=>field(page,name);
+  await startEquipmentVisit(page,'요가 스트랩',width,async()=>{
+    await f('이용 상태').selectOption('available');await f('요가 스트랩 전체 길이 (cm)').fill('180');
+  });
+  await f('비교할 운동 카드').selectOption('strap-leg');
+  await f('실천 장비 장소').selectOption({label:'집'});
+  const root=page.locator('.visit-action').first();
+  await f('스트랩 잡는 위치').fill('첫 표시선');
+  await inputMovement(root,'right','오른쪽 다리','다리를 들어 올릴 범위','반대 다리가 들리지 않는 범위',8);
+  await f('장소별 장비 선택').selectOption({index:1});await f('함께 필요한 지지물 · 매트').selectOption({index:1});
+  await expect(f('스트랩 잡는 위치')).toHaveValue('첫 표시선');
+  page.once('dialog',d=>d.accept());await f('수행 방식').selectOption('left');
+  await expect(f('스트랩 잡는 위치')).toHaveValue('');
+  page.once('dialog',d=>d.accept());
+  await inputMovement(root,'right','오른쪽 다리','다리를 들어 올릴 범위','반대 다리가 들리지 않는 범위',8);
+  await f('스트랩 잡는 위치').fill('첫 표시선');await confirmConditions(root);
+  await f('현장 수행 확인').fill('비공개 합성 확인');await f('선택 상태').selectOption('selected');
+  await f('스트랩 잡는 위치').fill('두 번째 표시선');
+  await expect(f('선택 상태')).toHaveValue('candidate');await expect(f('현장 수행 확인')).toHaveValue('');
+  await confirmConditions(root);
+  await finishToolVisit(page,['39초','오른쪽 다리','매회 8초 유지','두 번째 표시선'],info.outputPath('strap.pdf'));
 });
