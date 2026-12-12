@@ -221,15 +221,22 @@ test('생활 운동 · 평밴드 간격을 확인한 뒤 고정점 없이 상담
   await checkPrintSource(page,info.outputPath('guide.pdf'));
 });
 
-async function startEquipmentVisit(page:Page,equipment:string){
+async function startEquipmentVisit(page:Page,equipment:string,width=1360){
   await page.clock.setFixedTime(new Date('2026-12-12T08:00:00Z'));
-  await page.setViewportSize({width:1360,height:900});
+  await page.setViewportSize({width,height:900});
   await begin(page);await intro(page);await pane(page,'정보·측정');
   const f=(name:string)=>field(page,name),click=(name:string)=>by(page,name).click();
   await page.getByText('활동·경험·실천 여건',{exact:true}).click();
   await f('나이 (선택)').fill('32');await f('현재 활동').fill('실내 걷기');await f('운동 경험·확인한 기능').fill('합성 활동 확인');
   await click('장소별 장비 관리 시작');await f('운동 장소 이름').fill('집');
+  if(equipment==='요가링'){
+    await f('등록할 장비').selectOption('의자');await click('+ 장비 등록');await f('보유 수량 (개)').fill('1');
+  }
   await f('등록할 장비').selectOption(equipment);await click('+ 장비 등록');
+  if(equipment==='요가링'){
+    await f('이용 상태').selectOption('received');
+    await f('사용 시작일').fill('2026-12-12');await f('마지막 사용 가능일').fill('2026-12-20');
+  }
   if(equipment==='평밴드')await f('평밴드 저항·제품 등급').fill('합성 A형 약');
   await f('보유 수량 (개)').fill('1');
   await click('입력 마침');
@@ -272,4 +279,51 @@ test('좌우 운동 · 정면 벽 팔 올리기 양팔 동시 시간과 재합�
   const file=page.waitForEvent('download');await click('PDF 파일 받기');
   await (await file).saveAs(info.outputPath('wall.pdf'));
   await checkPrintSource(page,info.outputPath('wall.pdf'));
+});
+
+for(const width of [390,768,1440]) test(width+'px 지역 동작 · 요가링 상담에서 범위 변경과 대여 기한을 재확인하고 출력한다',async({page},info)=>{
+  page.setDefaultTimeout(4500);
+  await startEquipmentVisit(page,'요가링',width);
+  const f=(name:string)=>field(page,name),click=(name:string)=>by(page,name).click();
+  await f('비교할 운동 카드').selectOption('yoga-arm');
+  await f('실천 장비 장소').selectOption({label:'집'});
+  await f('수행 방식').selectOption('left');
+  await f('팔을 올릴 범위').fill('왼팔 확인 범위');
+  page.once('dialog',d=>d.dismiss());
+  await f('수행 방식').selectOption('right');
+  await expect(f('수행 방식')).toHaveValue('left');
+  await expect(f('팔을 올릴 범위')).toHaveValue('왼팔 확인 범위');
+  page.once('dialog',d=>d.accept());
+  await f('수행 방식').selectOption('right');
+  await expect(f('팔을 올릴 범위')).toHaveValue('');
+  await f('수행 방식').selectOption('left');
+  await f('팔을 올릴 범위').fill('직접 확인한 범위');
+  await f('장소별 장비 선택').selectOption({index:1});
+  await f('함께 필요한 지지물 · 의자').selectOption({index:1});
+  await f('실행 방식').selectOption('repeat');
+  for(const [k,v] of Object.entries({'왼쪽 팔 세트':'1','왼쪽 팔 세트당 반복':'2','왼쪽 팔 매번 유지 (초)':'8',
+    '1회 동작 시간 (유지 제외, 초)':'4','같은 쪽 세트 사이 휴식 (초)':'0','준비·이동·좌우 전환 합계 (초)':'20','추가 보조 시간 합계 (초)':'0',
+    '실천 시작일':'2026-12-14','마지막 실천일':'2026-12-21','언제 시작할지':'월·수 점심 후','장소 안의 세부 위치 (선택)':'거실',
+    '강도와 척도':'노력 0~10 중 2'.normalize('NFD'),'여건이 어려울 때의 대안':'반납 후에는 생략하고 담당자에게 확인',
+    '조절·중단·재확인 조건':'불편하면 중단하고 담당자에게 확인'}))await f(k).fill(v);
+  await f('여건별 대안에 필요한 장비').selectOption('none');
+  const check=async()=>{
+    for(const ctl of await page.locator('.allocation-fields select:has(option[value="yes"])').all())await ctl.selectOption('yes');
+    await f('현장 수행 확인').fill('비공개 합성 확인');await f('선택 상태').selectOption('selected');
+  };
+  await check();await f('팔을 올릴 범위').fill('머리가 앞으로 밀리지 않는 범위');
+  await expect(f('선택 상태')).toHaveValue('candidate');
+  await expect(f('현장 수행 확인')).toHaveValue('');
+  await expect(f('의자가 밀리지 않고 앉은 자세 유지')).toHaveValue('unknown');
+  await check();await notes(page);await click('현재 상담 내용 검토');
+  await expect(page.getByRole('listitem').filter({hasText:/확정 전 해결.*요가링.*사용 가능 기간은.*2026-12-20/})).toBeVisible();
+  await expect(by(page,'방문자 안내문 확정')).toBeDisabled();await click('상담 내용 수정');
+  await pane(page,'행동 선택');await f('마지막 실천일').fill('2026-12-20');await check();
+  await pane(page,'검토 준비');await finish(page);
+  const guide=page.getByLabel('방문자용 확정 안내문',{exact:true});
+  for(const t of ['왼쪽 팔 1세트 × 2회','의자','44초','2026-12-20','머리가 앞으로 밀리지 않는 범위'])await expect(guide).toContainText(t);
+  await expect(guide).not.toContainText('비공개');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  const file=page.waitForEvent('download');await click('PDF 파일 받기');
+  await (await file).saveAs(info.outputPath('visit.pdf'));await checkPrintSource(page,info.outputPath('visit.pdf'));
 });

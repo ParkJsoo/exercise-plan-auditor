@@ -51,7 +51,7 @@ function hero(s:Sheet,a:GuideAction,index:number,count:number){
   s.text('어디서',W/2+16,timingY+11,11,teal,true);
   s.lines(when,16,timingY+29,15,21,ink,true);
   s.lines(where,W/2+16,timingY+29,15,21,ink,true);
-  s.y+=band+15;
+  s.y+=band+(a.duration?9:15);
 }
 
 // Give instructions the full line width and repeat their heading when split.
@@ -101,6 +101,9 @@ export function drawGuide(s:Sheet,h:Handout,g:Guide){
     s.label=title;
     if(g.actions.length && g.next)s.field('확인할 사항',g.next,'note');
     for(const held of g.held)s.field('실행 보류',held,'stop');
+    const brief=g.actions.length===1 && g.actions[0].duration && !g.measurement &&
+      [g.summary,g.question,g.facts??''].every(v=>s.wrap(v,W-122,11).length<=1);
+    if(brief) s.ensure(33+34*(g.facts?3:2)+16+s.wrap(h.meta,W,9.5).length*14);
     s.heading('오늘의 상담');
     s.field('상담 요점',g.summary);
     s.field('방문 이유·질문',g.question);
@@ -120,13 +123,26 @@ export function drawGuide(s:Sheet,h:Handout,g:Guide){
     if(long)details.push({number:i+1,title:(i+1)+'. '+a.title,method:a.method});
     const startLabel=a.kind==='exercise'?'이렇게 시작하세요':'확인하는 방법';
     instruction(s,startLabel,long?'별첨에서 행동 '+(i+1)+'의 시작 방법을 확인하세요.':a.method);
-    s.y+=8;
+    s.y+=a.duration?4:8;
     instruction(s,'중단·재확인',a.adjustment,true);
-    s.y+=10;
-    s.field('강도',a.intensity,'plain',13);
-    s.field('휴식',a.rest,'plain',13);
+    s.y+=a.duration?4:10;
+    // A short effort and rest pair can share a line without shrinking either value.
+    const pair=a.duration && [a.intensity,a.rest].map(v=>s.wrap(v.trim(),W/2-76,13));
+    if(pair && pair.every(lines=>lines.length===1 && lines[0])){
+      s.ensure(36);
+      s.line(0,s.y,W,s.y);
+      s.line(W/2,s.y+6,W/2,s.y+30);
+      s.text('강도',11,s.y+10,10.5,teal,true);
+      s.text(pair[0][0],62,s.y+9,13,ink);
+      s.text('휴식',W/2+11,s.y+10,10.5,teal,true);
+      s.text(pair[1][0],W/2+62,s.y+9,13,ink);
+      s.y+=36;
+    }else{
+      s.field('강도',a.intensity,'plain',13);
+      s.field('휴식',a.rest,'plain',13);
+    }
     s.field('어려울 때',a.alternative,'plain',13);
-    s.y+=a.duration?6:12;
+    s.y+=a.duration?2:12;
   }
   if(!multiple)context();
   if(details.length){

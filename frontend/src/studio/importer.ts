@@ -48,7 +48,7 @@ export function readPlanText(text: string, member: Member, startDate: string, we
     exercise.instructions = line.match(/수행\s*[:：]\s*([^;|]+)/)?.[1]?.trim() ?? '';
     exercise.adjustment = line.match(/조절\s*[:：]\s*([^;|]+)/)?.[1]?.trim() ?? '';
     if (everyday(exercise.cardId)?.sideType || ambiguousVariant(exercise.name)) {
-      exercise.kind='resistance';
+      exercise.kind=card?.kind ?? 'resistance';
       exercise.sets=exercise.reps=exercise.restSeconds=exercise.minutes=null;
       notices.push('“'+exercise.name+'”의 좌우·유지 시간과 장비는 원문을 대조하여 직접 입력하세요. 양쪽 합계를 나누지 않았습니다.');
     }

@@ -181,3 +181,20 @@ test('장비 설정이 있는 근력 회차는 사용한 조건만 해당 운동
   sessions[0].rows[0].setup = '🧬';
   await expect(renderHandout(h, await font())).rejects.toThrow('지원하지 않는 문자');
 });
+
+test('지역 동작 · 상담지의 짧은 강도와 휴식은 한 줄에 정규화한 한글로 인쇄한다',async()=>{
+  const {drawGuide}=await import('../src/studio/pdfGuide');
+  const doc=await PDFDocument.create();doc.registerFontkit(fontkit);
+  const face=await doc.embedFont(await font(),handoutFontOptions);
+  const sheet=new Sheet(doc,face,face,'상담 안내문 1판');
+  const printed=new Map<string,number>();
+  const original=sheet.text.bind(sheet);
+  sheet.text=(value,x,y,...style)=>{printed.set(value,y);original(value,x,y,...style);};
+  const action={...createVisitAction('exercise'),title:'의자 요가링 팔 뒤 늘리기',duration:'44초',amount:'왼쪽 팔 1세트 × 2회 · 매회 8초 유지',
+    when:'월·수 점심 후',where:'집',method:'의자에 앉아 확인한 범위에서만 진행합니다.',adjustment:'불편하면 중단',
+    intensity:'매우 가볍게'.normalize('NFD'),rest:'없음'.normalize('NFD'),alternative:'반납 뒤 생략'};
+  drawGuide(sheet,{title:'실천 안내',meta:'합성 확인',sections:[]},{date,actions:[action],held:[],summary:'합성 상담',question:'질문',next:'확인'});
+  expect(doc.getPageCount()).toBe(1);
+  expect(printed.has('매우 가볍게')).toBe(true);
+  expect(printed.get('없음')).toBe(printed.get('매우 가볍게'));
+});

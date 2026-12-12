@@ -71,9 +71,9 @@ test('지역 장비 · 한영 검색은 다른 도구를 같은 규격으로 간
   const ankle={...stock('발목 중량 커프'),count:1,kg:0.5};
   expect(pickStock(gym(ankle),period,'손목 중량 커프')).toBeUndefined();
   expect(availability({...ankle,kg:null},period)[0].status).toBe('unknown');
-  const roller:Stock={...stock('폼롤러'),access:'received',start:'2026-12-01',end:period.date};
+  const roller:Stock={...stock('폼롤러',{rollerCm:90}),access:'received',start:'2026-12-01',end:period.date};
   const legacy={...roller,preferred:true};
-  expect(pickStock(gym(legacy,{...stock('폼롤러'),detail:'별도 규격'}),period,'폼롤러')).toBeUndefined();
+  expect(pickStock(gym(legacy,{...stock('폼롤러',{rollerCm:95}),detail:'별도 규격'}),period,'폼롤러')).toBeUndefined();
   expect(legacy.preferred).toBe(true);
   expect(availability(roller,period)).toEqual([]);
   expect(availability(roller,{...period,until:'2026-12-13'})[0].status).toBe('conflict');

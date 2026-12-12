@@ -1,6 +1,11 @@
 // A row is one uninterrupted series of sets. Both arms together count once.
 // Enter switching, positioning, and assistance once for the whole movement.
-export type SideType = 'knee' | 'steps' | 'row' | 'wall' | 'directed';
+export type SideType = 'knee' | 'steps' | 'row' | 'wall' | 'directed' | 'roller' | 'miniBall' | 'reach' | 'yogaRing';
+export const togetherOnly=(type:SideType)=>type==='roller' || type==='miniBall';
+export const needsHold=(type:SideType)=>type==='roller' || type==='yogaRing';
+export const ranges:Partial<Record<SideType,string>>={
+  roller:'양팔을 벌릴 범위', miniBall:'몸통을 굽히고 펼 범위', reach:'다리를 뒤로 뻗을 범위', yogaRing:'팔을 올릴 범위',
+};
 export type Mode = 'left' | 'right' | 'leftFirst' | 'rightFirst' | 'together';
 export type Side = 'left' | 'right' | 'both';
 export type SideRow = { sets:number|null; reps:number|null; hold:number|null };
@@ -18,7 +23,7 @@ export const timeLabels = {
   transition:'준비·이동·좌우 전환 합계 (초)', assistance:'추가 보조 시간 합계 (초)',
 };
 export const sideFields = {
-  mode:'수행 방식', left:'왼쪽 실행량', right:'오른쪽 실행량', both:'양팔 동시 실행량',
+  mode:'수행 방식', left:'왼쪽 실행량', right:'오른쪽 실행량', both:'동시 실행량',
   position:'착용 위치·도달 범위', ...timeLabels,
 };
 type Problem = {field:keyof typeof sideFields; status:'unknown'|'conflict'|'unsupported'; message:string};
@@ -28,7 +33,12 @@ export function sides(dose?:SideDose):Side[] {
 export const secondsLabel = (n:number) => n<60 ? n+'초' :
   Math.floor(n/60)+'분'+(n%60 ? ' '+n%60+'초' : '');
 export const unit = (type:SideType) => type==='steps' ? '걸음' : '회';
-export const rowLabel = (type:SideType,side:Side) => sideLabels[side]+(type==='steps'?' 방향':'');
+export const rowLabel = (type:SideType,side:Side) => {
+  if (type==='miniBall') return '몸통';
+  if (type==='reach') return sideLabels[side]+' 다리';
+  if (type==='yogaRing') return sideLabels[side]+' 팔';
+  return sideLabels[side]+(type==='steps'?' 방향':'');
+};
 const timeKeys = Object.keys(timeLabels) as (keyof typeof timeLabels)[];
 const valid = (n:number|null|undefined,min:number):n is number =>
   n!=null && Number.isSafeInteger(n) && n>=min;
@@ -41,8 +51,10 @@ export function measureDose(type:SideType, dose:SideDose={}) {
     if (!valid(value,min)) issues.push({field,status:value==null?'unknown':'conflict',
       message:label+'에 '+min+' 이상의 정수를 입력하세요.'});
   };
-  if (!rows.length) issues.push({field:'mode',status:'unknown',message:'수행할 쪽과 순서를 선택하세요.'});
-  if (dose.mode==='together' && type!=='wall')
+  if (!rows.length) issues.push({field:'mode',status:'unknown',message:togetherOnly(type)?'수행 방식을 확인하세요.':'수행할 쪽과 순서를 선택하세요.'});
+  if (rows.length && togetherOnly(type) && dose.mode!=='together')
+    issues.push({field:'mode',status:'unsupported',message:'이 동작은 좌우로 나누지 않고 한 번만 셉니다.'});
+  if (dose.mode==='together' && type!=='wall' && !togetherOnly(type))
     issues.push({field:'mode',status:'unsupported',message:'이 동작은 양쪽 동시 수행을 지원하지 않습니다.'});
   for (const side of ['left','right','both'] as const) {
     if (!rows.includes(side) && dose[side])
@@ -55,15 +67,16 @@ export function measureDose(type:SideType, dose:SideDose={}) {
     const name=rowLabel(type,side);
     check(side,row?.sets,name+' 세트',1);
     check(side,row?.reps,name+(type==='steps'?' 걸음 수':' 반복 수'),1);
-    check(side,row?.hold,name+' 매 '+quantity+' 유지 시간',0);
+    check(side,row?.hold,name+' 매 '+quantity+' 유지 시간',needsHold(type)?1:0);
     const n=(row?.sets??0)*(row?.reps??0);
     count+=n;
     hold+=n*(row?.hold??0);
     sets+=row?.sets??0;
     pauses+=Math.max(0,(row?.sets??0)-1);
-    amounts.push(name+' '+(row?.sets??'?')+'세트 × '+(row?.reps??'?')+quantity);
+    const duration=needsHold(type) && row?.hold ? ' · 매회 '+row.hold+'초 유지' : '';
+    amounts.push(name+' '+(row?.sets??'?')+'세트 × '+(row?.reps??'?')+quantity+duration);
   }
-  for (const key of timeKeys) check(key,dose[key],timeLabels[key],key==='motion'?1:0);
+  for (const key of timeKeys) check(key,dose[key],togetherOnly(type) && key==='rest'?'세트 사이 휴식 (초)':timeLabels[key],key==='motion'?1:0);
   const rest=pauses*(dose.rest??0);
   const active=count*(dose.motion??0);
   const total=active+hold+rest+(dose.transition??0)+(dose.assistance??0);
@@ -74,7 +87,7 @@ export function measureDose(type:SideType, dose:SideDose={}) {
   const summary=amounts.join('\n');
   const timing=ready ? [
     '1'+quantity+' 동작 '+dose.motion+'초',
-    ...rows.map(side=>rowLabel(type,side)+' 1'+quantity+' 유지 '+dose[side]!.hold+'초'),
+    ...rows.filter(()=>!needsHold(type)).map(side=>rowLabel(type,side)+' 1'+quantity+' 유지 '+dose[side]!.hold+'초'),
     '준비·이동·전환 '+dose.transition+'초','추가 보조 '+dose.assistance+'초',
   ].join(' · ') : '';
   return {issues,seconds,summary,timing,sets:ready?sets:null,count:ready?count:null,

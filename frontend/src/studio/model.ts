@@ -10,7 +10,7 @@ import { allocationLabel, placeAt, placeIssue, type Allocation, type Inventory }
 import { differentSettings, missingSettings, settingsFor, setupLabel, toolKeys, TOOL_LABELS, unresolved, type ToolSettings } from './tools';
 import { createEntryId } from './entryId';
 /** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
-export const POLICY_VERSION = "studio-2026-12-12.11";
+export const POLICY_VERSION = "studio-2026-12-12.12";
 export type FactStatus = "confirmed" | "unknown" | "not_applicable" | "conflict";
 export type Fact = { status: FactStatus; value: string; source: string; confirmedAt: string };
 export type Goal = "fitness" | "body_composition" | "strength" | "hypertrophy" | "rehab";
@@ -171,7 +171,7 @@ export function makeExercise(cardId = "squat", tools?: ToolSettings): Exercise {
     intensity: kind === "aerobic" ? defaultAerobicIntensity : kind === "mobility" ? defaultMobilityIntensity : "시작 옵션: 자각적 노력 0~10 중 4~6, 첫 수행에서 전문가 확인",
     load: card && toolKeys(card.equipment).length ? "확인한 장비 설정을 유지하고 바꾸기 전에 담당자와 다시 확인합니다." : defaultLoads[kind],
     instructions: card?.instructions ?? "", adjustment: defaultAdjustment, sourceQuote: "",
-    ...(everyday(cardId) ? {sets:null, reps:null, restSeconds:null, intensity:"", load:"", blockMinutes:null} : {}) };
+    ...(everyday(cardId) ? {sets:null, reps:null, minutes:null, restSeconds:null, intensity:"", load:"", blockMinutes:null} : {}) };
 }
 export function refreshDraftLoadGuidance(plan: Plan, member: Member): Plan {
   if (member.rehab || plan.goal === "rehab" || member.goal === "rehab") return plan;
@@ -565,8 +565,8 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
       } else if (ex.sideDose) add("conflict",true,"좌우 실행량이 남아 있습니다","운동 이름과 실행량을 다시 확인하세요.",exLoc);
       if (movement) {
         if (rehab || member.goal==="rehab") add("unsupported",true,"재활 지원 범위 밖","일반·생활 운동은 재활 허용표로 대조할 수 없습니다.",exLoc);
-        if (ex.kind!=="resistance" || movementName(ex.name)!==movementName(movement.name))
-          add("conflict",true,"동작 구분 확인","이 동작은 저항운동입니다. 카드 이름과 운동 종류를 확인하세요.",exLoc);
+        if (ex.kind!==movement.kind || movementName(ex.name)!==movementName(movement.name))
+          add("conflict",true,"동작 구분 확인",movement.name+" · 운동 이름과 종류를 확인하세요. "+(movement.kind==="mobility"?"가동성·준비·정리":"저항운동"),exLoc);
         if (!measured && !blockTimeReady(ex)) add(ex.blockMinutes==null?"unknown":"conflict",true,"동작 총시간 확인",
           "이 운동으로 전환하는 시간과 준비·수행·세트 사이 휴식을 합쳐 입력하세요. 총시간은 휴식 합계보다 길어야 합니다.",{...exLoc,exerciseFields:["blockMinutes"]});
       }

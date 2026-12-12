@@ -1,6 +1,6 @@
 import { directed, setupText } from './rehabOrders';
 import { everyday, movementName } from './everyday';
-import { measureDose, secondsLabel, sides, type SideDose, type SideType } from './sideDose';
+import { ranges, togetherOnly, measureDose, secondsLabel, sides, type SideDose, type SideType } from './sideDose';
 import { unresolved } from './tools';
 import type { Allocation } from './inventory';
 
@@ -15,16 +15,17 @@ export function sideMovement(type:SideType, dose:SideDose={}) {
   }
   const noGap=rows.length>0 && rows.every(side=>dose[side]?.sets===1);
   if (noGap && dose.rest!=null && dose.rest>0) {
-    info.issues.push({field:'rest',status:'conflict',message:'각각 한 세트라 세트 사이 휴식은 0초입니다. 좌우를 바꿀 때 쉬는 시간은 전환에 넣으세요.'});
+    info.issues.push({field:'rest',status:'conflict',message:togetherOnly(type)?'한 세트라 세트 사이 휴식은 0초입니다.':'각각 한 세트라 세트 사이 휴식은 0초입니다. 좌우를 바꿀 때 쉬는 시간은 전환에 넣으세요.'});
     info.seconds=null;
   }
   const rest=noGap || !dose.rest ? '없음' : (rows.length===2?'같은 쪽 ':'')+'세트 사이 '+dose.rest+'초';
-  const position=type==='steps'?'루프 착용 위치':type==='wall'?'확인한 도달 범위':'';
-  if (position && unresolved(dose.position ?? ''))
-    info.issues.push({field:'position',status:'unknown',message:position+'를 입력하세요.'});
+  const position=ranges[type] ?? (type==='steps'?'루프 착용 위치':type==='wall'?'확인한 도달 범위':'');
+  if (position && (!ranges[type] || rows.length) && unresolved(dose.position ?? ''))
+    info.issues.push({field:'position',status:'unknown',message:position+' 입력이 필요합니다.'});
   else if (type==='steps' && !loopPositions.includes(dose.position!))
     info.issues.push({field:'position',status:'unsupported',message:'지원하는 루프 착용 위치를 선택하세요.'});
-  const timing=[position && dose.position && position+' '+dose.position,info.timing,
+  if (ranges[type] && info.issues.length) info.seconds=null;
+  const timing=[position && dose.position && position+(ranges[type]?' — ':' ')+dose.position,info.timing,
     info.seconds!=null && '총 '+secondsLabel(info.seconds)].filter(Boolean).join(' · ');
   return {...info,timing,rest};
 }

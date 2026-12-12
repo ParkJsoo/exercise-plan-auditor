@@ -44,7 +44,9 @@ function layoutRow(s:Sheet,r:ExerciseRow,i:number,local:Set<Condition>,showSetti
   // Leave room for the shared load note when equipment adds a second line.
   const rowPadding=showSettings?6:8;
   const number=String(i+1).padStart(2,'0');
-  const compact=r.dose.replace(/왼쪽 방향 /g,'좌 ').replace(/오른쪽 방향 /g,'우 ').replace(/왼쪽 /g,'좌 ').replace(/오른쪽 /g,'우 ').replace('양팔 동시 ','동시 ');
+  const compact=r.dose.replace(/ · 매회 /g,'\n매회 ').replace(/왼쪽 다리 /g,'왼발 ').replace(/오른쪽 다리 /g,'오른발 ')
+    .replace(/왼쪽 팔 /g,'왼팔 ').replace(/오른쪽 팔 /g,'오른팔 ')
+    .replace(/왼쪽 방향 /g,'좌 ').replace(/오른쪽 방향 /g,'우 ').replace(/왼쪽 /g,'좌 ').replace(/오른쪽 /g,'우 ').replace('양팔 동시 ','동시 ');
   const primary=[r.name,compact,r.rest].map((value,col)=>
     s.wrap(value,columns[col+1]-columns[col]-11,15));
   const context=[r.purpose===r.phase?'':r.purpose,r.equipment && '장비 '+r.equipment,r.setup].filter(Boolean).join('  ·  ');

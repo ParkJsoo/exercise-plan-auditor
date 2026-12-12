@@ -1,7 +1,7 @@
 import { communityTool, communityTools, matchesTool } from './communityTools';
 import { sides, type SideDose } from './sideDose';
 import { directed } from './rehabOrders';
-import { everyday, supportFor } from './everyday';
+import { communityCards, everyday, supportFor } from './everyday';
 import { useState } from 'react';
 import { createEntryId } from './entryId';
 import { Field, ToolFields } from './EquipmentFields';
@@ -16,10 +16,11 @@ const extras = ['케틀벨','물병','평밴드','벤치','의자 등받이','�
 function ToolNote({name}:{name:string}) {
   const tool=communityTool(name);
   if (!tool) return null;
+  const card=communityCards.find(c=>c.equipment===name);
   return <div className="tool-note">
     <strong>{name} · {tool.english}</strong>
     <p>{tool.note}</p>
-    <small>장비 등록 전용 · 자동 초안 제외</small>
+    <small>{card ? <>직접 선택 · {card.name}{card.support && ' + '+card.support}<br/>{card.english}</> : '장비 등록 전용'} · 자동 초안 제외</small>
   </div>;
 }
 const describe = (i: Stock) => [i.equipment, spec(i), i.count != null && i.count + '개', loan(i) && ((i.start || '시작일 미확인')+' ~ '+(i.end || '기한 미확인'))].filter(Boolean).join(' · ');
@@ -184,6 +185,7 @@ export function AllocationFields({place,equipment,value,date,until,cardId,sideDo
     </div>;
   };
   return <div className="allocation-fields">
+    {card?.english && <p>{card.instructions}</p>}
     {card && <strong>{card.equipment} {bothArms?'한 팔당 ':''}{card.units}개{support && ' + '+support+' 1개'} · 같은 장소에서 준비</strong>}
     {primary && field('primary')}
     {bothArms && field('other')}

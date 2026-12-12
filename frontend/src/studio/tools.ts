@@ -1,5 +1,6 @@
 // Settings for one equipment specification. Never infer resistance from a colour.
 export type ToolSettings = {
+  rollerCm?:number|null; miniBallCm?:number|null;
   puttyGrade?: string;
   loopGrade?: string; flatGrade?: string; tubeGrade?: string;
   bandGrade?: string; bandAnchor?: string;
@@ -7,6 +8,7 @@ export type ToolSettings = {
   ballKg?: number | null; barKg?: number | null;
 };
 export const TOOL_LABELS = {
+  rollerCm:'폼롤러 길이 (cm)', miniBallCm:'미니짐볼 지름 (cm)',
   puttyGrade: '치료용 퍼티 저항·제품 등급',
   loopGrade: '미니 루프 저항·제품 등급',
   flatGrade: '평밴드 저항·제품 등급', tubeGrade: '튜빙 저항·제품 등급',
@@ -17,6 +19,8 @@ export const TOOL_LABELS = {
 export type ToolKey = keyof ToolSettings;
 export function toolKeys(equipment: string): ToolKey[] {
   switch (equipment) {
+    case '폼롤러': return ['rollerCm'];
+    case '미니짐볼': return ['miniBallCm'];
     case '치료용 퍼티': return ['puttyGrade'];
     case '미니 루프': return ['loopGrade'];
     case '평밴드': return ['flatGrade'];
@@ -28,7 +32,7 @@ export function toolKeys(equipment: string): ToolKey[] {
     default: return [];
   }
 }
-export const isNumericToolKey = (key: ToolKey) => key === 'stepCm' || key === 'ballKg' || key === 'barKg';
+export const isNumericToolKey = (key: ToolKey) => key==='rollerCm' || key==='miniBallCm' || key === 'stepCm' || key === 'ballKg' || key === 'barKg';
 export function missingSettings(equipment: string, settings?: ToolSettings) {
   return toolKeys(equipment).filter(key => {
     const value = settings?.[key];
@@ -47,6 +51,8 @@ export function differentSettings(equipment: string, planned?: ToolSettings, ava
 export function setupLabel(equipment: string, settings?: ToolSettings): string {
   if (!settings || missingSettings(equipment, settings).length) return '';
   switch (equipment) {
+    case '폼롤러': return '길이 '+settings.rollerCm+' cm';
+    case '미니짐볼': return '지름 '+settings.miniBallCm+' cm';
     case '밴드': return `저항 ${settings.bandGrade} · 고정 ${settings.bandAnchor}`;
     case '치료용 퍼티': return '퍼티 저항 ' + settings.puttyGrade;
     case '미니 루프': return '저항 ' + settings.loopGrade;

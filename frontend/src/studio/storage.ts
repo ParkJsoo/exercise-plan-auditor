@@ -76,6 +76,7 @@ const goal = enumeration("fitness", "body_composition", "strength", "hypertrophy
 const kind = enumeration("resistance", "aerobic", "mobility");
 const fact = object({ status, value: text, source: text, confirmedAt: short });
 const toolSettings = optional(object({
+  rollerCm: optional(amount), miniBallCm: optional(amount),
   puttyGrade: optional(short), loopGrade: optional(short), flatGrade: optional(short), tubeGrade: optional(short),
   bandGrade: optional(short), bandAnchor: optional(short), stepCm: optional(amount),
   stepSupport: optional(short), ballKg: optional(amount), barKg: optional(amount),

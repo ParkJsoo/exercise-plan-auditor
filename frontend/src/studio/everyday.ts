@@ -2,7 +2,7 @@ import type { SideType } from './sideDose';
 import type { Card } from './model';
 
 // These variants are opt-in. Their equipment does not establish the person's ability.
-type EverydayCard = Card & { units: number; seat?: boolean; sideType?:SideType; checks: string[]; compare: string[] };
+type EverydayCard = Card & { units: number; seat?: boolean; support?:string; english?:string; sideType?:SideType; checks: string[]; compare: string[] };
 export const everydayCards: EverydayCard[] = [
   { id:'kb-deadlift', name:'케틀벨 양손 데드리프트', purpose:'엉덩관절 펴기', kind:'resistance',
     equipment:'케틀벨', units:1, compare:['dumbbell-hinge','barbell-rdl'],
@@ -33,7 +33,26 @@ export const everydayCards: EverydayCard[] = [
     instructions:'안정된 의자에 앉아 날개뼈 아래로 평밴드를 등 뒤에 두릅니다. 양손으로 잡고 앞으로 밀었다 천천히 돌아옵니다.',
     checks:['움직이지 않는 의자에서 앉은 자세 유지','등받이에 걸리지 않는 등 뒤 밴드 경로','양손 잡기와 앞으로 밀 공간'] },
 ];
+export const communityCards: EverydayCard[] = [
+  { id:'roller-open', name:'긴 폼롤러에 누워 가슴 펴기', english:'Chest stretch on a long foam roller',
+    purpose:'가슴 앞쪽 늘리기', kind:'mobility', sideType:'roller', equipment:'폼롤러', support:'매트', units:1, compare:[],
+    instructions:'매트 위에 롤러를 세로로 놓고 머리부터 엉덩이까지 받쳐 눕습니다. 무릎을 세우고 발바닥을 붙입니다. 팔꿈치를 굽힌 채 양팔을 옆으로 벌려 유지한 뒤 돌아옵니다. 롤러가 움직이면 멈춥니다.',
+    checks:['바닥에 눕고 일어나기','머리와 엉덩이가 모두 받쳐지는 길이','발로 지지하고 롤러가 구르지 않게 균형 유지','양팔을 벌릴 공간과 어깨 움직임'] },
+  { id:'mini-curl', name:'미니짐볼 등 지지 상체 말기', english:'Mini ball supported curl-up',
+    purpose:'몸통 굽힘과 폄 조절', kind:'mobility', sideType:'miniBall', equipment:'미니짐볼', support:'매트', units:1, compare:[],
+    instructions:'매트에서 등 중간을 공에 기대고 무릎을 세워 발을 골반 너비로 둡니다. 양손으로 머리를 받치고 몸통을 공에 따라 뒤로 폈다가 상체를 말아 돌아옵니다. 공이 밀리면 멈춥니다.',
+    checks:['바닥에 앉고 일어나기','공의 손상 여부와 공기압 확인 후 미끄러짐 없이 등 지지','손으로 머리를 받친 채 몸통을 뒤로 펴고 앞으로 굽히기'] },
+  { id:'circle-reach', name:'필라테스 링 들고 한 발 뒤로 뻗기', english:'Single-leg forward reach with Pilates ring',
+    purpose:'한 발로 균형 유지', kind:'mobility', sideType:'reach', equipment:'필라테스 링', units:1, compare:[],
+    instructions:'두 발을 모으고 양손으로 링을 앞으로 듭니다. 표시한 다리를 뒤로 뻗으며 몸통을 앞으로 기울입니다. 균형이 잡힌 범위에서만 팔을 내렸다 돌아옵니다. 흔들리면 두 발을 딛고 멈춥니다.',
+    checks:['링 상태와 양손 잡기','손으로 짚지 않고 반대쪽 한 발로 균형 유지','몸통을 앞으로 기울이고 다리를 뒤로 뻗을 공간과 범위'] },
+  { id:'yoga-arm', name:'의자 요가링 팔 뒤 늘리기', english:'Seated arm stretch with yoga ring',
+    purpose:'위팔 뒤쪽 늘리기', kind:'mobility', sideType:'yogaRing', equipment:'요가링', support:'의자', units:1, compare:[],
+    instructions:'안정된 의자에 앉아 표시한 팔을 머리 뒤로 굽혀 팔꿈치에 요가링을 겁니다. 정면을 보고 머리가 앞으로 밀리지 않게 반대 손으로 링을 당겨 유지한 뒤 천천히 풉니다. 팔꿈치가 눌리거나 미끄러지면 멈춥니다.',
+    checks:['의자가 밀리지 않고 앉은 자세 유지','팔꿈치에 맞는 곡선형 링과 반대 손으로 잡기','머리 위치를 유지하며 팔을 머리 뒤로 올리기'] },
+];
 export const manualCards: EverydayCard[] = [
+  ...communityCards,
   ...everydayCards,
   { id:'seated-knee', name:'앉은 무릎 펴기', purpose:'무릎 펴기', kind:'resistance', sideType:'knee',
     equipment:'의자', units:1, compare:[],
@@ -52,7 +71,7 @@ export const manualCards: EverydayCard[] = [
     instructions:'벽을 마주 보고 서서 정한 팔의 손을 벽에 댑니다. 확인한 높이까지 앞쪽으로 밀어 올린 뒤 천천히 돌아옵니다.',
     checks:['벽을 마주 보고 설 공간과 손이 닿는 벽면','선택한 팔과 도달 범위 확인'] },
 ];
-export const supportFor = (id:string) => everyday(id)?.seat ? '의자' : id==='bench-row' ? '벤치' : undefined;
+export const supportFor = (id:string) => everyday(id)?.support ?? (everyday(id)?.seat ? '의자' : id==='bench-row' ? '벤치' : undefined);
 export const movementName = (name:string) => name.normalize('NFC').replace(/\s+/g,'')
   .replace(/^(?:[-•·*①-⑳]|\d+[.)、]|\(\d+\)|\[\d+\])+/,'')
   .replace('앉아무릎펴기','앉은무릎펴기').replace('정면벽에팔올리기','정면벽팔올리기');
@@ -67,4 +86,4 @@ export function comparable(from: string, to: string) {
 export const inventoryHint = '회원 정보에서 장소별 장비 관리를 시작한 뒤 필요한 규격과 수량을 등록하세요.';
 export const timingHint = '직접 입력한 총시간에는 준비·전환과 휴식이 포함됩니다. 나머지는 운동 전환 30초와 휴식을 더하고 저항운동은 반복당 3초로 계산합니다.';
 
-export const sideTimingHint = '좌우 운동은 입력한 동작·유지·휴식·준비·이동·보조 시간을 더합니다. 양팔 동시는 한 번만 셉니다.';
+export const sideTimingHint = '실행량을 나누어 적은 운동은 입력한 동작·유지·휴식·준비·이동·보조 시간을 더합니다. 동시 동작은 한 번만 셉니다.';

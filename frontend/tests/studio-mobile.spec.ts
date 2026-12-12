@@ -19,7 +19,7 @@ async function member(page: Page, mode: 'new' | 'import') {
     await page.getByLabel(`확인일 · ${name}`, { exact: true }).fill('2026-12-12');
   }
   await page.getByLabel('내용 · 기본 정보·환경', { exact: true }).fill('합성 직접 확인');
-  await panel(page, 'setup', '계획 준비');
+  if (await page.getByRole('navigation',{name:'정보 입력 이동'}).isVisible()) await panel(page, 'setup', '계획 준비');
   await page.getByLabel('계획 시작일', { exact: true }).fill('2026-12-30');
   await page.getByLabel('계획 기간 (주)', { exact: true }).fill('2');
 }
@@ -542,4 +542,69 @@ for(const width of [390,768]) test(width+'px 지역 장비 · 검색한 대여�
   await page.getByRole('button',{name:/2\. 요가링/}).click();
   await expect(f('마지막 사용 가능일')).toHaveValue('2026-12-30');
   await noOverflow(page);
+});
+
+for(const width of [390,768,1440]) test(width+'px 지역 동작 · 세 동작의 자세와 실행 시간을 확인하고 누락을 고쳐 확정한다',async({page},info)=>{
+  await page.setViewportSize({width,height:960});page.setDefaultTimeout(4500);
+  await member(page,'new');
+  const f=(name:string)=>page.getByLabel(name,{exact:true});
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  await f('계획 기간 (주)').fill('1');
+  if(width<1100)await panel(page,'setup','회원 정보');
+  await click('장소별 장비 관리 시작');await f('운동 장소 이름').fill('운동실');
+  for(const tool of ['매트','폼롤러','미니짐볼','필라테스 링']){
+    await f('등록할 장비').selectOption(tool);await click('+ 장비 등록');
+    if(tool!=='매트')await f('이용 상태').selectOption('available');
+    if(tool==='폼롤러')await f('폼롤러 길이 (cm)').fill('90');
+    if(tool==='미니짐볼')await f('미니짐볼 지름 (cm)').fill('22');
+    await f('보유 수량 (개)').fill('1');
+  }
+  await f('확인 상태 · 기본 정보·환경').selectOption('confirmed');
+  if(width<1100)await panel(page,'setup','계획 준비');
+  await click('직접 계획 작성');await click('+ 세션 추가');
+  await f('세션 이름').fill('도구를 활용한 움직임 연습');
+  for (const [id,side,range,value,hold] of [
+    ['roller-open','양팔 동시','양팔을 벌릴 범위','팔꿈치를 바닥에 누르지 않는 범위','10'],
+    ['mini-curl','몸통','몸통을 굽히고 펼 범위','머리를 손으로 지지할 수 있는 범위','0'],
+    ['circle-reach','오른쪽 다리','다리를 뒤로 뻗을 범위','골반이 기울지 않는 범위','2'],
+  ]) {
+    await f('추가할 운동').selectOption(id);
+    const card=page.locator('.exercise-card').last();
+    const field=(label:string)=>card.getByLabel(label,{exact:true});
+    const reach=id==='circle-reach';
+    if(reach){
+      await field('수행 방식').selectOption('leftFirst');await field(range).fill('첫 번째 다리의 범위');
+      page.once('dialog',d=>d.accept());await field('수행 방식').selectOption('rightFirst');
+      await expect(field(range)).toHaveValue('');
+    }
+    await field('수행 방식').selectOption(reach?'right':'together');
+    await field(range).fill(value);
+    await field(side+' 세트').fill('1');await field(side+' 세트당 반복').fill('2');
+    await field(side+' 매번 유지 (초)').fill(hold);
+    await field('1회 동작 시간 (유지 제외, 초)').fill('5');
+    await field(reach?'같은 쪽 세트 사이 휴식 (초)':'세트 사이 휴식 (초)').fill('0');
+    await field(reach?'준비·이동·좌우 전환 합계 (초)':'준비·이동 합계 (초)').fill('20');
+    await field('추가 보조 시간 합계 (초)').fill('0');
+    await field('강도·척도').fill('노력 0~10 중 3');
+    await field('부하 또는 현장 부하 결정 방법').fill('별도 중량 없이 확인한 범위 유지');
+    for(const check of await card.locator('.allocation-fields select:has(option[value="yes"])').all())await check.selectOption('yes');
+    if(reach)await field('손으로 짚지 않고 반대쪽 한 발로 균형 유지').selectOption('no');
+    await noOverflow(page);
+  }
+  await expect(page.locator('.plan-metrics')).toContainText('1분 54초');
+  if(width===1440){await click('작업 저장');await page.reload();await click('저장한 작업 불러오기');}
+  if(width<1100)await panel(page,'work','검토·확정');
+  await click('현재 계획 재검토');
+  await expect(page.getByRole('button',{name:'회원용 계획 확정',exact:true})).toBeDisabled();
+  await page.getByRole('button',{name:/필라테스 링 들고 한 발 뒤로 뻗기 수행 조건 수정/}).click();
+  const balance=f('손으로 짚지 않고 반대쪽 한 발로 균형 유지');
+  await expect(balance).toBeFocused();await balance.selectOption('yes');
+  await page.locator('.side-dose').last().screenshot({path:info.outputPath('reach.png')});
+  if(width<1100)await panel(page,'work','검토·확정');
+  await click('현재 계획 재검토');await f('계획 확인자').fill('합성 담당자');
+  await page.getByRole('checkbox',{name:/실행량·제한·부하/}).check();await click('회원용 계획 확정');
+  for (const text of ['길이 90 cm','지름 22 cm','오른쪽 다리 1세트 × 2회','1분 54초','몸통 1세트'])await expect(page.locator('.member-output')).toContainText(text);
+  await noOverflow(page);
+  const file=page.waitForEvent('download');await click('PDF 파일 받기');
+  await (await file).saveAs(info.outputPath('plan.pdf'));await checkPrintSource(page,info.outputPath('plan.pdf'));
 });
