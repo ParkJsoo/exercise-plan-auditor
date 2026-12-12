@@ -1,6 +1,7 @@
 // Names match existing stock records. Aliases only filter the picker.
 type Tool = { english: string; aliases?: string[]; note:string };
 export const communityTools: Record<string,Tool> = {
+  '무반발 슬램볼': {english:'No-bounce slam ball', aliases:['슬램볼','슬램 볼','무반동 슬램볼','Dead ball'], note:'바닥 슬램용 무반발 제품만 등록하세요. 일반 메디슨볼의 무게만으로는 용도를 알 수 없습니다.'},
   '폼롤러': {english:'Foam roller', aliases:['폼롤','폼 롤라'], note:'등 받침용은 길이와 형태를 확인하세요. 짧은 롤러로 머리까지 받칠 수 있는지 구분하세요.'},
   '미니짐볼': {english:'Mini stability ball', aliases:['미니볼','미니 소프트볼','Mini ball','Pilates ball'], note:'등을 받칠 작은 공입니다. 지름·공기압과 미끄러짐을 확인하세요. 대형 짐볼과 구분하세요.'},
   '필라테스 링': {english:'Pilates ring', aliases:['매직서클','Magic circle','Fitness circle'], note:'양손으로 잡을 수 있는 링입니다. 손잡이와 링 상태를 확인하세요.'},

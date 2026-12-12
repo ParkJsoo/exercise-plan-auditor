@@ -1,3 +1,4 @@
+import { impactVariant } from './impact';
 import { directed, setupText } from './rehabOrders';
 import { everyday, movementName } from './everyday';
 import { siteRule, handTool, singleLimb, ranges, togetherOnly, measureDose, secondsLabel, sides, type SideDose, type SideType } from './sideDose';
@@ -81,6 +82,8 @@ export const siteQuestions={pad:'밸런스 패드 · 수행 조건 확인',cones
 export const kneeVariantQuestion='앉은 무릎 펴기 · 중량 확인';
 export function ambiguousVariant(name:string) {
   const normalized=movementName(name);
+  const variant=impactVariant(name);
+  if (variant && !everyday('',name)) return variant==='outside'?'unsupported-impact':variant==='jump'?'jump-stick':'floor-slam';
   // Adding a note to a supervised movement must not bypass its site checks.
   for (const [type,id] of [['pad','pad-stand'],['cones','cone-walk']] as const) {
     const exact=movementName(everyday(id)!.name);

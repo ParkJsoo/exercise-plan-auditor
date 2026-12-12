@@ -1,5 +1,6 @@
 import { ambiguousVariant, sideMovement } from './sideMovement';
-import { siteRule, type SideDose } from './sideDose';
+import { impactVariant, impactCorrection, impactLimit, impactMismatch } from './impact';
+import { impact, siteRule, type SideDose } from './sideDose';
 import { comparable, everyday, movementName } from './everyday';
 import { visitPlaceId, visitDependencies, visitStockIssues } from './visitEquipment';
 import { allocateCard, loan, pickStock, placeAt, requirement, allocationLabel } from './inventory';
@@ -10,7 +11,7 @@ import { createEntryId } from './entryId';
 import { ambiguousIntensity, blankMember, CARDS, seoulDate, validDate, type Fact, type Member } from './model';
 import type { BodyMeasurement } from './BodyInput';
 
-export const VISIT_POLICY = 'single-visit-2026-12-12.10';
+export const VISIT_POLICY = 'single-visit-2026-12-12.11';
 export type VisitCheckType = 'question' | 'measurement' | 'environment';
 export type VisitAction = {
   sideDose?:SideDose;
@@ -61,13 +62,16 @@ export function editVisit(draft: VisitDraft, update: (next: VisitDraft) => void)
   for (const action of next.actions) {
     if (action.kind !== 'exercise') continue;
     const before = draft.actions.find(a=>a.id===action.id);
-    const site=siteRule(everyday(action.cardId,action.title)?.sideType);
-    const rescheduled=site && before && (before.when!==action.when || before.where!==action.where ||
+    const type=everyday(action.cardId,action.title)?.sideType;
+    const site=siteRule(type);
+    const siteChanged=site && before && (
+      impact(type) && (before.intensity!==action.intensity || before.method!==action.method) ||
+      before.when!==action.when || before.where!==action.where ||
       before.recurrence!==action.recurrence || before.useFrom!==action.useFrom || before.useUntil!==action.useUntil || draft.date!==next.date);
-    if (rescheduled && action.allocation) action.allocation.conditions=undefined;
+    if (siteChanged && action.allocation) action.allocation.conditions=undefined;
     const changed = before && (draft.member.inventory || next.member.inventory) &&
       visitDependencies(draft,before)!==visitDependencies(next,action);
-    if (rescheduled || changed || differentSettings(action.equipment, draft.member.tools, next.member.tools).length ||
+    if (siteChanged || changed || differentSettings(action.equipment, draft.member.tools, next.member.tools).length ||
         (draft.member.equipment.includes(action.equipment) && !next.member.equipment.includes(action.equipment))) {
       action.fieldCheck = '';
       if (action.status === 'selected') action.status = 'candidate';
@@ -142,8 +146,13 @@ function statedMinutes(text: string): number | null {
 function exerciseIssues(draft: VisitDraft, action: VisitAction, today: string): Issue[] {
   const issues: Issue[] = [], gate = exerciseGate(draft); if (gate) issues.push(gate);
   const type=everyday(action.cardId,action.title)?.sideType;
-  if (!type && ambiguousVariant(action.title))
-    issues.push(issue('unsupported','동작 구분 필요. 운동 카드를 선택하거나 자세와 지지물이 드러나도록 행동 이름을 수정하세요.'));
+  const variant=!type && ambiguousVariant(action.title);
+  if (variant)
+    issues.push(issue('unsupported',variant==='unsupported-impact'?impactLimit:'동작 구분 필요. 운동 카드를 선택하거나 자세와 지지물이 드러나도록 행동 이름을 수정하세요.'));
+  if (impactVariant(action.alternative))
+    issues.push(issue('unsupported','여건별 대안에 점프·투척을 넣을 수 없습니다. 지원하는 동작은 별도 운동 행동으로 추가해 현장 조건을 확인하세요.'));
+  if ([action.method,action.amount,action.sideDose?.position].some(value=>value && impactMismatch(type,value)))
+    issues.push(issue('unsupported',impactCorrection));
   if (type) {
     const info=sideMovement(type,action.sideDose);
     for (const problem of info.issues) issues.push(issue(problem.status,problem.message));

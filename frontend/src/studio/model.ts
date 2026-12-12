@@ -1,5 +1,6 @@
 import { directed, missingOrderGrade, keyOf, orderFor, orderGroups, orderIssues, omissions, pendingComparison, sameDose, type OrderRole } from './rehabOrders';
 import { noAnchor } from './inventory';
+import { impactCorrection, impactLimit, impactMismatch } from './impact';
 import { siteRule, handTool, sideFields, secondsLabel, type SideDose } from './sideDose';
 import { sideInfo, sideOf, ambiguousVariant } from './sideMovement';
 import { comparable, everyday, manualCards, movementName, timingHint, sideTimingHint } from './everyday';
@@ -10,7 +11,7 @@ import { allocationLabel, placeAt, placeIssue, type Allocation, type Inventory }
 import { differentSettings, missingSettings, settingsFor, setupLabel, toolKeys, TOOL_LABELS, unresolved, type ToolSettings } from './tools';
 import { createEntryId } from './entryId';
 /** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
-export const POLICY_VERSION = "studio-2026-12-12.15";
+export const POLICY_VERSION = "studio-2026-12-12.16";
 export type FactStatus = "confirmed" | "unknown" | "not_applicable" | "conflict";
 export type Fact = { status: FactStatus; value: string; source: string; confirmedAt: string };
 export type Goal = "fitness" | "body_composition" | "strength" | "hypertrophy" | "rehab";
@@ -555,8 +556,14 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
       const movement = everyday(ex.cardId,ex.name);
       if (!rehab && (directed(ex.cardId) || ex.orderId)) add('unsupported',true,'재활 허용표 필요','현재 지시와 적용할 쪽을 확인하세요.',exLoc);
       const measured=sideInfo(ex);
-      if (!movement && ambiguousVariant(ex.name))
-        add("unsupported",true,"동작 구분 필요","수행 자세·지지물·운동할 쪽을 확인한 뒤 구체적인 동작 이름을 적으세요.",{...exLoc,exerciseFields:["name"]});
+      const variant=!movement && ambiguousVariant(ex.name);
+      if (variant)
+        add("unsupported",true,"동작 구분 필요",variant==='unsupported-impact'?impactLimit:"수행 자세·지지물·운동할 쪽을 확인한 뒤 구체적인 동작 이름을 적으세요.",{...exLoc,exerciseFields:["name"]});
+      const impactFields=(['instructions','load','position'] as const).filter(field=>{
+        const value=field==='position' ? ex.sideDose?.position : ex[field];
+        return value && impactMismatch(movement?.sideType,value);
+      });
+      if (impactFields.length) add('unsupported',true,'점프·투척 방식 확인',impactCorrection,{...exLoc,exerciseFields:impactFields});
       if (measured) {
         for (const issue of measured.issues)
           add(issue.status,true,siteRule(movement?.sideType)?"현장 조건과 실행량 확인":"좌우 실행량 확인",issue.message,{...exLoc,exerciseFields:[issue.field]});

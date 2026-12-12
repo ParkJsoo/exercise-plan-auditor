@@ -87,7 +87,21 @@ export const communityCards: EverydayCard[] = [
     instructions:'안정된 의자에 앉아 표시한 팔을 머리 뒤로 굽혀 팔꿈치에 요가링을 겁니다. 정면을 보고 머리가 앞으로 밀리지 않게 반대 손으로 링을 당겨 유지한 뒤 천천히 풉니다. 팔꿈치가 눌리거나 미끄러지면 멈춥니다.',
     checks:['의자가 밀리지 않고 앉은 자세 유지','팔꿈치에 맞는 곡선형 링과 반대 손으로 잡기','머리 위치를 유지하며 팔을 머리 뒤로 올리기'] },
 ];
+const supervision = ['매번 현장 지도자가 동작을 직접 관찰','한 번에 한 명만 사용하고 다른 사람의 진입 통제'];
+export const impactCards: EverydayCard[] = [
+  {id:'floor-slam', name:'양손 슬램볼 바닥 내리치기', english:'Two-handed overhead floor slam',
+    purpose:'전신 힘 전달과 공 제어', kind:'resistance', sideType:'slam', equipment:'무반발 슬램볼', units:1, compare:[],
+    instructions:'양손으로 공을 머리 위에서 앞쪽 바닥에 내리칩니다. 공이 멎으면 무릎과 엉덩이를 굽혀 주우세요. 공이 튀거나 사람이 들어오거나 아프면 멈추세요.',
+    checks:[...supervision,'제조사가 바닥 슬램용 무반발 제품으로 명시','공 표면과 봉합부에 손상이나 미끄러짐 없음',
+      '시설에서 해당 바닥에 이 공의 충격 허용','머리 위와 공이 떨어지고 구르는 구역까지 비움','준비운동 후 이 무게로 양손 들기와 회수를 통증 없이 제어']},
+  {id:'jump-stick', name:'제자리 양발 점프 후 멈추기', english:'Two-foot jump and stick',
+    purpose:'양발 착지 제어', kind:'resistance', sideType:'jump', equipment:'맨몸', units:0, compare:[],
+    instructions:'정한 범위에서 양발로 제자리에서 뛰고 두 발로 동시에 부드럽게 착지합니다. 무릎을 발끝 방향으로 굽히고 엉덩이를 낮춰 균형을 잡습니다. 통증이 생기거나 휘청이거나 착지 제어가 어려워지면 중단하세요.',
+    checks:[...supervision,'바닥이 평평하고 안정적이며 미끄럽지 않고 충격을 흡수','머리 위와 착지 지점 주변에 장애물 없음',
+      '점프 허용 범위를 확인하고 준비운동 실시','통증이나 부종 없이 양발 착지와 멈추기를 직접 확인']},
+];
 export const manualCards: EverydayCard[] = [
+  ...impactCards,
   ...communityCards,
   ...everydayCards,
   { id:'seated-knee', name:'앉은 무릎 펴기', purpose:'무릎 펴기', kind:'resistance', sideType:'knee',
@@ -119,7 +133,7 @@ export function comparable(from: string, to: string) {
   const a = everyday(from), b = everyday(to);
   return (!a || a.compare.includes(to)) && (!b || b.compare.includes(from));
 }
-export const inventoryHint = '회원 정보에서 장소별 장비 관리를 시작한 뒤 필요한 규격과 수량을 등록하세요.';
+export const inventoryHint = '회원 정보에서 장소별 장비 관리를 시작한 뒤 장소를 확인하세요. 도구를 쓰면 규격과 수량도 등록하세요.';
 export const timingHint = '직접 입력한 총시간에는 준비·전환과 휴식이 포함됩니다. 나머지는 운동 전환 30초와 휴식을 더하고 저항운동은 반복당 3초로 계산합니다.';
 
 export const sideTimingHint = '실행량을 나누어 적은 운동은 입력한 동작·유지·휴식·준비·이동·보조 시간을 더합니다. 동시 동작은 한 번만 셉니다.';

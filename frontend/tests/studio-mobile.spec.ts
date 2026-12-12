@@ -1,4 +1,4 @@
-import { coneWalk, inputMovement, confirmConditions } from './equipmentTask';
+import { impactDose, coneWalk, inputMovement, confirmConditions } from './equipmentTask';
 import { checkPrintSource } from './printComparison';
 import { test, expect, type Page } from '@playwright/test';
 
@@ -791,4 +791,33 @@ for(const width of [390,768,1440]) test(width+'px 현장 균형 · 난간과 지
   await expect(walk.getByLabel(coach)).toHaveValue('unknown');await confirmConditions(walk);
   await noOverflow(page);await walk.locator('.side-dose').screenshot({path:info.outputPath('course.png')});
   await finish(['지도자 입회 필수','가로 50 × 세로 40 cm','두께 6 cm','함께 사용 난간','매회 8초 유지','콘 간격 4.5 m','사용 공간 길이 8 m','2왕복','1분 30초'],info.outputPath('balance.pdf'));
+});
+
+for(const width of [390,768,1440]) test(width+'px 투척과 착지 · 바닥 사용 불가와 착지 정지 누락을 고쳐 확정한다',async({page},info)=>{
+  const {add,f,start,exercise,review,finish}=await beginToolPlan(page,width);
+  await add('무반발 슬램볼');await f('개당 무게 (kg)').fill('2.5');
+  await start('공 제어와 양발 착지');
+  const slam=await exercise('floor-slam','선택한 공 한 개만 사용');
+  await impactDose(slam,'slam');await confirmConditions(slam);
+  const floor=f('시설에서 해당 바닥에 이 공의 충격 허용');
+  await floor.selectOption('no');await review();
+  await expect(page.getByText(/수행 불가 · 시설에서/).first()).toBeVisible();
+  await page.getByRole('button',{name:/바닥 내리치기 수행 조건 수정/}).click();
+  await expect(floor).toBeFocused();await floor.selectOption('yes');
+  await slam.getByLabel('강도·척도',{exact:true}).fill('노력 0~10 중 3');
+  await expect(floor).toHaveValue('unknown');await confirmConditions(slam);
+  await page.setViewportSize({width,height:1080});
+  await slam.locator('.allocation-fields').evaluate(el=>el.scrollIntoView({block:'start'}));
+  await slam.locator('.allocation-fields').screenshot({path:info.outputPath('slam.png')});
+  await page.setViewportSize({width,height:940});
+  const jump=await exercise('jump-stick','추가 중량 없이 실시');
+  await impactDose(jump,'jump');await confirmConditions(jump);
+  await expect(jump.getByText(/맨몸 0개/)).toHaveCount(0);
+  const pause=f('착지 후 멈춤 (초)');
+  await pause.fill('0');await review();
+  await page.getByRole('button',{name:/점프 후 멈추기 세트·반복·착지 후 멈춤 수정/}).click();
+  await expect(pause).toBeFocused();await pause.fill('3');await confirmConditions(jump);
+  await noOverflow(page);await jump.locator('.side-dose').evaluate(el=>el.scrollIntoView({block:'start'}));
+  await jump.locator('.side-dose').screenshot({path:info.outputPath('jump.png')});
+  await finish(['무반발 슬램볼','개당 2.5 kg','회수 후 준비 3초','착지 후 멈춤 3초','지도자 입회 필수','3분 54초'],info.outputPath('impact.pdf'));
 });

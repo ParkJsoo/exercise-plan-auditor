@@ -1,4 +1,4 @@
-import { coneWalk, inputMovement, confirmConditions } from './equipmentTask';
+import { impactDose, coneWalk, inputMovement, confirmConditions } from './equipmentTask';
 import { checkPrintSource } from './printComparison';
 import { expect, test, type Page } from '@playwright/test';
 const by = (page:Page,name:string) => page.getByRole('button',{name,exact:true});
@@ -330,10 +330,10 @@ for(const width of [390,768,1440]) test(width+'px 지역 동작 · 요가링 상
   await (await file).saveAs(info.outputPath('visit.pdf'));await checkPrintSource(page,info.outputPath('visit.pdf'));
 });
 
-async function finishToolVisit(page:Page,texts:string[],path:string,fact?:string){
+async function finishToolVisit(page:Page,texts:string[],path:string,fact?:string,skip='도구가 없으면 생략'){
   const f=(name:string)=>field(page,name);
   await f('언제 시작할지').fill('토요일 오전');await f('강도와 척도').fill('노력 0~10 중 2');
-  await f('여건이 어려울 때의 대안').fill('도구가 없으면 생략');
+  await f('여건이 어려울 때의 대안').fill(skip);
   await f('여건별 대안에 필요한 장비').selectOption('none');
   await f('조절·중단·재확인 조건').fill('불편하면 중단하고 담당자에게 확인');
   await f('현장 수행 확인').fill('비공개 합성 확인');await f('선택 상태').selectOption('selected');
@@ -454,4 +454,25 @@ for(const width of [390,768,1440]) test(width+'px 현장 균형 · 왕복 걷기
   await confirmConditions(root);
   await root.locator('.allocation-fields').screenshot({path:info.outputPath('supervision.png')});
   await finishToolVisit(page,['지도자 입회 필수','센터 보행실','콘 간격 4.5 m','걷기 1세트 × 2왕복','51초'],info.outputPath('cones.pdf'),'센터 보행실에서 지도자와 함께 연습하기로 했습니다.');
+});
+
+for(const width of [390,768,1440]) test(width+'px 투척과 착지 · 슬램볼 변경 후 입회와 방문자 합의를 다시 확인한다',async({page},info)=>{
+  const f=(name:string)=>field(page,name);
+  await startEquipmentVisit(page,'무반발 슬램볼',width,async()=>{
+    await f('운동 장소 이름').fill('센터 운동실');
+    await f('이용 상태').selectOption('available');await f('개당 무게 (kg)').fill('2.5');
+  });
+  await f('비교할 운동 카드').selectOption('floor-slam');
+  await f('실천 장비 장소').selectOption({label:'센터 운동실'});
+  const root=page.locator('.visit-action').first();
+  await f('언제 시작할지').fill('토요일 오전');await impactDose(root,'slam');
+  await f('강도와 척도').fill('노력 0~10 중 2');
+  await f('장소별 장비 선택').selectOption({index:1});await confirmConditions(root);
+  await f('현장 수행 확인').fill('비공개 확인');await f('선택 상태').selectOption('selected');
+  await f('장소별 장비 선택').selectOption({index:0});
+  await expect(f('선택 상태')).toHaveValue('candidate');await expect(f('현장 수행 확인')).toHaveValue('');
+  await f('장소별 장비 선택').selectOption({index:1});
+  await expect(f('매번 현장 지도자가 동작을 직접 관찰')).toHaveValue('unknown');await confirmConditions(root);
+  await finishToolVisit(page,['지도자 입회 필수','센터 운동실','개당 2.5 kg','내리치기 2세트 × 3회','2분 9초'],info.outputPath('slam.pdf'),
+    '센터 운동실에서 지도자와 함께하기로 했습니다.','지도자나 전용 구역이 없으면 생략');
 });

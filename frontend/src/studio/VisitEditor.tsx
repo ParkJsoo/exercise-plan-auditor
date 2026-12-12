@@ -1,3 +1,4 @@
+import { impact } from './sideDose';
 import { SideFields } from './SideFields';
 import { detachHandTool, handChange, replaceHandTool, updateSetup } from './sideMovement';
 import { everyday } from './everyday';
@@ -91,6 +92,7 @@ function ActionForm({ action, index, onChange: commit, draft, onApply }: {
     <label className="studio-field"><span>선택 상태</span><select aria-label="선택 상태" value={action.status} onChange={e => onChange({ status: e.target.value as VisitAction['status'] })}>{Object.entries(statusNames).map(([key, label]) => <option key={key} value={key} disabled={key === 'selected' && !action.checkType}>{label}</option>)}</select></label>
     {action.status === 'held' && <Note label="보류 이유와 필요한 확인" value={action.holdReason} onChange={holdReason => onChange({ holdReason })} />}
   </article>;
+  const intensityField=<Field label="강도와 척도" value={action.intensity} onChange={intensity => onChange({ intensity })} />;
   return <article className="visit-action" aria-label={`행동 ${index + 1} 편집`}>
     <header><span className="visit-action-tag">{exercise ? '운동 행동' : '비운동 확인 행동'}</span><strong>{index + 1}. {action.title || '직접 작성할 행동'}</strong></header>
     <p className="visit-hint">{exercise ? '할 수 있는 동작·실행량·강도·제한을 상담자가 확인한 경우에만 실행 행동으로 선택하세요.' : '측정 조건 확인·담당자에게 질문 등 운동 실행 지시가 아닌 행동입니다. 운동을 제안하려면 운동 행동을 추가하세요.'}</p>
@@ -107,13 +109,14 @@ function ActionForm({ action, index, onChange: commit, draft, onApply }: {
       <p className="visit-hint">운동 카드는 논의할 동작을 식별합니다. 기입한 운동량·강도·방법을 현장에서 확인하세요.</p>
       <label className="studio-field"><span>비교할 운동 카드</span><select aria-label="비교할 운동 카드" value={action.cardId} onChange={e => { const card = CARDS.find(c => c.id === e.target.value); onChange({ cardId: card?.id ?? '', title: card?.name ?? action.title, purpose: card?.purpose ?? action.purpose, equipment: card?.equipment ?? '', amount: '', minutes: null, intensity: '', rest: '', method: card && everyday(card.id) ? card.instructions : '', fieldCheck: '', status: 'candidate' }); }}><option value="">직접 작성 / 카드 미지정</option>{choices.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
       <div className="visit-pair"><Field label="필요 장비" value={action.equipment} onChange={equipment => onChange({ equipment })} />{!movement?.sideType && <Field label="행동에 드는 시간 (분)" type="number" min={1} value={action.minutes} onChange={v => onChange({ minutes: v === '' ? null : Number(v), ...(timedCard ? { amount: v === '' ? '' : `휴식 포함 총 ${v}분` } : {}) })} />}</div>
-      {movement && !book && <p className="visit-hint">정보·측정에서 장소별 장비 관리를 시작하고 규격과 수량을 등록하세요.</p>}
+      {movement && !book && <p className="visit-hint">정보·측정에서 장소별 장비 관리를 시작하고 장소를 확인하세요. 도구를 쓰면 규격과 수량도 등록하세요.</p>}
       {book && <PlaceSelect book={book} label="실천 장비 장소" value={location} onChange={placeId=>onChange({placeId,where:'',allocation:undefined,backup:undefined})}/>}
       {movement?.sideType && <SideFields type={movement.sideType} dose={action.sideDose} onChange={sideDose=>onChange({
         sideDose,amount:'',minutes:null,rest:'',
         ...(movement.sideType==='ankle' && action.sideDose?.mode && action.sideDose.mode!==sideDose.mode ? {method:''} : {}),
         allocation:updateSetup(movement.sideType!,action.sideDose,sideDose,action.allocation),
       })}/>}
+      {impact(movement?.sideType) && intensityField}
       {site && <AllocationFields sideDose={action.sideDose} place={site} date={action.useFrom || seoulDate()} until={action.recurrence==='repeat'?action.useUntil:undefined}
         equipment={action.equipment} cardId={movement?.id ?? action.cardId} value={action.allocation} onChange={allocation=>onChange({allocation})}/>}
       {visitLoan(draft,action) && <>
@@ -125,7 +128,7 @@ function ActionForm({ action, index, onChange: commit, draft, onApply }: {
       </>}
       {!book && toolKeys(action.equipment).length > 0 && <p className="visit-hint">{setupLabel(action.equipment, draft.member.tools) || '정보·측정에서 장비 설정을 확인하세요.'}</p>}
       {movement?.sideType ? null : timedCard ? <p className="visit-hint" aria-live="polite">확인한 실행량: {action.amount || '소요 시간 확인 필요'}. 유산소 카드에는 직접 입력한 분량을 휴식 포함 총시간으로 기록합니다.</p> : <Field label="확인한 실행량" value={action.amount} onChange={amount => onChange({ amount })} />}
-      <Field label="강도와 척도" value={action.intensity} onChange={intensity => onChange({ intensity })} />
+      {!impact(movement?.sideType) && intensityField}
       {!movement?.sideType && <Field label="휴식 방법" value={action.rest} onChange={rest => onChange({ rest })} />}
       <Note label="현장 수행 확인" value={action.fieldCheck} onChange={fieldCheck => onChange({ fieldCheck })} placeholder="직접 확인한 동작·방법·반응" />
     </fieldset>}

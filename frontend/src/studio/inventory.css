@@ -31,6 +31,7 @@
 .side-row>div {margin-top:6px;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .side-row input {padding-inline:6px}
 .side-dose {scroll-margin-top:90px}
+.studio .side-dose textarea {min-height:76px;field-sizing:content;max-height:14rem}
 .side-dose .studio-field span {word-break:keep-all;line-height:1.4;white-space:normal;font-size:13px}
 .side-dose .side-times {grid-template-columns:repeat(2,minmax(0,1fr))}
 .side-result {background:#e1f1ec;border-radius:8px;padding:10px;color:#124c40;margin-top:8px;overflow-wrap:anywhere}

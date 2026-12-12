@@ -47,7 +47,7 @@ export function projectVisit(final: Pick<VisitFinal, 'draft' | 'selected' | 'hel
       const stock = allocationLabel(action.allocation);
       const setting = measured ? [stock && action.equipment+' '+stock,measured.timing].filter(Boolean).join(' · ') : stock;
       const backup = action.backup && [action.backup.equipment,allocationLabel({primary:action.backup})].filter(Boolean).join(' · ');
-      const limit=siteRule(sideOf({...action,name:action.title}));
+      const limit=measured && siteRule(sideOf({...action,name:action.title}));
       return {...action, adjustment:limit ? limit+' '+action.adjustment : action.adjustment, ...(measured ? {amount:measured.summary,rest:measured.rest,
           duration:measured.seconds==null?'계산 대기':secondsLabel(measured.seconds)} : {}), alternative: [action.alternative,backup].filter(Boolean).join(' · '), where:[...new Set([name?.trim(),action.where.trim()].filter(Boolean))].join(' · '),
         when:[action.when,visitLoan(draft, action) && action.useFrom && (action.recurrence==='once' ? action.useFrom : action.useFrom+' ~ '+action.useUntil+'까지만')].filter(Boolean).join(' · '),
@@ -130,7 +130,7 @@ export function projectPlan(snapshot: FinalizedPlan, body: BodyMeasurement | nul
       const setup = [allocationLabel(e.allocation) || setupLabel(e.equipment, e.tools),
         e.blockMinutes!=null && '준비·전환·휴식 포함 총 '+e.blockMinutes+'분'].filter(Boolean).join(' · ');
       const type=sideOf(e), mode=e.sideDose?.mode;
-      const site=siteRule(type);
+      const site=measured && siteRule(type);
       const hand=type && handTool(type) && (mode==='left' || mode==='right') ? rowLabel(type,mode) : undefined;
       rows.push({phase,name:e.name,hand,site,dose,rest:measured && e.sideDose?.rest ? e.sideDose.rest+'초' : rest,equipment:e.equipment,
         timing:measured && [measured.timing,e.sideDose?.rest ? '휴식은 '+measured.rest : ''].filter(Boolean).join(' · '),

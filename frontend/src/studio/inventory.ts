@@ -24,7 +24,7 @@ export function resetStrapChecks(use?:Allocation):Allocation['conditions'] {
 }
 export type StockIssue = { status: 'unknown' | 'conflict'; message: string; target?: 'other'|'conditions'|'strapGrip'|'grip'|'allocation'|'support'|'quantity'|'supportQuantity' };
 type Window = { date: string; until?: string };
-export const perUnit = (name: string) => ['덤벨', '케틀벨', '물병', '발목 중량 커프', '손목 중량 커프'].includes(name);
+export const perUnit = (name: string) => ['무반발 슬램볼', '덤벨', '케틀벨', '물병', '발목 중량 커프', '손목 중량 커프'].includes(name);
 export function stock(equipment: string, tools?: ToolSettings): Stock {
   return { id: createEntryId(), equipment, tools: settingsFor(equipment, tools), count: null, access: 'available' };
 }
@@ -87,6 +87,7 @@ export function allocationLabel(use?: Allocation) {
 }
 export function allocateCard(place: Place, period: Window, cardId: string): Allocation {
   const card = everyday(cardId)!;
+  if (card.equipment==='맨몸') return {};
   const primary = pickStock(place, period, card.equipment);
   const name = supportFor(cardId);
   const support = name && pickStock(place, period, name);
@@ -105,6 +106,7 @@ function movementIssues(place: Place, date:string, equipment: string, cardId: st
   if (!card) return [];
   const issues: StockIssue[] = [];
   if (equipment !== card.equipment) issues.push(conflict(card.name + '에 필요한 장비는 ' + card.equipment + '입니다.'));
+  if (card.equipment==='맨몸' && use?.primary) issues.push(conflict('맨몸 점프에 주 장비를 배정할 수 없습니다.'));
   if (use?.primary && use.primary.quantity !== card.units)
     issues.push({...((use.primary.quantity == null ? unknown : conflict)(card.name + '에 필요한 수량은 ' + card.units + '개입니다.')),target:'quantity'});
   const support = supportFor(cardId);

@@ -1168,3 +1168,115 @@ test('현장 균형 · 회전 공간 부족과 입회 미확인을 구분하며 
   use.conditions.checks[0]='no';item.count=1;
   expect(issues().filter(i=>i.status==='conflict')).toHaveLength(2);
 });
+
+test('투척과 착지 · 내리치기와 양발 점프만 원문 대조 후보로 두고 반동과 다른 변형은 보류한다',async()=>{
+  const {readPlanText}=await import('../src/studio/importer');
+  const {ambiguousVariant}=await import('../src/studio/sideMovement');
+  const parse=(raw:string)=>readPlanText(raw,member(),'2026-12-30',1).plan.sessions[0].exercises[0];
+  for(const [raw,variant] of [
+    ['메디신볼 슬램 2세트 3회','floor-slam'],['맨몸 스쿼트 점프 3회','jump-stick'],
+    ['메디슨볼 스쿼트 후 던지기 2세트','unsupported-impact'],
+    ['메디슨볼 스쿼트 2세트 | 수행: 벽으로 던지기','unsupported-impact'],
+    ['스텝업 3회; 방법: 박스 점프','unsupported-impact'],['연속 반동 점프','unsupported-impact'],
+    ['한발 점프','unsupported-impact'],['Weighted squat jump','unsupported-impact'],
+    ['메디슨볼 파트너 던지기','unsupported-impact'],
+    ['메디슨볼 스쿼트 5회; 수행: 공을 벽에 던진다','unsupported-impact'],
+    ['메디슨볼 스쿼트 5회; 수행: 파트너에게 체스트 패스','unsupported-impact'],
+    ['제자리 양발 점프 2세트; 부하: 덤벨 5kg','unsupported-impact'],
+  ]) {
+    const e=parse(raw);
+    expect(e).toMatchObject({cardId:'custom',equipment:'',sets:null,reps:null,minutes:null,instructions:'',sourceQuote:raw});
+    expect(ambiguousVariant(e.name)).toBe(variant);
+  }
+  expect(parse('맨몸 스쿼트 2세트; 조절: 점프 금지').cardId).toBe('squat');
+  expect(parse('메디슨볼 스쿼트 3회; 수행: 공을 던지지 않습니다.').cardId).toBe('ball-squat');
+});
+
+test('투척과 착지 · 일반 공 배정 차단과 맨몸 장소 재확인, 시간 합계, 규격 변경과 재활 제외',async()=>{
+  const {stock}=await import('../src/studio/inventory');
+  const {assignStock}=await import('../src/studio/sessionEquipment');
+  const {impactCards,comparable}=await import('../src/studio/everyday');
+  const user=member(),plan=emptyPlan(user,'2026-12-30',1);
+  const s:Session={id:'1',title:'실내',date:plan.startDate,exercises:[]};plan.sessions.push(s);
+  const ball={...stock('메디슨볼',{ballKg:2.5}),count:1};
+  const slam={...stock('무반발 슬램볼'),kg:2.5,count:1};
+  const place={id:'1',name:'실내',complete:true,items:[ball,slam]};
+  user.inventory={weekly:[],places:[place]};
+  for(const card of impactCards){
+    const e=assignStock(user,s,makeExercise(card.id));
+    const isJump=card.id==='jump-stick';
+    expect(e.allocation?.primary?.itemId).toBe(isJump?undefined:slam.id);
+    expect(comparable(card.id,'squat')).toBe(false);
+    e.sideDose={mode:'together',position:'바닥 표시 안쪽',both:{sets:2,reps:3,hold:3},motion:5,rest:60,assistance:0,transition:12};
+    e.load='확인한 범위 유지';e.intensity='노력 0~10 중 3';
+    s.exercises=[e];
+    expect(blockers(user,plan).some(i=>i.status==='unknown' && i.exerciseFields?.includes('conditions'))).toBe(true);
+    e.allocation!.conditions={cardId:e.cardId,checks:card.checks.map(()=>'yes'),site:{id:'1',name:'실내',date:s.date}};
+    expect(blockers(user,plan)).toEqual([]);
+    expect(sessionMinutes(s)).toBe(2);
+    expect(blockers({...user,rehab:rehabMember().rehab},plan).some(i=>i.status==='unsupported')).toBe(true);
+    e.sideDose.rest=0;
+    expect(blockers(user,plan).some(i=>i.exerciseFields?.includes('rest'))).toBe(true);
+    e.sideDose.rest=60;
+    e.sideDose.both!.hold=0;
+    expect(blockers(user,plan).some(i=>i.exerciseFields?.includes('both'))).toBe(true);
+    e.sideDose.both!.hold=3;
+    if(isJump) {
+      e.instructions='박스에서 한발 점프를 반복한다';e.load='덤벨 10kg';
+      expect(blockers(user,plan).find(i=>i.title==='점프·투척 방식 확인')?.exerciseFields).toEqual(['instructions','load']);
+      e.instructions=card.instructions;e.load='추가 중량 없이 실시';
+      expect(blockers(user,plan)).toEqual([]);
+      place.name='다른 장소';
+      expect(blockers(user,plan).some(i=>i.exerciseFields?.includes('conditions'))).toBe(true);
+      place.name='실내';
+    } else {
+      const before=reviewPlan(user,plan);
+      slam.kg=4;
+      expect(reviewIsCurrent(before,user,plan)).toBe(false);
+      expect(blockers(user,plan).some(i=>i.status==='conflict' && i.detail.includes('보유 규격'))).toBe(true);
+      place.items=[ball];
+      expect(assignStock(user,s,makeExercise(card.id)).allocation?.primary).toBeUndefined();
+      expect(blockers(user,plan).some(i=>i.status==='conflict')).toBe(true);
+      place.items=[ball,slam];
+    }
+  }
+});
+
+test('투척과 착지 · 스쿼트 수행 설명을 연속 점프로 바꿔도 계획·상담에서 차단한다',async()=>{
+  const {createVisitAction,newVisit,reviewVisit}=await import('../src/studio/visitModel');
+  const user=member(), plan=emptyPlan(user,'2026-12-30',1),e=makeExercise('squat');
+  e.instructions='연속 반동 점프';
+  plan.sessions=[{id:'a',title:'실내',date:plan.startDate,exercises:[e]}];
+  expect(blockers(user,plan).some(i=>i.title==='점프·투척 방식 확인')).toBe(true);
+  const draft=newVisit('2026-12-12',{member:user});
+  draft.actions=[{...createVisitAction('exercise'),status:'selected',cardId:e.cardId,title:e.name,method:e.instructions}];
+  expect(reviewVisit(draft).findings.some(i=>i.blocking && i.detail.includes('점프·투척'))).toBe(true);
+  draft.actions[0].method=makeExercise('squat').instructions;
+  draft.actions[0].alternative='연속 반동 점프';
+  expect(reviewVisit(draft).findings.some(i=>i.blocking && i.detail.includes('여건별 대안에 점프'))).toBe(true);
+  draft.actions[0].alternative='점프 대신 생략';
+  expect(reviewVisit(draft).findings.some(i=>i.detail.includes('여건별 대안에 점프'))).toBe(false);
+  const {impactMismatch}=await import('../src/studio/impact');
+  expect(impactMismatch('jump','최대한 조용히 착지하세요. 중량 추가 없이')).toBe(false);
+  expect(impactMismatch('slam','벽에서 떨어진 중앙. 튀는 공 받기 금지')).toBe(false);
+  for(const id of ['step-up','ball-squat']){
+    plan.sessions[0].exercises=[makeExercise(id)];
+    expect(blockers(user,plan).some(i=>i.title==='점프·투척 방식 확인')).toBe(false);
+  }
+});
+
+test('투척과 착지 · 같은 이름을 쓰던 수기 확정판에 새 동작의 현장 조건을 끼워 넣지 않는다',async()=>{
+  const {projectPlan,projectVisit}=await import('../src/studio/handoutDocument');
+  const {newVisit,createVisitAction}=await import('../src/studio/visitModel');
+  const {startInventory}=await import('../src/studio/inventory');
+  const user=member(),plan=generatePlan(user,'2026-12-30',1);
+  const old=structuredClone(finalizePlan(user,plan,reviewPlan(user,plan),'합성 확인자'));
+  const name='제자리 양발 점프 후 멈추기';
+  old.plan.sessions[0].exercises=[{...makeExercise('custom'),name,sets:2,reps:3}];
+  expect(projectPlan(old,null,1).plan!.sessions[0].rows[0]).toMatchObject({dose:'2세트 × 3회',site:undefined});
+  const draft=newVisit('2026-12-12',{member:user});
+  draft.member.inventory=startInventory(user);
+  const action={...createVisitAction('exercise'),title:name,adjustment:'기존 조건',amount:'2세트'};
+  const handout=projectVisit({draft,selected:[action],held:[],kind:'practice',body:null},1);
+  expect(handout.guide!.actions[0]).toMatchObject({amount:'2세트',adjustment:'기존 조건'});
+});

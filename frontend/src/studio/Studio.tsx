@@ -1,3 +1,5 @@
+import { sideOf } from './sideMovement';
+import { impact, pauseLabel, ranges, timeLabel } from './sideDose';
 import { sessionEnvironment } from './sessionEquipment';
 import { TOOL_LABELS, toolKeys } from './tools';
 import { useEffect, useRef, useState } from 'react';
@@ -264,6 +266,15 @@ function ReviewFindings({ findings, plan, onNavigate }: {
     const exercise = session?.exercises[index];
     const name = exercise?.name.trim() || '이름 미확인 운동';
     const date = session?.date || '날짜 미확인';
+    const fieldLabel=(field:ExerciseField)=>{
+      const type=exercise && sideOf(exercise);
+      if (type && impact(type)) {
+        if (field==='position') return ranges[type];
+        if (field==='motion' || field==='rest' || field==='transition') return timeLabel(type,field);
+        if (field==='both') return '세트·반복·'+pauseLabel(type);
+      }
+      return EXERCISE_FIELD_LABELS[field];
+    };
     const fields = exercise ? (finding.exerciseFields ?? []).filter(field => {
       if (Object.hasOwn(TOOL_LABELS, field)) return toolKeys(exercise.equipment).some(k => k === field);
       if (field === 'sets' || field === 'reps') return exercise.kind === 'resistance';
@@ -276,8 +287,8 @@ function ReviewFindings({ findings, plan, onNavigate }: {
       {finding.detail && <p>{finding.detail}</p>}
       {fields.length > 0 ? <div className="finding-fields">{fields.map(field =>
         <button key={field} type="button" onClick={() => onNavigate(finding, field)}
-          aria-label={`${date} ${entry?.round}회차 ${index + 1}번 운동 ${name} ${EXERCISE_FIELD_LABELS[field]} 수정`}>
-          {EXERCISE_FIELD_LABELS[field]}
+          aria-label={`${date} ${entry?.round}회차 ${index + 1}번 운동 ${name} ${fieldLabel(field)} 수정`}>
+          {fieldLabel(field)}
         </button>
       )}</div> : (session || (!finding.sessionId && finding.blocking)) && <button onClick={() => onNavigate(finding)}>
         {exercise ? '해당 운동 보기' : session ? '해당 세션 보기' : finding.memberField ? '회원 조건 확인하기' : '계획 항목 확인하기'}

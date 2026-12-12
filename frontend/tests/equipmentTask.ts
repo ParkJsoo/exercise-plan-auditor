@@ -30,3 +30,18 @@ export async function coneWalk(root:Locator) {
     '1왕복 시간 (회전 포함, 정지 제외, 초)':16,'세트 사이 휴식 (초)':0,'준비·이동 합계 (초)':15,'추가 보조 시간 합계 (초)':0}))
     await f(key).fill(String(n));
 }
+
+export async function impactDose(root:Locator, movement:'slam'|'jump') {
+  const f=(label:string)=>root.getByLabel(label,{exact:true});
+  const slam=movement==='slam',label=slam?'내리치기':'양발 착지';
+  await f('수행 방식').selectOption('together');
+  await f(slam?'낙하·회수 구역':'착지 지점과 확인한 점프 범위')
+    .fill(slam?'앞쪽 바닥 표시 안에서만 회수':'바닥 원 안에서 발이 살짝 떨어지는 범위');
+  await f(label+' 세트').fill('2');
+  await f(label+' 세트당 반복').fill('3');
+  await f(slam?'회수 후 준비 (초)':'착지 후 멈춤 (초)').fill('3');
+  await f(slam?'1회 내리치고 회수하는 시간 (초)':'1회 점프부터 착지까지 (초)').fill(slam?'6':'2');
+  await f('세트 사이 휴식 (초)').fill('60');
+  await f('준비·이동 합계 (초)').fill('15');
+  await f('추가 보조 시간 합계 (초)').fill('0');
+}

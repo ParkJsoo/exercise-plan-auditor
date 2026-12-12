@@ -1,7 +1,7 @@
 import { communityTool, communityTools, matchesTool } from './communityTools';
-import { siteRule, sides, type SideDose } from './sideDose';
+import { impact, siteRule, sides, type SideDose } from './sideDose';
 import { directed } from './rehabOrders';
-import { communityCards, everyday, supportFor } from './everyday';
+import { impactCards, communityCards, everyday, supportFor } from './everyday';
 import { useState } from 'react';
 import { createEntryId } from './entryId';
 import { Field, ToolFields } from './EquipmentFields';
@@ -16,7 +16,7 @@ const extras = ['케틀벨','물병','평밴드','벤치','의자 등받이','�
 function ToolNote({name}:{name:string}) {
   const tool=communityTool(name);
   if (!tool) return null;
-  const card=communityCards.find(c=>c.equipment===name);
+  const card=[...impactCards,...communityCards].find(c=>c.equipment===name);
   return <div className="tool-note">
     <strong>{name} · {tool.english}</strong>
     <p>{tool.note}</p>
@@ -186,14 +186,15 @@ export function AllocationFields({place,equipment,value,date,until,cardId,sideDo
     </div>;
   };
   return <div className="allocation-fields">
-    {card?.english && <p>{card.instructions}</p>}
-    {card && <strong>{card.equipment} {bothArms?'한 팔당 ':''}{card.units}개{support && ' + '+support+' 1개'} · 같은 장소에서 준비</strong>}
+    {card?.english && !impact(card.sideType) && <p>{card.instructions}</p>}
+    {card?.equipment==='맨몸' && <strong>맨몸 · 이 장소에서 착지 공간과 지도자를 확인하세요.</strong>}
+    {card && card.equipment!=='맨몸' && <strong>{card.equipment} {bothArms?'한 팔당 ':''}{card.units}개{support && ' + '+support+' 1개'} · 같은 장소에서 준비</strong>}
     {primary && field('primary')}
     {bothArms && field('other')}
     {(card || task ? support || value?.support : place.items.length>0 || value?.support || cardId==='wall-push') && field('support')}
     {card && <>
       <strong>수행 조건</strong>
-      {site && <p>장소·날짜·실행량이 바뀌면 공간과 지도자 입회를 다시 확인하세요.</p>}
+      {site && <p>장소·날짜·실행량{impact(card.sideType) && '·강도·방법'}이 바뀌면 공간과 지도자 입회를 다시 확인하세요.</p>}
       {card.id==='strap-leg' && <Field inputId={inputId?.('strapGrip')} label="스트랩 잡는 위치" value={conditions?.grip ?? ''}
         onChange={grip=>onChange({...value,conditions:{cardId,grip,checks:checks.map(()=>'unknown')}},false)} />}
       {card.id==='flat-pull-apart' && <Field inputId={inputId?.('grip')} label="양손 간격" value={conditions?.grip ?? ''}

@@ -3,7 +3,8 @@ import { directed, keyOf, omissions, pendingComparison } from './rehabOrders';
 import { allowedExercise } from './model';
 import { SideFields } from './SideFields';
 import { detachHandTool, handChange, replaceHandTool, ambiguousVariant, kneeVariantQuestion, sideInfo, sideOf, updateSetup } from './sideMovement';
-import { siteRule, secondsLabel } from './sideDose';
+import { impactLimit } from './impact';
+import { impact, siteRule, secondsLabel } from './sideDose';
 import { everyday, manualCards, inventoryHint, timingHint, sideTimingHint } from './everyday';
 import { AllocationFields, PlaceSelect } from './InventoryEditor';
 import { allocationLabel, placeAt, resetStrapChecks } from './inventory';
@@ -85,6 +86,8 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
     onEdit(p => {
       const e = p.sessions.flatMap(s => s.exercises).find(e => e.id === id);
       if (!e) return;
+      if (impact(sideOf(e)) && e.allocation && ('load' in patch || 'instructions' in patch || 'intensity' in patch))
+        e.allocation.conditions=undefined;
       if (everyday(e.cardId,e.name)) {
         if ('sets' in patch || 'reps' in patch || 'restSeconds' in patch || 'kind' in patch || 'equipment' in patch ||
             'tools' in patch || 'name' in patch || ('allocation' in patch && patch.allocation?.conditions===undefined)) e.blockMinutes=null;
@@ -97,6 +100,11 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
       Object.assign(e, patch);
     });
   };
+  const executionFields=(exercise:Exercise)=><>
+    <Field {...exerciseInput(exercise.id, 'intensity')} value={exercise.intensity} onChange={intensity => changeExercise(exercise.id, { intensity })} />
+    <Field {...exerciseInput(exercise.id, 'load')} value={exercise.load} onChange={load => changeExercise(exercise.id, { load })} />
+    <Field {...exerciseInput(exercise.id, 'instructions')} value={exercise.instructions} onChange={instructions => changeExercise(exercise.id, { instructions })} />
+  </>;
   function changeKind(exercise: Exercise, kind: Exercise['kind']) {
     const usesDefault = !rehab && !exercise.sourceQuote.trim() && exercise.load === defaultExerciseLoad(exercise.kind);
     changeExercise(exercise.id, { kind, load: usesDefault ? defaultExerciseLoad(kind) : exercise.load });
@@ -148,7 +156,7 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
           <div className="field-pair"><Field {...exerciseInput(exercise.id, 'name')} value={exercise.name} onChange={name => changeExercise(exercise.id, { name, cardId: 'custom' })} /><label className="studio-field"><span>운동 종류</span><select aria-label="운동 종류" value={exercise.kind} onChange={e => changeKind(exercise, e.target.value as Exercise['kind'])}><option value="resistance">저항운동</option><option value="aerobic">유산소</option><option value="mobility">가동성·준비·정리</option></select></label></div>
           {!rehab && member.goal!=='rehab' && ambiguousVariant(exercise.name) &&
             <div className="scope-note">
-              <p>{exercise.sourceQuote && '원문과 대조해 '}동작을 확인하세요. 다른 동작이면 자세와 지지물이 드러나도록 이름을 수정하세요.</p>
+              {ambiguousVariant(exercise.name)==='unsupported-impact' ? <p>{impactLimit}</p> : <p>{exercise.sourceQuote && '원문과 대조해 '}동작을 확인하세요. 다른 동작이면 자세와 지지물이 드러나도록 이름을 수정하세요.</p>}
               {exercise.sourceQuote && <blockquote>{exercise.sourceQuote}</blockquote>}
               {manualCards.filter(c=>c.id===ambiguousVariant(exercise.name) || (exercise.name===kneeVariantQuestion && c.id==='seated-knee')).map(card=>
                 <button type="button" key={card.id} onClick={()=>{
@@ -169,6 +177,7 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
             })}/> : <div className="field-triple">{exercise.kind === 'resistance' ? <><Field {...exerciseInput(exercise.id, 'sets')} type="number" min={1} value={exercise.sets} onChange={v => changeExercise(exercise.id, { sets: v === '' ? null : Number(v) })} /><Field {...exerciseInput(exercise.id, 'reps')} type="number" min={1} value={exercise.reps} onChange={v => changeExercise(exercise.id, { reps: v === '' ? null : Number(v) })} /></> : <Field {...exerciseInput(exercise.id, 'minutes')} type="number" min={0} value={exercise.minutes} onChange={v => changeExercise(exercise.id, { minutes: v === '' ? null : Number(v) })} />}<Field {...exerciseInput(exercise.id, 'restSeconds')} type="number" min={0} value={exercise.restSeconds} onChange={v => changeExercise(exercise.id, { restSeconds: v === '' ? null : Number(v) })} /></div>}
           {everyday(exercise.cardId,exercise.name) && !book && <p className="scope-note">{inventoryHint}</p>}
           <Field {...exerciseInput(exercise.id, 'equipment')} value={exercise.equipment} onChange={equipment => changeExercise(exercise.id, { equipment, tools: undefined, allocation: undefined })} />
+          {impact(sideOf(exercise)) && executionFields(exercise)}
           {place && <AllocationFields place={place} date={selected.date} sideDose={exercise.sideDose} equipment={exercise.equipment} value={exercise.allocation}
             cardId={everyday(exercise.cardId,exercise.name)?.id ?? exercise.cardId} inputId={key=>exerciseInputId(exercise.id,key)}
             onChange={(allocation,changed)=>changeExercise(exercise.id,{allocation,
@@ -177,9 +186,7 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
             onChange={tools => changeExercise(exercise.id, { tools })} />
           {everyday(exercise.cardId,exercise.name) && !sideOf(exercise) && <Field {...exerciseInput(exercise.id,'blockMinutes')} type="number" step="any" min={0}
             value={exercise.blockMinutes ?? null} onChange={v=>changeExercise(exercise.id,{blockMinutes:v===''?null:Number(v)})} />}
-          <Field {...exerciseInput(exercise.id, 'intensity')} value={exercise.intensity} onChange={intensity => changeExercise(exercise.id, { intensity })} />
-          <Field {...exerciseInput(exercise.id, 'load')} value={exercise.load} onChange={load => changeExercise(exercise.id, { load })} />
-          <Field {...exerciseInput(exercise.id, 'instructions')} value={exercise.instructions} onChange={instructions => changeExercise(exercise.id, { instructions })} />
+          {!impact(sideOf(exercise)) && executionFields(exercise)}
           <Field {...exerciseInput(exercise.id, 'adjustment')} value={exercise.adjustment} onChange={adjustment => changeExercise(exercise.id, { adjustment })} />
           {!protocol && exercise.sourceQuote && <blockquote><span>원문</span>{exercise.sourceQuote}</blockquote>}
           <div className="button-row"><button onClick={() => onAlternative('exercise', selected, exercise)}>운동 대안 비교</button><button className="danger-quiet" onClick={() => changeSession({ exercises: selected.exercises.filter(e => e.id !== exercise.id) })}>이 운동 삭제</button></div>

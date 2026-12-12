@@ -1,10 +1,13 @@
 // A row is one uninterrupted series of sets. Both arms together count once.
 // Enter switching, positioning, and assistance once for the whole movement.
-export type SideType = 'knee' | 'steps' | 'row' | 'wall' | 'directed' | 'roller' | 'miniBall' | 'reach' | 'yogaRing' | 'block' | 'strap' | 'slider' | 'ankle' | 'wrist' | 'gripper' | 'fingers' | 'pad' | 'cones';
+export type SideType = 'knee' | 'steps' | 'row' | 'wall' | 'directed' | 'roller' | 'miniBall' | 'reach' | 'yogaRing' | 'block' | 'strap' | 'slider' | 'ankle' | 'wrist' | 'gripper' | 'fingers' | 'pad' | 'cones' | 'slam' | 'jump';
 export const jointLabels:Partial<Record<SideType,string>>={
-  pad:'양발 서기', cones:'걷기', roller:'양팔 동시', miniBall:'몸통', block:'앉은 자세', wrist:'양어깨 동시',
+  slam:'내리치기', jump:'양발 착지', pad:'양발 서기', cones:'걷기', roller:'양팔 동시', miniBall:'몸통', block:'앉은 자세', wrist:'양어깨 동시',
 };
+export const impact=(type?:SideType)=>type==='slam' || type==='jump';
 export function siteRule(type?:SideType) {
+  if (type==='slam') return '지도자 입회 필수 · 한 명씩, 튀는 공은 잡지 마세요.';
+  if (type==='jump') return '지도자 입회 필수 · 한 명씩 실시하고 착지 후 바로 다시 뛰지 마세요.';
   if (type==='pad') return '지도자 입회 필수 · 눈을 뜨고 고정 난간을 양손으로 잡으세요.';
   if (type==='cones') return '지도자 입회 필수 · 양끝에 돌아설 공간이 없으면 시작하지 마세요.';
 }
@@ -12,6 +15,8 @@ export const handTool=(type?:SideType)=>type==='gripper' || type==='fingers';
 export const singleLimb=(type?:SideType)=>type==='ankle' || handTool(type);
 const handHint='한 번에 한 손만 등록하세요. 다른 손은 운동을 따로 추가해 규격과 저항을 확인하세요.';
 export const sideHints:Partial<Record<SideType,string>>={
+  slam:'머리 위에서 바닥으로 내리친 뒤 공이 멈추면 회수하는 데까지 1회입니다. 회수 후 자세를 다시 잡는 시간은 따로 적으세요.',
+  jump:'맨몸으로 제자리에서 양발을 함께 떼고 착지하면 1회입니다. 착지 후 균형을 잡고 멈추는 시간을 따로 적으세요.',
   pad:'매회 오르내리는 시간과 패드 위에 서 있는 유지 시간을 나누어 적으세요.',
   cones:'출발점으로 돌아와 다시 출발 방향을 보면 1왕복입니다. 양끝에서 도는 시간도 포함하세요. 콘 간격은 실제 보행 거리가 아닙니다.',
   gripper:handHint, fingers:handHint,
@@ -24,8 +29,9 @@ export const sideHints:Partial<Record<SideType,string>>={
   block:'양쪽을 한 자세로 셉니다. 다리를 교차했다가 푸는 시간을 동작 시간에 적으세요.',
 };
 export const togetherOnly=(type:SideType)=>!!jointLabels[type];
-export const needsHold=(type:SideType)=>['pad','roller','yogaRing','block','strap','ankle'].includes(type);
+export const needsHold=(type:SideType)=>impact(type) || ['pad','roller','yogaRing','block','strap','ankle'].includes(type);
 export const ranges:Partial<Record<SideType,string>>={
+  slam:'낙하·회수 구역', jump:'착지 지점과 확인한 점프 범위',
   pad:'패드 위 두 발 간격', cones:'출발 위치와 회전 동선',
   gripper:'손잡이를 쥘 범위', fingers:'다섯 손가락을 벌릴 범위',
   slider:'발을 옆으로 밀 범위', ankle:'커프를 착용하고 무릎을 펼 범위', wrist:'양쪽 어깨를 올릴 범위',
@@ -69,6 +75,8 @@ export const rowLabel = (type:SideType,side:Side) => {
   return sideLabels[side]+(type==='steps'?' 방향':'');
 };
 export function timeLabel(type:SideType,key:keyof typeof timeLabels) {
+  if (key==='motion' && type==='slam') return '1회 내리치고 회수하는 시간 (초)';
+  if (key==='motion' && type==='jump') return '1회 점프부터 착지까지 (초)';
   if (key==='motion' && type==='cones') return '1왕복 시간 (회전 포함, 정지 제외, 초)';
   if (key==='motion' && type==='steps') return '1걸음 시간 (유지 제외, 초)';
   if (togetherOnly(type) || singleLimb(type)) {
@@ -81,6 +89,9 @@ const timeKeys = Object.keys(timeLabels) as (keyof typeof timeLabels)[];
 const valid = (n:number|null|undefined,min:number):n is number =>
   n!=null && Number.isSafeInteger(n) && n>=min;
 
+export function pauseLabel(type:SideType) {
+  return type==='slam'?'회수 후 준비':type==='jump'?'착지 후 멈춤':type==='cones'?'매 왕복 후 정지':'매번 유지';
+}
 export function measureDose(type:SideType, dose:SideDose={}) {
   const issues:Problem[]=[];
   const rows=sides(dose);
@@ -109,16 +120,19 @@ export function measureDose(type:SideType, dose:SideDose={}) {
     const name=rowLabel(type,side);
     check(side,row?.sets,name+' 세트',1);
     check(side,row?.reps,name+(type==='steps'?' 걸음 수':type==='cones'?' 왕복 수':' 반복 수'),1);
-    check(side,row?.hold,type==='cones'?'매 왕복 후 정지 시간':name+' 매 '+quantity+' 유지 시간',needsHold(type)?1:0);
+    check(side,row?.hold,type==='cones' || impact(type)?pauseLabel(type)+' 시간':name+' 매 '+quantity+' 유지 시간',needsHold(type)?1:0);
     const n=(row?.sets??0)*(row?.reps??0);
     count+=n;
     hold+=n*(row?.hold??0);
     sets+=row?.sets??0;
     pauses+=Math.max(0,(row?.sets??0)-1);
-    const duration=(needsHold(type) || handTool(type)) && row?.hold ? ' · 매회 '+row.hold+'초 유지' : '';
+    const duration=impact(type) && row?.hold ? ' · 매회 '+pauseLabel(type)+' '+row.hold+'초' :
+      (needsHold(type) || handTool(type)) && row?.hold ? ' · 매회 '+row.hold+'초 유지' : '';
     amounts.push(name+' '+(row?.sets??'?')+'세트 × '+(row?.reps??'?')+quantity+duration);
   }
   for (const key of timeKeys) check(key,dose[key],timeLabel(type,key),key==='motion'?1:0);
+  if (impact(type) && pauses && dose.rest===0)
+    issues.push({field:'rest',status:'conflict',message:'두 세트 이상은 세트 사이 휴식 시간을 0초보다 길게 입력하세요.'});
   const rest=pauses*(dose.rest??0);
   const active=count*(dose.motion??0);
   const total=active+hold+rest+(dose.transition??0)+(dose.assistance??0);
@@ -128,10 +142,10 @@ export function measureDose(type:SideType, dose:SideDose={}) {
   const seconds=ready ? total : null;
   const summary=amounts.join('\n');
   const timing=ready ? [
-    '1'+quantity+' 동작 '+dose.motion+'초',
+    type==='slam' ? '1회 내리치기·회수 '+dose.motion+'초' : type==='jump' ? '1회 점프·착지 '+dose.motion+'초' : '1'+quantity+' 동작 '+dose.motion+'초',
     ...rows.filter(side=>type!=='cones' && !needsHold(type) && !(handTool(type) && dose[side]?.hold)).map(side=>rowLabel(type,side)+' 1'+quantity+' 유지 '+dose[side]!.hold+'초'),
     type==='cones' && dose.both?.hold ? '매 왕복 후 정지 '+dose.both.hold+'초' : '',
-    (handTool(type)?'준비·이동 ':'준비·이동·전환 ')+dose.transition+'초','추가 보조 '+dose.assistance+'초',
+    (handTool(type) || impact(type)?'준비·이동 ':'준비·이동·전환 ')+dose.transition+'초','추가 보조 '+dose.assistance+'초',
   ].filter(Boolean).join(' · ') : '';
   return {issues,seconds,summary,timing,sets:ready?sets:null,count:ready?count:null,
     breakdown:ready ? {active,hold,rest} : null};
