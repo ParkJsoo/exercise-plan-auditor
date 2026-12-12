@@ -12,7 +12,7 @@ function example(days?:number[]|null):Member {
   const fact = {status:'confirmed' as const,source:'합성 기록',confirmedAt:'2026-12-11',value:'대면 확인'};
   return {...blankMember(), age:32, daysPerWeek:3, minutes:45, equipment:['의자'], availableWeekdays:days,
     experience:'합성 동작 확인', activity:'합성 걷기', information:fact,
-    health:{...fact,status:'not_applicable'}, restrictions:{...fact,status:'not_applicable'}};
+    health:{...fact,status:'not_applicable'}, restrictions:{...fact,status:'not_applicable',value:''}};
 }
 const dates = (plan:Plan) => plan.sessions.map(s=>s.date);
 const move = (member:Member,plan:Plan,targetFirstDate?:string) =>

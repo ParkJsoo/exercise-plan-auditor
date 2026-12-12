@@ -240,6 +240,11 @@ test("유산소 연장 대안은 확인된 활동 상한과 재활·제한·원�
   expect(limited.changed).toContain("걷기 20 → 22분");
   expect(proposeAlternatives({ ...user, trainingProfile: { ...profile, maxAerobicMinutes: 20 } }, plan, request)).toEqual([]);
   expect(proposeAlternatives({ ...user, restrictions: confirmed("담당자 유산소 제한") }, plan, request)).toEqual([]);
+  for(const status of ['not_applicable','unknown'] as const){
+    const restrictions={...confirmed('이전 걷기 제한'),status};
+    expect(proposeAlternatives({...user,restrictions},plan,request)).toEqual([]);
+  }
+  expect(proposeAlternatives({...user, information:{...user.information,status:'unknown'}},plan,request)).toEqual([]);
   expect(proposeAlternatives({ ...user, information: { ...user.information, status: "conflict" } }, plan, request)).toEqual([]);
   expect(proposeAlternatives({ ...user, rehab: rehabMember().rehab }, plan, request)).toEqual([]);
   expect(proposeAlternatives(user, { ...plan, sourceConfirmed: false }, request)).toEqual([]);

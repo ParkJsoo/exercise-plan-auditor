@@ -16,7 +16,7 @@ import { allocationLabel, placeAt, placeIssue, type Allocation, type Inventory }
 import { differentSettings, missingSettings, settingsFor, setupLabel, toolKeys, TOOL_LABELS, unresolved, type ToolSettings } from './tools';
 import { createEntryId } from './entryId';
 /** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
-export const POLICY_VERSION = "studio-2026-12-13.27";
+export const POLICY_VERSION = "studio-2026-12-13.28";
 export type FactStatus = "confirmed" | "unknown" | "not_applicable" | "conflict";
 export type Fact = { status: FactStatus; value: string; source: string; confirmedAt: string };
 export type Goal = "fitness" | "body_composition" | "strength" | "hypertrophy" | "rehab";
@@ -656,8 +656,8 @@ export function sessionTimingReady(session: Session, rehab?:Rehab|null): boolean
     exercise.restSeconds !== null && Number.isFinite(exercise.restSeconds) && exercise.restSeconds >= 0 &&
     (exercise.kind === "resistance" ? wholePositive(exercise.sets) && wholePositive(exercise.reps) : finitePositive(exercise.minutes)));
 }
-function factReady(fact: Fact, allowNA = false): boolean {
-  if (unresolved(fact.source) || !validDate(fact.confirmedAt) || fact.confirmedAt > seoulDate()) return false;
+export function factReady(fact: Fact, allowNA = false, today = seoulDate()): boolean {
+  if (unresolved(fact.source) || !validDate(fact.confirmedAt) || fact.confirmedAt > today) return false;
   return (allowNA && fact.status === "not_applicable") || (fact.status === "confirmed" && !unresolved(fact.value));
 }
 export function ambiguousIntensity(value: string): boolean {
@@ -764,7 +764,11 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
     if (!factReady(fact, field !== "information")) add(fact.status === "conflict" ? "conflict" : "unknown", true,
       `${{ information: "회원 정보", health: "현재 증상·건강 관련 확인", restrictions: "운동 제한" }[field]} 확인 필요`, "확인 내용과 출처, 오늘까지의 실제 확인일을 기록하세요. 미확인과 해당 없음은 다릅니다.", { memberField: field });
   }
-  if ([member.experience,member.activity].some(unresolved)) add("unknown", true, "경험·현재 활동 확인 필요", "운동 경험과 현재 활동을 입력하세요.", { memberField: "experience" });
+  if (unresolved(member.experience)) add("unknown",true,"경험·현재 활동 확인 필요","운동 경험과 수행 가능한 동작을 확인한 뒤 기본 정보·환경을 다시 확인하세요.",{memberField:"experience"});
+  if (unresolved(member.activity)) add("unknown",true,unresolved(member.experience)?"최근 활동 확인 필요":"경험·현재 활동 확인 필요",
+    "최근 활동 빈도와 시간을 기록한 뒤 기본 정보·환경을 다시 확인하세요.",{memberField:"activity"});
+  if (member.restrictions.status==='not_applicable' && member.restrictions.value.trim())
+    add("conflict",true,"제한 없음과 기록된 내용이 함께 있음","이전 제한 내용과 출처를 대조하고 상태를 정정하세요.",{memberField:"restrictions"});
   if (!wholePositive(member.daysPerWeek) || member.daysPerWeek! > 7 || !finitePositive(member.minutes)) add("unknown", true, "횟수·시간 확인 필요", "주당 1~7회와 회당 가능한 시간을 입력하세요.", { memberField: "daysPerWeek" });
   if (plan.goal !== member.goal) add("conflict", true, "회원 목표와 계획 목표가 다름", "목표에 맞게 계획을 수정하거나 새 초안을 구성하세요.", { planField: "setup" });
   if (!validDate(plan.startDate) || !Number.isInteger(plan.weeks) || plan.weeks < 1 || plan.weeks > 8) add("unknown", true, "계획 기간 확인 필요", "유효한 시작일과 1~8주 범위를 사용하세요.", { planField: "setup" });
@@ -1200,7 +1204,8 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
     if (restricted || !plan.sourceConfirmed || plan.sourceText.trim() || plan.progression !== defaultProgression ||
         !sessionTimingReady(session) || !finitePositive(member.minutes) ||
         !wholePositive(maxAddedAerobicMinutes) || [member.information, member.health, member.restrictions].some(fact => fact.status === "conflict") ||
-        (member.restrictions.status === "confirmed" && member.restrictions.value.trim())) return [];
+        member.restrictions.status === "confirmed" || member.restrictions.value.trim() ||
+        (member.trainingProfile?.maxAerobicMinutes!=null && !confirmedTraining(member))) return [];
     const aerobicExercises = session.exercises.filter(exercise => exercise.kind === "aerobic");
     const [aerobic] = aerobicExercises;
     if (aerobicExercises.length !== 1 || !canExtendAerobicExercise(aerobic) ||

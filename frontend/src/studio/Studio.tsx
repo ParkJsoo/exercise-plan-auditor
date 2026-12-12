@@ -77,7 +77,7 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
       if (kind === 'work' && next === 'member') { const details = document.querySelector<HTMLDetailsElement>('#work-member details'); if (details) details.open = true; }
       const element = document.querySelector<HTMLElement>(target ?? `#${kind}-${next}`);
       if (element instanceof HTMLDetailsElement) element.open = true;
-      element?.scrollIntoView({ block: 'start' });
+      element?.scrollIntoView({ block: element?.matches('select,input') ? 'center':'start' });
       element?.focus({ preventScroll: true });
     });
   }
@@ -118,7 +118,15 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
       setSelectedId(finding.sessionId);
       setWorkPanel('plan');
       setFocusTarget({ date:finding.planField==='schedule', circuit:finding.planField==='circuit', sessionId: finding.sessionId, exerciseId: finding.exerciseId, field });
-    } else if (finding.memberField) movePanel('work', 'member', finding.memberField === 'equipment' ? '#work-member .equipment-editor' : finding.memberField==='rehab' ? '#work-member .rehab-editor' : undefined);
+    } else if (finding.memberField) {
+      const controls:Record<string,string>={
+        experience:'#member-experience',activity:'#member-activity',equipment:'.equipment-editor',rehab:'.rehab-editor',
+        restrictions:'select[aria-label="확인 상태 · 운동 제한"]',health:'select[aria-label="확인 상태 · 현재 증상·건강 확인"]',
+        information:'select[aria-label="확인 상태 · 기본 정보·환경"]',availableWeekdays:'.weekday-editor',
+      };
+      const control=controls[finding.memberField];
+      movePanel('work','member',control?'#work-member '+control:undefined);
+    }
     else if (finding.planField === 'setup') { setStep('setup'); movePanel('setup', 'prepare'); }
     else movePanel('work', 'plan', finding.planField === 'source' ? '.source-review' : finding.planField === 'period' ? '.period-notes' : '.plan-editor');
   }
@@ -338,7 +346,7 @@ function ReviewFindings({ findings, plan, onNavigate }: {
           {fieldLabel(field)}
         </button>
       )}</div> : (session || (!finding.sessionId && finding.blocking)) && <button onClick={() => onNavigate(finding)}>
-        {finding.planField==='schedule' && session ? date+' 날짜 수정' : finding.planField==='circuit' ? '그룹 순환표 수정' : exercise ? '해당 운동 보기' : session ? '해당 세션 보기' : finding.memberField ? '회원 조건 확인하기' : '계획 항목 확인하기'}
+        {finding.planField==='schedule' && session ? date+' 날짜 수정' : finding.planField==='circuit' ? '그룹 순환표 수정' : exercise ? '해당 운동 보기' : session ? '해당 세션 보기' : finding.memberField==='restrictions'?'운동 제한 확인하기':finding.memberField==='activity'?'최근 활동 확인하기':finding.memberField==='experience'?'운동 경험 확인하기': finding.memberField ? '회원 조건 확인하기' : '계획 항목 확인하기'}
       </button>}
     </li>;
   })}</ul>;

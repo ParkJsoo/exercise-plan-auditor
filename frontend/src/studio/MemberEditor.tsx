@@ -51,9 +51,21 @@ export function EquipmentEditor({ member, onChange, visit }: { visit?: boolean; 
     </fieldset>)}</div>;
 }
 export function FactEditor({ label, fact, onChange }: { label: string; fact: Fact; onChange: (f: Fact) => void }) {
+  const restriction=label==='운동 제한' || label==='담당자 운동 제한';
+  const options=restriction?{unknown:'미확인',not_applicable:'운동 제한 없음 확인',confirmed:'운동 제한 있음 · 내용 기록',conflict:'자료 간 상충'}:statuses;
+  const choose=(status:Fact['status'])=>{
+    if (restriction && status==='not_applicable' && fact.status!=='not_applicable' &&
+        (fact.value.trim() || fact.source.trim() || fact.confirmedAt || fact.status==='confirmed' || fact.status==='conflict')) {
+      if(!window.confirm('이전 제한 기록을 다시 확인했습니까? 기존 내용은 남습니다. 제한이 없음을 확인한 경우에만 내용을 직접 정정하고 출처와 날짜를 다시 기록하세요.')) return;
+      onChange({...fact,status,source:'',confirmedAt:''});
+    } else onChange({...fact,status});
+  };
   return <fieldset className="fact-field"><legend>{label}</legend>
-    <label className="studio-field"><span>확인 상태 · {label}</span><select aria-label={`확인 상태 · ${label}`} value={fact.status} onChange={e => onChange({ ...fact, status: e.target.value as Fact['status'] })}>{Object.entries(statuses).map(([v, title]) => <option value={v} key={v}>{title}</option>)}</select></label>
-    <Field label={`내용 · ${label}`} value={fact.value} onChange={value => onChange({ ...fact, value })} />
+    <label className="studio-field"><span>확인 상태 · {label}</span><select aria-label={`확인 상태 · ${label}`} value={fact.status} onChange={e => choose(e.target.value as Fact['status'])}>{Object.entries(options).map(([v, title]) => <option value={v} key={v}>{title}</option>)}</select></label>
+    {restriction && <p className="muted">{fact.status==='not_applicable'
+      ? fact.value.trim()?'제한 내용이 남아 있습니다. 기록과 상태를 대조하세요. 제한이 있다면 ‘운동 제한 있음’을 선택하고, 없음이 확인되면 내용 칸을 비운 후 출처와 날짜를 확인하세요.':'제한이 없음을 확인한 출처와 날짜를 기록하세요.'
+      :'제한이 없다면 확인 후 ‘운동 제한 없음 확인’을 선택하세요. 문장만으로 제한을 해제하지 않습니다.'}</p>}
+    {(!restriction || fact.status!=='not_applicable' || fact.value.trim()) && <Field label={`내용 · ${label}`} value={fact.value} onChange={value => onChange({ ...fact, value })} />}
     <div className="field-pair"><Field label={`출처 · ${label}`} value={fact.source} onChange={source => onChange({ ...fact, source })} />
       <Field label={`확인일 · ${label}`} type="date" value={fact.confirmedAt} onChange={confirmedAt => onChange({ ...fact, confirmedAt })} /></div>
   </fieldset>;
@@ -101,7 +113,7 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
           onChange={v=>change({preferredMinutes:v===''?null:Number(v)})}/>
       </div>
     </details>}
-    <details className="fact-field">
+    <details className="fact-field weekday-editor" tabIndex={-1}>
       <summary>운동 가능 요일 · {member.availableWeekdays==null?'미지정':member.availableWeekdays.map(d=>weekdayNames[d-1]).join('·') || '선택 필요'}</summary>
       <p className="muted">실제로 가능한 요일만 고르세요. 일정은 시작일부터 7일씩 나눠 날짜 간격을 고르게 배치합니다. 직접 작성하거나 가져온 날짜는 검토할 때 대조합니다.</p>
       <div className="available-days">{weekdayNames.map((name,i)=>{
@@ -115,8 +127,9 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
         <button onClick={()=>change({availableWeekdays:null})} type="button">요일 미지정으로 변경</button>
       </>}
     </details>
-    <Field label="운동 경험·수행 가능한 동작" value={member.experience} onChange={experience => factual({ experience })} />
-    <Field label="현재 활동·확인한 기능" value={member.activity} onChange={activity => factual({ activity })} />
+    <Field inputId="member-experience" label="운동 경험·수행 가능한 동작" value={member.experience} onChange={experience => factual({ experience })} />
+    <p className="muted">최근 어떤 운동을 얼마나 자주, 한 번에 얼마나 했나요? 최근에 운동하지 않았다면 그 사실을 기록하세요.</p>
+    <Field inputId="member-activity" label="현재 활동·확인한 기능" value={member.activity} onChange={activity => factual({ activity })} />
     <AssessmentEditor value={member.assessments} onChange={assessments=>change({assessments})}/>
     <EquipmentEditor member={member} onChange={factual} />
     <p className="muted">회차에서 사용할 장비 설정을 확인하세요. 설정은 회원용 출력에 표시됩니다. {rehab || member.goal === 'rehab' ? '재활 운동은 아래 허용표에 담당자가 확인한 설정을 따로 기록하세요.' : '스텝박스·메디슨볼·바벨은 아래에서 수행을 확인한 동작을 선택하고 기본 정보·환경을 확인하면 해당 동작을 구성할 때 우선합니다.'}</p>

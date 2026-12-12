@@ -10,7 +10,7 @@ function example(profile: Partial<TrainingProfile> = {}): Member {
   return {
     ...blankMember(), goal:'fitness', age:32, daysPerWeek:3, minutes:45, equipment:['의자'],
     experience:'합성 동작 확인', activity:'합성 걷기', information:fact,
-    health:{...fact,status:'not_applicable'}, restrictions:{...fact,status:'not_applicable'},
+    health:{...fact,status:'not_applicable'}, restrictions:{...fact,status:'not_applicable',value:''},
     trainingProfile:{familiarResistanceIds:[],aerobicCardId:'walk',maxAerobicMinutes:null,maxResistanceSets:null,...profile},
   };
 }
@@ -101,7 +101,7 @@ test('개인화 · 일반 회원도 미래 확인일이나 미확인 출처·내
   const m = example();
   const plan = generatePlan(m,day,1);
   for (const patch of [{activity:'미확인'},{experience:'확인 필요'}])
-    expect(reviewPlan({...m,...patch},plan).findings.some(f=>f.memberField==='experience' && f.blocking)).toBe(true);
+    expect(reviewPlan({...m,...patch},plan).findings.some(f=>f.memberField===('activity' in patch?'activity':'experience') && f.blocking)).toBe(true);
   for (const key of ['information','health','restrictions'] as const) {
     for (const patch of [{confirmedAt:'2099-01-01'},{source:'미확인'},{status:'confirmed' as const,value:'확인 필요'}]) {
       const pending = {...m,[key]:{...m[key],...patch}};

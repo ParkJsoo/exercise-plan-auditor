@@ -1159,3 +1159,36 @@ for(const width of [390,768,1440])test(width+'px 재활 상한 · 일반 목표�
   await page.getByRole('checkbox',{name:/실행량·제한·부하/}).check();await click('회원용 계획 확정');
   await expect(page.locator('.member-output')).toContainText('5분');await noOverflow(page);
 });
+
+for(const width of [390,768,1440]) test(width+'px 제한 확인 · 내용 보존과 직접 정정 후 재검토 및 최근 활동 위치',async({page},info)=>{
+  await page.setViewportSize({width,height:900});page.setDefaultTimeout(5000);await member(page,'new');
+  const f=(name:string)=>page.getByLabel(name,{exact:true});
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  const compact=await page.getByRole('navigation',{name:'정보 입력 이동'}).isVisible();
+  const review=async()=>{if(compact)await panel(page,'work','검토·확정');await click('현재 계획 재검토');};
+  if(compact)await panel(page,'setup','회원 정보');
+  const status=f('확인 상태 · 운동 제한');
+  await status.selectOption('confirmed');await f('내용 · 운동 제한').fill('담당자 제한 기록');
+  await f('현재 활동·확인한 기능').fill('미확인');
+  if(compact)await panel(page,'setup','계획 준비');await click('초안 구성하기');
+  await review();await click('최근 활동 확인하기');await expect(f('현재 활동·확인한 기능')).toBeFocused();
+  await f('현재 활동·확인한 기능').fill('합성 문진으로 최근 운동하지 않았음을 확인');
+  await f('확인 상태 · 기본 정보·환경').selectOption('confirmed');
+  await review();await click('운동 제한 확인하기');await expect(status).toBeFocused();
+  page.once('dialog',d=>d.dismiss());await status.selectOption('not_applicable');
+  await expect(status).toHaveValue('confirmed');
+  page.once('dialog',d=>d.accept());await status.selectOption('not_applicable');
+  await expect(f('내용 · 운동 제한')).toHaveValue('담당자 제한 기록');
+  await expect(f('출처 · 운동 제한')).toHaveValue('');
+  await f('출처 · 운동 제한').fill('합성 정정 기록');await f('확인일 · 운동 제한').fill('2026-12-12');
+  await review();await expect(page.locator('.review-findings')).toContainText('제한 없음과 기록된 내용');
+  await click('운동 제한 확인하기');await status.evaluate(e=>e.scrollIntoView({block:'center'}));
+  await page.screenshot({path:info.outputPath('clarify.png')});
+  await f('내용 · 운동 제한').fill('');
+  await status.selectOption('unknown');
+  page.once('dialog',d=>d.accept());await status.selectOption('not_applicable');
+  await expect(f('확인일 · 운동 제한')).toHaveValue('');await expect(f('출처 · 운동 제한')).toHaveValue('');
+  await f('출처 · 운동 제한').fill('합성 정정 확인');await f('확인일 · 운동 제한').fill('2026-12-12');await review();
+  await f('계획 확인자').fill('합성 검토자');await page.getByRole('checkbox',{name:/실행량·제한·부하/}).check();
+  await click('회원용 계획 확정');await expect(page.locator('.member-output')).toContainText('걷기');
+});

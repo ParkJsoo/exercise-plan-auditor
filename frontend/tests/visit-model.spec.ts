@@ -407,3 +407,22 @@ test('좌우 운동 · 수기 상담에서 방향이 붙은 벽 슬라이드도 
   d.actions=[{...walk(d),title:'1. 앉은 무릎 펴기',cardId:''}];
   expect(blocking(d).some(f=>f.detail.includes('수행할 쪽과 순서'))).toBe(true);
 });
+
+test('상담 확인 · 제한 없음에 남아 있는 기록과 미확인 활동을 운동 합의로 확정할 수 없다',()=>{
+  const d=adult();d.actions=[walk(d)];
+  d.member.restrictions.value='담당자가 걷기 제한을 기록함';
+  expect(blocking(d).some(f=>f.status==='conflict' && f.detail.includes('제한 없음'))).toBe(true);
+  expect(()=>finalizeVisit(d,reviewVisit(d))).toThrow();
+  d.member.restrictions.value='';d.member.activity='미확인';
+  expect(blocking(d).some(f=>f.status==='unknown')).toBe(true);
+});
+
+test('상담 확인 · 미래이거나 확인되지 않은 근거는 운동 합의만 막고 설명 종결을 허용한다',()=>{
+  for(const key of ['health','restrictions','information'] as const){
+    for(const patch of [{confirmedAt:'2099-01-01'},{source:'미확인'},{status:'confirmed' as const,value:'확인 필요'}]){
+      const d=adult();d.actions=[walk(d)];Object.assign(d.member[key],patch);
+      expect(()=>finalizeVisit(d,reviewVisit(d))).toThrow();
+      d.actions=[];expect(finalizeVisit(d,reviewVisit(d)).kind).toBe('explanation');
+    }
+  }
+});

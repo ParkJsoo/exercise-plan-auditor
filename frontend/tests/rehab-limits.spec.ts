@@ -14,7 +14,7 @@ function member(allowed:AllowedExercise[], limits:Partial<TrainingProfile>={}):M
   const fact = {status:'confirmed' as const,source:'합성 기록',confirmedAt:'2026-12-11',value:'대면 확인'};
   return {...blankMember(), age:32, daysPerWeek:2, minutes:35, equipment:['의자','자전거'], goal:'strength',
     experience:'합성 동작 확인', activity:'합성 걷기', information:fact,
-    health:{...fact,status:'not_applicable'}, restrictions:{...fact,status:'not_applicable'},
+    health:{...fact,status:'not_applicable'}, restrictions:{...fact,status:'not_applicable',value:''},
     trainingProfile:{familiarResistanceIds:['dead-bug'],familiarOnly:true,aerobicCardId:'cycle',startAerobicMinutes:30,
       maxAerobicMinutes:null,maxResistanceSets:null,...limits},
     preferredMinutes:1, preferredDaysPerWeek:1,

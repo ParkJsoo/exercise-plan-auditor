@@ -11,10 +11,10 @@ import { sessionEnvironment } from './sessionEquipment';
 import type { Requirement, Allocation } from './inventory';
 import { differentSettings, missingSettings, setupLabel, toolKeys, unresolved } from './tools';
 import { createEntryId } from './entryId';
-import { ambiguousIntensity, blankMember, CARDS, seoulDate, validDate, type Fact, type Member } from './model';
+import { ambiguousIntensity, blankMember, CARDS, seoulDate, validDate, factReady, type Member } from './model';
 import type { BodyMeasurement } from './BodyInput';
 
-export const VISIT_POLICY = 'single-visit-2026-12-13.17';
+export const VISIT_POLICY = 'single-visit-2026-12-13.18';
 export type VisitCheckType = 'question' | 'measurement' | 'environment';
 export type VisitAction = {
   sideDose?:SideDose;
@@ -86,12 +86,9 @@ export function editVisit(draft: VisitDraft, update: (next: VisitDraft) => void)
 }
 export const visitKey = (draft: VisitDraft) => JSON.stringify({ policy: VISIT_POLICY, draft });
 export const visitReviewCurrent = (review: VisitReview | null, draft: VisitDraft) => review !== null && review.policyVersion === VISIT_POLICY && review.key === visitKey(draft);
-function factReady(fact: Fact, na = false): boolean {
-  return (fact.status === 'confirmed' && nonblank(fact.value) || na && fact.status === 'not_applicable') && nonblank(fact.source) && validDate(fact.confirmedAt);
-}
 type Issue = { status: 'unknown' | 'conflict' | 'unsupported'; detail: string };
 const issue = (status: Issue['status'], detail: string): Issue => ({ status, detail });
-function exerciseGate(draft: VisitDraft): Issue | null {
+function exerciseGate(draft: VisitDraft, today=seoulDate()): Issue | null {
   const m = draft.member;
   if (draft.handoff.active) return issue('conflict', '현장 담당자가 인계 상태를 기록했습니다. 일반 운동 실행을 확정하지 않습니다.');
   if (m.rehab?.status === 'conflict') return issue('conflict', '재활 정보가 상충합니다. 담당자 지시를 확인할 행동으로 보류하세요.');
@@ -99,8 +96,10 @@ function exerciseGate(draft: VisitDraft): Issue | null {
   if (!Number.isInteger(m.age) || m.age === null || m.age < 0 || m.age > 120) return issue('unknown', '일반 성인 적용 범위를 확인하세요.');
   if (m.age < 18) return issue('unsupported', '청소년·아동의 구체 운동 행동은 현재 상담 지원 범위 밖입니다.');
   if ([m.information,m.health,m.restrictions].some(f => f.status === 'conflict')) return issue('conflict', '방문자의 출처 간 상충을 확인한 뒤 행동을 다시 검토하세요.');
-  if (!factReady(m.information) || !nonblank(m.experience) || !nonblank(m.activity)) return issue('unknown', '활동·경험과 출처·확인일을 확인하세요.');
-  if (!factReady(m.health, true) || !factReady(m.restrictions, true)) return issue('unknown', '현재 불편과 제한의 미확인을 먼저 확인하세요.');
+  if (!factReady(m.information,false,today) || unresolved(m.experience) || unresolved(m.activity)) return issue('unknown', '활동·경험과 출처·확인일을 확인하세요.');
+  if (!factReady(m.health,true,today) || !factReady(m.restrictions,true,today)) return issue('unknown', '현재 불편과 제한의 상태, 출처와 오늘까지의 실제 확인일을 확인하세요.');
+  if (m.restrictions.status==='not_applicable' && m.restrictions.value.trim())
+    return issue('conflict','제한 없음과 기록된 내용이 함께 있습니다. 운동 제한의 내용과 출처를 대조하세요.');
   if (m.restrictions.status === 'confirmed') return issue('unsupported', '서술형 제한을 자동 해석할 수 없습니다. 허용 범위를 확인할 때까지 구체 운동을 보류하세요.');
   return null;
 }
@@ -192,7 +191,7 @@ export function visitAerobicLimit(draft: VisitDraft, action: VisitAction): { hin
   return { hint };
 }
 function exerciseIssues(draft: VisitDraft, action: VisitAction, today: string): Issue[] {
-  const issues: Issue[] = [], gate = exerciseGate(draft); if (gate) issues.push(gate);
+  const issues: Issue[] = [], gate = exerciseGate(draft,today); if (gate) issues.push(gate);
   const type=everyday(action.cardId,action.title)?.sideType;
   if([action.title,action.purpose,action.when,action.where,action.method,action.amount,action.alternative,
     action.equipment,action.intensity,action.rest,action.adjustment,action.fieldCheck,
