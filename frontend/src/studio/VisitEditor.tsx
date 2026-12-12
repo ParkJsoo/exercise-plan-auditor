@@ -1,3 +1,4 @@
+import { everyday } from './everyday';
 import { AllocationFields, PlaceSelect } from './InventoryEditor';
 import { placeAt, spec, perUnit, requirement, loan } from './inventory';
 import { visitLoan, visitPlaceId } from './visitEquipment';
@@ -42,9 +43,14 @@ function ActionForm({ action, index, onChange: commit, draft, onApply }: {
   const site = book && placeAt(book,location);
   const [from,setFrom]=useState(''), [until,setUntil]=useState('');
   const env = sessionEnvironment(draft.member,{date:from || action.useFrom || seoulDate(),placeId:location});
+  const movement = everyday(action.cardId,action.title);
+  const choices = CARDS.filter(c=>!everyday(c.id) || (!draft.member.rehab && draft.member.goal!=='rehab'));
   const timedCard = exercise && CARDS.find(card => card.id === action.cardId)?.kind === 'aerobic';
   const onChange = (patch: Partial<VisitAction>) => {
     if ('equipment' in patch || 'cardId' in patch) patch.allocation=undefined;
+    if ('cardId' in patch && patch.cardId!==action.cardId && (movement || everyday(patch.cardId ?? ''))) {
+      Object.assign(patch,{alternative:'',backup:undefined,adjustment:'',holdReason:'',useFrom:undefined,useUntil:undefined});
+    }
     if (book && 'alternative' in patch) patch.backup=undefined;
     if (book && 'allocation' in patch && !('placeId' in patch) && location) patch.placeId=location;
     if (('allocation' in patch || 'backup' in patch) && !visitLoan(draft,{...action,...patch})) {
@@ -86,11 +92,12 @@ function ActionForm({ action, index, onChange: commit, draft, onApply }: {
     <Note label="구체적인 시작 방법" value={action.method} onChange={method => onChange({ method })} />
     {exercise && <fieldset><legend>운동 실행 조건</legend>
       <p className="visit-hint">운동 카드는 논의할 동작을 식별합니다. 기입한 운동량·강도·방법을 현장에서 확인하세요.</p>
-      <label className="studio-field"><span>비교할 운동 카드</span><select aria-label="비교할 운동 카드" value={action.cardId} onChange={e => { const card = CARDS.find(c => c.id === e.target.value); onChange({ cardId: card?.id ?? '', title: card?.name ?? action.title, purpose: card?.purpose ?? action.purpose, equipment: card?.equipment ?? '', amount: '', minutes: null, intensity: '', rest: '', method: '', fieldCheck: '', status: 'candidate' }); }}><option value="">직접 작성 / 카드 미지정</option>{CARDS.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+      <label className="studio-field"><span>비교할 운동 카드</span><select aria-label="비교할 운동 카드" value={action.cardId} onChange={e => { const card = CARDS.find(c => c.id === e.target.value); onChange({ cardId: card?.id ?? '', title: card?.name ?? action.title, purpose: card?.purpose ?? action.purpose, equipment: card?.equipment ?? '', amount: '', minutes: null, intensity: '', rest: '', method: card && everyday(card.id) ? card.instructions : '', fieldCheck: '', status: 'candidate' }); }}><option value="">직접 작성 / 카드 미지정</option>{choices.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
       <div className="visit-pair"><Field label="필요 장비" value={action.equipment} onChange={equipment => onChange({ equipment })} /><Field label="행동에 드는 시간 (분)" type="number" min={1} value={action.minutes} onChange={v => onChange({ minutes: v === '' ? null : Number(v), ...(timedCard ? { amount: v === '' ? '' : `휴식 포함 총 ${v}분` } : {}) })} /></div>
+      {movement && !book && <p className="visit-hint">정보·측정에서 장소별 장비 관리를 시작하고 규격과 수량을 등록하세요.</p>}
       {book && <PlaceSelect book={book} label="실천 장비 장소" value={location} onChange={placeId=>onChange({placeId,where:'',allocation:undefined,backup:undefined})}/>}
       {site && <AllocationFields place={site} date={action.useFrom || seoulDate()} until={action.recurrence==='repeat'?action.useUntil:undefined}
-        equipment={action.equipment} cardId={action.cardId} value={action.allocation} onChange={allocation=>onChange({allocation})}/>}
+        equipment={action.equipment} cardId={movement?.id ?? action.cardId} value={action.allocation} onChange={allocation=>onChange({allocation})}/>}
       {visitLoan(draft,action) && <>
         <div className="visit-pair">
           <Field label="실천 시작일" type="date" value={action.useFrom ?? ''} onChange={useFrom=>onChange({useFrom})}/>
@@ -128,7 +135,7 @@ function ActionForm({ action, index, onChange: commit, draft, onApply }: {
         {action.recurrence==='repeat' && <Field type="date" label="대여 대안 마지막 실천일" value={until || action.useUntil || ''} onChange={v=>{setUntil(v);reset();}} />}
       </div>}
       {objective === 'equipment' && <label className="studio-field"><span>대안에서 사용할 장비</span><select aria-label="대안에서 사용할 장비" value={targetEquipment} onChange={e => { setTargetEquipment(e.target.value); reset(); }}><option value="">선택하세요</option>{['맨몸', ...env.equipment.filter(x => x !== '맨몸')].map(v => <option key={v}>{v}</option>)}</select></label>}
-      {objective === 'preference' && <label className="studio-field"><span>선호하는 운동</span><select aria-label="선호하는 운동" value={targetCard} onChange={e => { setTargetCard(e.target.value); reset(); }}><option value="">선택하세요</option>{CARDS.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
+      {objective === 'preference' && <label className="studio-field"><span>선호하는 운동</span><select aria-label="선호하는 운동" value={targetCard} onChange={e => { setTargetCard(e.target.value); reset(); }}><option value="">선택하세요</option>{choices.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
       <button type="button" onClick={compare} disabled={objective === 'time' ? !(Number(targetMinutes) > 0) : objective === 'equipment' ? !targetEquipment : !targetCard}>조건에 맞는 대안 찾기</button>
       {notice && <p role="alert">{notice}</p>}
       {options !== null && comparedRevision !== draft.revision ? <p role="status">상담 내용이 바뀌었습니다. 현재 조건으로 대안을 다시 찾으세요.</p> : options?.length === 0 ? <p role="status">현재 조건을 충족하는 대안이 없습니다. 조건을 다시 확인하거나 행동을 직접 수정·보류하세요.</p> : options?.map(alt => <div className="visit-alternative" key={`${alt.actionId}-${alt.action.cardId}-${alt.title}`}>

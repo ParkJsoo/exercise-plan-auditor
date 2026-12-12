@@ -1,3 +1,4 @@
+import { timingHint } from './everyday';
 import { visitLoan, visitPlaceId } from './visitEquipment';
 import { allocationLabel, placeAt } from './inventory';
 import { setupLabel } from './tools';
@@ -18,7 +19,7 @@ export type ExerciseRow = {
 };
 export type SessionSheet = { date:string; title:string; minutes:number; rows:ExerciseRow[] };
 export type PlanBook = {
-  start:string; weeks:number; timezone:string; checkpoint:string; progression:string;
+  timing?:string; start:string; weeks:number; timezone:string; checkpoint:string; progression:string;
   limits:HandoutSection[]; measurement?:MeasurementTable; sessions:SessionSheet[];
 };
 export type Handout = { plan?: PlanBook; guide?: Guide; title: string; meta: string; edition?: string; sections: HandoutSection[] };
@@ -101,16 +102,19 @@ export function projectPlan(snapshot: FinalizedPlan, body: BodyMeasurement | nul
   for (const [index, s] of sessions.entries()) {
     const rows:ExerciseRow[]=[];
     const title = member.inventory ? s.title + ' · ' + (placeAt(member.inventory,s.placeId)?.name ?? '') : s.title;
+    const manual = s.exercises.some(e=>e.blockMinutes!=null);
+    if (manual) plan.timing=timingHint;
     plan.sessions.push({title,date:s.date,minutes:Math.ceil(sessionMinutes(s)),rows});
     sections.push({ title: `${index + 1}회차 · ${s.date} · ${title}`, role: 'session', newPage: true, pageLabel: `${index + 1}회차 · ${s.date}`,
-      lines: [`예상 약 ${Math.ceil(sessionMinutes(s))}분 · 반복당 3초, 세트 사이 휴식, 운동 간 전환 30초를 사용한 추정입니다.`] });
+      lines: [`예상 약 ${Math.ceil(sessionMinutes(s))}분 · ${manual ? timingHint : '반복당 3초, 세트 사이 휴식, 운동 간 전환 30초를 사용한 추정입니다.'}`] });
     for (const [order,e] of s.exercises.entries()) {
       const dose = e.kind === 'resistance' ? `${e.sets ?? '미확인'}세트 × ${e.reps ?? '미확인'}회` : `${e.minutes ?? '미확인'}분`;
       const purpose=e.purpose.trim();
       const phase=['준비','본운동','정리'].includes(purpose) ? purpose :
         e.cardId==='warm-up' ? '준비' : e.cardId==='cool-down' ? '정리' : '본운동';
       const load = e.kind !== 'resistance' && e.load === defaultExerciseLoad(e.kind) && e.load === e.intensity ? '' : e.load;
-      const setup = allocationLabel(e.allocation) || setupLabel(e.equipment, e.tools);
+      const setup = [allocationLabel(e.allocation) || setupLabel(e.equipment, e.tools),
+        e.blockMinutes!=null && '준비·전환·휴식 포함 총 '+e.blockMinutes+'분'].filter(Boolean).join(' · ');
       rows.push({phase,name:e.name,dose,rest:e.restSeconds==null?'미확인':e.restSeconds+'초',equipment:e.equipment,
         intensity:e.intensity,purpose:e.purpose,setup,instructions:e.instructions,load,adjustment:e.adjustment});
       sections.push({ title: `${order + 1}. ${e.name}`, role: 'exercise', lines: [`실행량: ${dose} · 휴식: ${e.restSeconds ?? '미확인'}초 · 장비: ${e.equipment}`,

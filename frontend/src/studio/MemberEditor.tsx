@@ -1,3 +1,4 @@
+import { everyday } from './everyday';
 import { toolKeys, setupLabel } from './tools';
 import type { Fact, Member, Rehab, TrainingProfile } from './model';
 import { CARDS, MACHINE_EQUIPMENT } from './model';
@@ -83,7 +84,7 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
       <p className="muted">확인한 항목만 고르세요. 기본 정보·환경에 출처와 확인일을 기록해 확인하면 일반 계획에 반영됩니다. 자유 문장과 연령만으로 수행량을 추정하지 않습니다.</p>
       <fieldset className="equipment-options">
         <legend>수행을 확인한 저항운동</legend>
-        {CARDS.filter(card => card.kind === 'resistance').map(card => <label key={card.id}>
+        {CARDS.filter(card => !everyday(card.id) && card.kind === 'resistance').map(card => <label key={card.id}>
           <input type="checkbox" checked={profile.familiarResistanceIds.includes(card.id)}
             onChange={e => changeProfile({ familiarResistanceIds: e.target.checked
               ? [...profile.familiarResistanceIds, card.id] : profile.familiarResistanceIds.filter(id => id !== card.id) })} />
@@ -118,7 +119,7 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
         {([['protocol', '프로토콜·수술/상태'], ['version', '프로토콜 버전'], ['source', '담당자 지시 출처'], ['stage', '확인한 현재 단계'], ['functionalStatus', '확인한 기능·동반 처치'], ['restrictions', '금지·허용 범위와 중단 조건'], ['progression', '다음 검토·진행 조건'], ['confirmedBy', '허용 범위 확인자'], ['confirmedAt', '허용 범위 확인일']] as const).map(([key, label]) => <Field key={key} label={label} type={key === 'confirmedAt' ? 'date' : 'text'} value={rehab[key]} onChange={v => changeRehab({ [key]: v })} />)}
         <Field label="담당자가 허용한 주당 세션 상한" type="number" min={1} max={7} value={rehab.maxSessionsPerWeek ?? null} onChange={v => changeRehab({ maxSessionsPerWeek: v === '' ? null : Number(v) })} />
         {rehab.allowed.map((row, i) => <fieldset key={i}><legend>허용 운동 {i + 1}</legend>
-          <label className="studio-field"><span>운동 {i + 1}</span><select aria-label={`운동 ${i + 1}`} value={row.exerciseId} onChange={e => selectAllowed(i, e.target.value)}>{CARDS.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          <label className="studio-field"><span>운동 {i + 1}</span><select aria-label={`운동 ${i + 1}`} value={row.exerciseId} onChange={e => selectAllowed(i, e.target.value)}>{CARDS.filter(c=>!everyday(c.id)).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
           {member.inventory && CARDS.find(c=>c.id===row.exerciseId)?.equipment==='덤벨' && <div className="tool-setup">
             <strong>담당자가 허용한 덤벨 설정</strong>
             {(['unitKg','units'] as const).map(k=><Field key={k} type="number" label={(k==='unitKg'?'허용 개당 무게 (kg) ':'허용 사용 수량 ')+(i+1)}

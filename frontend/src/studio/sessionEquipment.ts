@@ -1,5 +1,6 @@
+import { everyday, inventoryHint } from './everyday';
 import type { Exercise, Member, Session } from './model';
-import { availability, perUnit, noAnchor, pickStock, placeAt, placeIssue, requirement, stockIssues, type StockIssue } from './inventory';
+import { allocateCard, availability, perUnit, noAnchor, pickStock, placeAt, placeIssue, requirement, stockIssues, type StockIssue } from './inventory';
 import { differentSettings, missingSettings, type ToolSettings } from './tools';
 
 type Slot = Pick<Session, 'date' | 'placeId'>;
@@ -25,6 +26,10 @@ export function sessionEnvironment(member: Member, slot: Slot): Member {
 export function assignStock(member: Member, slot: Slot, ex: Exercise, prescribed = false): Exercise {
   if (!member.inventory) return ex;
   const place = placeAt(member.inventory, slot.placeId);
+  if (place && everyday(ex.cardId) && !prescribed) {
+    const allocation = allocateCard(place,slot,ex.cardId);
+    return {...ex, allocation, tools:allocation.primary?.tools};
+  }
   if (ex.cardId==='wall-push') {
     const wall = place && pickStock(place,slot,'벽');
     return wall ? {...ex,allocation:{support:requirement(wall)}} : ex;
@@ -42,8 +47,9 @@ export function assignStock(member: Member, slot: Slot, ex: Exercise, prescribed
   return item ? {...ex, tools: prescribed ? ex.tools : item.tools && {...item.tools}, allocation: {primary:requirement(item)}} : ex;
 }
 export function equipmentIssues(member: Member, slot: Slot, ex: Exercise): StockIssue[] {
-  const cardId = ex.cardId === 'band-row' || ex.name.trim() === '밴드 로우' ? 'band-row' : ex.name.trim()==='벽 밀기'?'wall-push':ex.cardId;
+  const cardId = everyday(ex.cardId,ex.name)?.id ?? (ex.cardId === 'band-row' || ex.name.trim() === '밴드 로우' ? 'band-row' : ex.name.trim()==='벽 밀기'?'wall-push':ex.cardId);
   if (!member.inventory) {
+    if (everyday(cardId)) return [{status:'unknown',message:inventoryHint}];
     if (ex.allocation || slot.placeId) return [{status:'unknown', message:'장소별 장비 정보를 다시 확인하세요.'}];
     if (cardId === 'band-row' && (noAnchor(ex.tools?.bandAnchor) || noAnchor(member.tools?.bandAnchor)))
       return [{status:'conflict',message:'밴드 로우에 필요한 고정점이 없습니다.'}];

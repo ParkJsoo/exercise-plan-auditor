@@ -779,3 +779,94 @@ test('벽 지지 누락과 기한이 지난 지지물을 검사하고 세션 변
   m.inventory.places[0].items.push(stock('체스트 프레스 머신'));
   expect(generatePlan(m,'2026-12-15',1).sessions[0].exercises.some(e=>e.cardId==='machine-chest-press')).toBe(true);
 });
+
+test('생활 운동 · 일곱 동작은 수동 선택하고 장비와 수행 조건과 총시간을 각각 확인한다', async()=>{
+  const {everydayCards}=await import('../src/studio/everyday');
+  const {stock}=await import('../src/studio/inventory');
+  const {assignStock}=await import('../src/studio/sessionEquipment');
+  const {sessionTimingReady}=await import('../src/studio/model');
+  const user=member(), plan=emptyPlan(user,'2026-12-30',1);
+  const items=['의자','물병','평밴드','튜빙 밴드','케틀벨'].map(equipment=>({
+    ...stock(equipment,{flatGrade:'합성 평 A',tubeGrade:'합성 튜빙 B'}),count:equipment==='물병'?2:1,
+    kg:equipment==='물병'?0.5:equipment==='케틀벨'?6:undefined}));
+  user.inventory={weekly:[],places:[{id:'home',name:'집',items,complete:true}]};
+  const s:Session={id:'one',date:plan.startDate,placeId:'home',title:'합성 사례',exercises:[]};
+  plan.sessions=[s];
+  expect(everydayCards).toHaveLength(7);
+  const generated=generatePlan(user,plan.startDate,1);
+  for(const c of everydayCards){
+    expect(generated.sessions.flatMap(s=>s.exercises).some(e=>e.cardId===c.id)).toBe(false);
+    const e=assignStock(user,s,makeExercise(c.id));s.exercises=[e];
+    expect([e.sets,e.reps,e.restSeconds,e.blockMinutes]).toEqual([null,null,null,null]);
+    expect(sessionTimingReady(s)).toBe(false);
+    expect(blockers(user,plan).some(f=>f.exerciseFields?.includes('conditions'))).toBe(true);
+    Object.assign(e,{sets:2,reps:5,restSeconds:60,intensity:'노력 0~10 중 3',load:'확인한 규격 유지',blockMinutes:4});
+    const allocation=e.allocation!;
+    allocation.conditions={cardId:c.id,checks:c.checks.map(()=>'yes')};
+    if(c.id==='flat-pull-apart'){
+      expect(blockers(user,plan).some(f=>f.exerciseFields?.includes('grip'))).toBe(true);
+      allocation.conditions.grip='어깨너비';
+    }
+    expect(blockers(user,plan),c.name).toEqual([]);
+    expect(sessionTimingReady(s)).toBe(true);
+    expect(sessionMinutes(s)).toBe(4);
+    e.blockMinutes=1;
+    expect(sessionTimingReady(s)).toBe(false);
+    expect(blockers(user,plan).some(f=>f.status==='conflict')).toBe(true);
+    e.blockMinutes=36;
+    expect(blockers(user,plan).some(f=>f.title==='회당 시간 제한 초과')).toBe(true);
+    e.blockMinutes=4;
+    allocation.conditions.checks[0]='no';
+    expect(blockers(user,plan).some(f=>f.status==='conflict' && f.detail.includes(c.checks[0]))).toBe(true);
+    allocation.conditions.checks[0]='yes';
+    allocation.primary!.quantity=c.units===1?2:1;
+    expect(blockers(user,plan).some(f=>f.status==='conflict' && f.exerciseFields?.includes('quantity'))).toBe(true);
+    allocation.primary!.quantity=c.units;
+    if(c.seat){
+      delete allocation.support;
+      expect(blockers(user,plan).some(f=>f.exerciseFields?.includes('support'))).toBe(true);
+    }
+    if(c.id==='bottle-curl'){
+      items[1].count=1;
+      expect(blockers(user,plan).some(f=>f.detail.includes('1개만'))).toBe(true);
+      items[1].count=2;items[1].kg=undefined;
+      expect(blockers(user,plan).some(f=>f.detail.includes('개당 무게'))).toBe(true);
+    }
+    const rehab=rehabMember();
+    rehab.rehab!.allowed[0].exerciseId=c.id;
+    expect(()=>generatePlan(rehab,plan.startDate,1)).toThrow();
+  }
+});
+
+test('생활 운동 · 컬 대안은 다른 규격의 한 병씩을 합치지 않고 로우와 벌리기를 교환하지 않는다',async()=>{
+  const {stock}=await import('../src/studio/inventory');
+  const user=member(),plan=emptyPlan(user,'2026-12-30',1);
+  const e=makeExercise('tube-curl');
+  plan.sessions=[{id:'one',date:plan.startDate,title:'집',exercises:[e]}];
+  const bottle={...stock('물병'),count:1,kg:0.5,preferred:true};
+  user.inventory={weekly:[],places:[{id:'home',name:'집',items:[bottle,{...stock('물병'),count:1,kg:1},
+    {...stock('평밴드',{flatGrade:'A'}),count:1}],complete:true}]};
+  const offers=()=>proposeAlternatives(user,plan,{scope:'exercise',sessionId:'one',exerciseId:e.id,reason:'장비 교체',goal:'동일한 목적'});
+  expect(offers()).toEqual([]);
+  bottle.count=2;
+  expect(offers()[0].plan.sessions[0].exercises[0]).toMatchObject({cardId:'bottle-curl',sets:null,load:'',intensity:'',blockMinutes:null});
+  Object.assign(e,makeExercise('band-row'),{purpose:'어깨 수평 벌리기'});
+  expect(offers()).toEqual([]);
+});
+
+test('생활 운동 · 이름의 공백과 장비 미배정으로 확인 절차를 건너뛸 수 없다',async()=>{
+  const {stock,requirement}=await import('../src/studio/inventory');
+  const user=member(), plan=emptyPlan(user,'2026-12-30',1);
+  const row={...stock('물병'),count:1,kg:0.5};
+  user.inventory={weekly:[],places:[{id:'home',name:'집',items:[row],complete:true}]};
+  const custom={...makeExercise('custom'),name:'양손  물병 컬'.normalize('NFD'),equipment:'물병',allocation:{primary:requirement(row,1)}};
+  const s:Session={id:'one',date:plan.startDate,title:'집',exercises:[custom]};
+  plan.sessions=[s];
+  const fields=blockers(user,plan).flatMap(f=>f.exerciseFields);
+  expect(fields).toEqual(expect.arrayContaining(['conditions','quantity','blockMinutes']));
+  const e={...makeExercise('kb-goblet'),sets:3,reps:7,restSeconds:20,blockMinutes:5,intensity:'노력 0~10 중 4',load:'합성 부하'};
+  s.exercises=[e];
+  const [offer]=proposeAlternatives(user,plan,{scope:'exercise',sessionId:s.id,exerciseId:e.id,reason:'장비 없음',goal:'하체 밀기',targetEquipment:'맨몸'});
+  expect(offer.plan.sessions[0].exercises[0]).toMatchObject({cardId:'squat',sets:null,reps:null,restSeconds:null,intensity:'',load:''});
+  expect(blockers(user,offer.plan).length).toBeGreaterThan(0);
+});

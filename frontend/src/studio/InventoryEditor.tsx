@@ -1,3 +1,4 @@
+import { everyday } from './everyday';
 import { useState } from 'react';
 import { createEntryId } from './entryId';
 import { Field, ToolFields } from './EquipmentFields';
@@ -8,7 +9,7 @@ const accessLabels: Record<Stock['access'], string> = {
   available:'직접 사용 가능', unknown:'사용 여부 미확인', pending:'대여 · 수령 미확인', received:'대여 · 수령 완료', absent:'대여 · 미수령',
 };
 const amount = (s: string) => s === '' ? null : Number(s);
-const extras = ['케틀벨','벤치','의자 등받이','난간','벽','미니 루프','튜빙 밴드','짐볼','미니짐볼','폼롤러','필라테스 링','수건','운동봉','치료용 퍼티','밸런스 패드','그립 보조장갑'];
+const extras = ['케틀벨','물병','평밴드','벤치','의자 등받이','난간','벽','미니 루프','튜빙 밴드','짐볼','미니짐볼','폼롤러','필라테스 링','수건','운동봉','치료용 퍼티','밸런스 패드','그립 보조장갑'];
 const describe = (i: Stock) => [i.equipment, spec(i), i.count != null && i.count + '개 보유', loan(i) && (i.end || '기한 미확인')].filter(Boolean).join(' · ');
 
 export function PlaceSelect({ book, value, label, onChange }: {
@@ -68,6 +69,7 @@ export function InventoryEditor({book, names, frequency, onChange}:{
         </button>
         {expanded===item.id && <div className="inventory-body">
           <ToolFields equipment={item.equipment} tools={item.tools} onChange={tools=>changeItem({tools})} />
+          {item.equipment==='물병' && <p>내용물을 포함한 한 병의 실제 무게를 입력하세요. 같은 무게끼리 등록하며 용량(mL)은 환산하지 않습니다.</p>}
           {perUnit(item.equipment) && <Field label="개당 무게 (kg)" type="number" step="any" value={item.kg ?? null} onChange={v=>changeItem({kg:amount(v)})} />}
           <Field label="보유 수량 (개)" type="number" min={1} value={item.count} onChange={v=>changeItem({count:amount(v)})} />
           <Field label="규격 구분 (선택)" value={item.detail ?? ''} onChange={detail=>changeItem({detail})} />
@@ -114,32 +116,56 @@ export function InventoryEditor({book, names, frequency, onChange}:{
 }
 
 export function AllocationFields({place,equipment,value,date,until,cardId,inputId,onChange}:{
-  place: Place; equipment: string; value?: Allocation; date: string; until?: string; cardId: string; inputId?: (key:'allocation'|'support'|'quantity'|'supportQuantity')=>string;
+  place: Place; equipment: string; value?: Allocation; date: string; until?: string; cardId: string; inputId?: (key:'conditions'|'grip'|'allocation'|'support'|'quantity'|'supportQuantity')=>string;
   onChange: (value:Allocation, primaryChanged:boolean)=>void;
 }) {
+  const card = everyday(cardId);
+  const conditions = value?.conditions?.cardId===cardId ? value.conditions : undefined;
+  const checks = card?.checks.map((_,i)=>conditions?.checks[i] ?? 'unknown') ?? [];
+  const firstIssue = checks.findIndex(answer=>answer!=='yes');
   const primary = equipment && equipment !== '맨몸';
   const field = (key:'primary'|'support') => {
     const main = key==='primary', r=value?.[key];
-    const options=place.items.filter(i=> main ? i.equipment===equipment : i.id!==value?.primary?.itemId);
+    const options=place.items.filter(i=> main ? i.equipment===equipment : i.id!==value?.primary?.itemId && (!card?.seat || i.equipment==='의자'));
     const attached=options.find(i=>i.id===r?.itemId);
-    const label = main ? '장소별 장비 선택' : cardId==='wall-push' ? '함께 필요한 지지물 · 벽' : '함께 필요한 장비·지지물 (선택)';
-    const select = (row?:Stock) => onChange({...value,[key]:row ? requirement(row) : undefined},main);
+    const optionText = (item: Stock) => {
+      if (!card) return describe(item);
+      return [item.equipment, spec(item), loan(item) && (item.end || '기한 미확인')].filter(Boolean).join(' · ');
+    };
+    const label = main ? '장소별 장비 선택' : card?.seat ? '함께 필요한 지지물 · 의자' : cardId==='wall-push' ? '함께 필요한 지지물 · 벽' : '함께 필요한 장비·지지물 (선택)';
+    const select = (row?:Stock) => onChange({...value,conditions:undefined,[key]:row ? requirement(row,card ? (main ? card.units : 1) : null) : undefined},main);
     return <div>
       <label className="studio-field"><span>{label}</span>
         <select aria-label={label} id={inputId?.(main?'allocation':'support')} value={attached?.id ?? ''} onChange={e=>select(options.find(i=>i.id===e.target.value))}>
           <option value="">{main ? (options.length ? '규격 선택…':'이 장소에 등록된 규격 없음'):'없음'}</option>
-          {options.map(i=><option key={i.id} value={i.id}>{place.items.indexOf(i)+1}. {describe(i)} {availability(i,{date,until},main ? cardId : '')[0]?.message}</option>)}
+          {options.map(i=><option key={i.id} value={i.id}>{place.items.indexOf(i)+1}. {optionText(i)} {availability(i,{date,until},main ? cardId : '')[0]?.message}</option>)}
         </select></label>
       {r && !attached && <p role="alert">{r.equipment} 배정을 다시 확인하세요. <button type="button" onClick={()=>select()}>배정 해제</button></p>}
       {attached && r && <>
+        {card && <small className="selected-stock">{[attached.count==null ? '보유 수량 미확인' : '보유 '+attached.count+'개',
+          spec(attached),availability(attached,{date,until},main ? cardId : '')[0]?.message].filter(Boolean).join(' · ')}</small>}
         {(spec(r)!==spec(attached) || r.detail!==attached.detail) && <button type="button" onClick={()=>select(attached)}>변경한 규격으로 다시 선택</button>}
-        <Field inputId={inputId?.(main?'quantity':'supportQuantity')} label={main?'사용 수량 (개)':'함께 쓰는 수량 (개)'} type="number" min={1} value={r.quantity} onChange={v=>onChange({...value,[key]:{...r,quantity:amount(v)}},false)} />
+        <Field inputId={inputId?.(main?'quantity':'supportQuantity')} label={main?'사용 수량 (개)':'함께 쓰는 수량 (개)'} type="number" min={1} value={r.quantity} onChange={v=>onChange({...value,conditions:undefined,[key]:{...r,quantity:amount(v)}},false)} />
         {perUnit(attached.equipment) && <small>개당 무게와 실제 사용하는 개수를 확인하세요.</small>}
       </>}
     </div>;
   };
   return <div className="allocation-fields">
+    {card && <strong>{card.equipment} {card.units}개{card.seat && ' + 의자 1개'} · 같은 장소에서 준비</strong>}
     {primary && field('primary')}
-    {(place.items.length>0 || value?.support || cardId==='wall-push') && field('support')}
+    {(card ? card.seat || value?.support : place.items.length>0 || value?.support || cardId==='wall-push') && field('support')}
+    {card && <>
+      <strong>수행 조건</strong>
+      {card.id==='flat-pull-apart' && <Field inputId={inputId?.('grip')} label="양손 간격" value={conditions?.grip ?? ''}
+        onChange={grip=>onChange({...value,conditions:{cardId,grip,checks:[checks[0],'unknown']}},false)} />}
+      {card.checks.map((question,index)=><label key={question} className="studio-field"><span>{question}</span>
+        <select aria-label={question} id={index===firstIssue ? inputId?.('conditions') : undefined} value={checks[index]}
+          onChange={e=>{
+            checks[index]=e.target.value as typeof checks[number];
+            onChange({...value,conditions:{...conditions,cardId,checks}},false);
+          }}>
+          <option value="unknown">미확인</option><option value="yes">가능 확인</option><option value="no">불가</option>
+        </select></label>)}
+    </>}
   </div>;
 }

@@ -1,3 +1,4 @@
+import { checkPrintSource } from './printComparison';
 import { test, expect, type Page } from '@playwright/test';
 
 async function panel(page: Page, area: 'setup' | 'work', name: string) {
@@ -311,4 +312,54 @@ for (const width of [390,768]) test(width+'px 장소별 장비 등록·배정 �
   await noOverflow(page);
   const file=page.waitForEvent('download');await button('PDF 파일 받기').click();
   await (await file).saveAs(info.outputPath('places.pdf'));
+});
+
+for (const width of [390,768]) test(width+'px 생활 운동 · 앉은 밀기의 의자와 등 뒤 경로를 확인하고 출력한다', async ({page},info)=>{
+  await page.setViewportSize({width,height:900});
+  await member(page,'new');
+  const field=(name:string)=>page.getByLabel(name,{exact:true});
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  await field('계획 기간 (주)').fill('1');
+  await panel(page,'setup','회원 정보');
+  await click('장소별 장비 관리 시작');
+  await field('운동 장소 이름').fill('집');
+  await page.getByRole('button',{name:/1\. 의자/}).click();
+  await field('보유 수량 (개)').fill('1');
+  await field('등록할 장비').selectOption('평밴드');
+  await click('+ 장비 등록');
+  await field('평밴드 저항·제품 등급').fill('합성 A형 약');
+  await field('보유 수량 (개)').fill('1');
+  await field('확인 상태 · 기본 정보·환경').selectOption('confirmed');
+  await panel(page,'setup','계획 준비');
+  await click('직접 계획 작성');
+  await click('+ 세션 추가');
+  await field('세션 이름').fill('집에서 앉아 밀기');
+  await field('추가할 운동').selectOption('seated-band-press');
+  await expect(field('함께 필요한 지지물 · 의자').locator('option:checked')).toContainText('의자');
+  await expect(page.locator('.selected-stock').first()).toHaveText('보유 1개 · 저항 합성 A형 약');
+  await field('움직이지 않는 의자에서 앉은 자세 유지').selectOption('yes');
+  const path=field('등받이에 걸리지 않는 등 뒤 밴드 경로');
+  await path.selectOption('no');
+  await field('양손 잡기와 앞으로 밀 공간').selectOption('yes');
+  for(const [name,value] of Object.entries({'세트':'2','세트당 반복':'6','세트 사이 휴식 (초)':'60','강도·척도':'노력 0~10 중 3',
+    '부하 또는 현장 부하 결정 방법':'확인한 평밴드 한 장 사용','준비·전환·휴식 포함 총시간 (분)':'5'}))await field(name).fill(value);
+  await noOverflow(page);
+  await panel(page,'work','검토·확정');
+  await click('현재 계획 재검토');
+  await expect(page.getByText(/수행 불가 · 등받이/).first()).toBeVisible();
+  await page.getByRole('button',{name:/앉은 밴드 가슴 밀기 수행 조건 수정/}).click();
+  await expect(path).toBeFocused();
+  await path.selectOption('yes');
+  await page.locator('.allocation-fields').screenshot({path:info.outputPath('conditions.png')});
+  await panel(page,'work','검토·확정');
+  await click('현재 계획 재검토');
+  await field('계획 확인자').fill('합성 확인자');
+  await page.getByRole('checkbox',{name:/실행량·제한·부하/}).check();
+  await click('회원용 계획 확정');
+  await expect(page.locator('.member-output')).toContainText('함께 사용 의자');
+  await expect(page.locator('.member-output')).toContainText('총 5분');
+  await noOverflow(page);
+  const file=page.waitForEvent('download');await click('PDF 파일 받기');
+  await (await file).saveAs(info.outputPath('seated.pdf'));
+  await checkPrintSource(page,info.outputPath('seated.pdf'));
 });

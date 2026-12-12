@@ -18,3 +18,8 @@
 .inventory-row>button>span:last-child {white-space:nowrap}
 .inventory-row>button>span:first-child {word-break:keep-all}
 .inventory-row,.inventory-body,.inventory-tabs {scroll-margin-top:100px}
+
+.allocation-fields {scroll-margin-block:90px 30px}
+.allocation-fields strong {display:block;margin:6px 0 12px;line-height:1.5;word-break:keep-all}
+.studio-workspace .alternative-card p {white-space:pre-line;word-break:keep-all;overflow-wrap:anywhere;font-size:14px;line-height:1.65}
+.allocation-fields .selected-stock {display:block;line-height:1.55;overflow-wrap:anywhere;margin:-3px 0 10px}

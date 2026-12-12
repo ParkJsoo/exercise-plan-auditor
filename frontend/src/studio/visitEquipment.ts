@@ -1,3 +1,4 @@
+import { everyday, inventoryHint } from './everyday';
 import { loan, noAnchor, placeAt, placeIssue, stockIssues, type StockIssue } from './inventory';
 import { validDate } from './dates';
 import type { VisitAction, VisitDraft } from './visitModel';
@@ -26,8 +27,9 @@ export function visitDependencies(draft: VisitDraft, action: VisitAction) {
 }
 export function visitStockIssues(draft: VisitDraft, action: VisitAction, today: string): StockIssue[] {
   const {book,place} = context(draft,action);
-  const cardId = action.title.trim()==='밴드 로우' ? 'band-row' : action.title.trim()==='벽 밀기' ? 'wall-push' : action.cardId;
+  const cardId = everyday(action.cardId,action.title)?.id ?? (action.title.trim()==='밴드 로우' ? 'band-row' : action.title.trim()==='벽 밀기' ? 'wall-push' : action.cardId);
   if (!book) {
+    if (everyday(cardId)) return [{status:'unknown',message:inventoryHint}];
     if (action.allocation || action.placeId) return [{status:'unknown',message:'장소별 장비를 다시 확인하세요.'}];
     return cardId==='band-row' && noAnchor(draft.member.tools?.bandAnchor)
       ? [{status:'conflict',message:'밴드 로우에 필요한 고정점이 없습니다.'}] : [];

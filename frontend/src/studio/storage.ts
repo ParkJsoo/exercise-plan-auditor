@@ -76,6 +76,7 @@ const goal = enumeration("fitness", "body_composition", "strength", "hypertrophy
 const kind = enumeration("resistance", "aerobic", "mobility");
 const fact = object({ status, value: text, source: text, confirmedAt: short });
 const toolSettings = optional(object({
+  flatGrade: optional(short), tubeGrade: optional(short),
   bandGrade: optional(short), bandAnchor: optional(short), stepCm: optional(amount),
   stepSupport: optional(short), ballKg: optional(amount), barKg: optional(amount),
 }));
@@ -101,7 +102,8 @@ const trainingProfile = object({
 });
 const specification = { equipment: short, tools: toolSettings, kg: optional(amount), detail: optional(short) };
 const requirement = object({ ...specification, itemId: short, quantity: amount });
-const allocation = optional(object({primary: optional(requirement), support: optional(requirement)}));
+const conditions = optional(object({cardId:short, checks:array(enumeration('unknown','yes','no'), 10), grip:optional(short)}));
+const allocation = optional(object({conditions, primary: optional(requirement), support: optional(requirement)}));
 const item = object({ ...specification, id: short, count: amount, preferred: optional(boolean),
   access: enumeration("available","received","pending","absent","unknown"), start: optional(short), end: optional(short) });
 const book = object({ places: array(object({id: short, name: short, complete: boolean, items: array(item, 200)}), 30), weekly: array(short, 7) });
@@ -118,7 +120,7 @@ const member = object({
   daysPerWeek: amount, minutes: amount, health: fact, restrictions: fact, information: fact, rehab: nullable(rehab), trainingProfile: optional(trainingProfile),
 });
 const exercise = object({
-  allocation,
+  blockMinutes: optional(amount), allocation,
   tools: toolSettings,
   id: short, cardId: short, name: short, purpose: text, kind, equipment: short,
   sets: amount, reps: amount, minutes: amount, restSeconds: amount,

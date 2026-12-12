@@ -282,3 +282,38 @@ test('장비 대안 조회에서 대여 기간을 직접 지정하고 마지막 
   expect(offer.changed).toContain('실천 기간 변경');
   expect(proposeVisitAlternatives(d,old.id,{...request,useUntil:addDays(end,1)})).toEqual([]);
 });
+
+test('생활 운동 · 앉은 가슴 밀기는 같은 장소의 대여 의자 기간까지 확인하고 현장 확인·합의를 다시 받는다',async()=>{
+  const {stock}=await import('../src/studio/inventory');
+  const {seoulDate,addDays}=await import('../src/studio/model');
+  const d=adult(),start=seoulDate(),end=addDays(start,2);
+  const chair={...stock('의자'),count:1,access:'received' as const,start,end};
+  d.member.inventory={weekly:[],places:[{id:'home',name:'실내',complete:true,items:[{...stock('평밴드',{flatGrade:'A'}),count:1}]},
+    {id:'office',name:'사무실',complete:true,items:[chair]}]};
+  const old={...walk(d),cardId:'wall-push',title:'벽 밀기',purpose:'상체 밀기',backup:null};
+  d.actions=[old];
+  const offers=(until:string)=>proposeVisitAlternatives(d,old.id,{objective:'equipment',equipment:'평밴드',useFrom:start,useUntil:until});
+  expect(offers(end)).toEqual([]);
+  d.member.inventory.places[1].items=[];
+  d.member.inventory.places[0].items.push(chair);
+  expect(offers(addDays(end,1))).toEqual([]);
+  const offer=offers(end)[0];
+  expect(offer.action).toMatchObject({status:'candidate',fieldCheck:'',amount:'',useUntil:end,allocation:{support:{equipment:'의자',quantity:1}}});
+  const changed=applyVisitAlternative(d,offer);
+  const a=changed.actions[0];
+  Object.assign(a,{status:'selected',amount:'1세트 4회',minutes:3,intensity:'노력 0~10 중 3',rest:'필요시 중단',fieldCheck:'현장 반응 확인',when:'내일 오전',alternative:'의자 반납 후 보류',backup:null});
+  expect(blocking(changed).some(f=>f.detail.includes('등 뒤'))).toBe(true);
+  a.allocation!.conditions={cardId:a.cardId,checks:['yes','yes','yes']};
+  expect(blocking(changed)).toEqual([]);
+  const updated=editVisit(changed,next=>{next.member.inventory!.places[0].items[1].access='absent';});
+  expect(updated.actions[0]).toMatchObject({status:'candidate',fieldCheck:''});
+});
+
+test('생활 운동 · 수기로 띄어쓰기를 바꾼 물병 컬에도 두 병과 수행 조건이 필요하다',async()=>{
+  const {stock,requirement}=await import('../src/studio/inventory');
+  const d=adult(),item={...stock('물병'),kg:0.4,count:1};
+  d.member.inventory={weekly:[],places:[{id:'home',name:'실내',items:[item],complete:true}]};
+  d.actions=[{...walk(d),title:'양손  물병 컬',cardId:'',amount:'1세트 4회',equipment:'물병',backup:null,allocation:{primary:requirement(item,1)}}];
+  expect(blocking(d).some(f=>f.detail.includes('2개'))).toBe(true);
+  expect(blocking(d).some(f=>f.detail.includes('수행 조건'))).toBe(true);
+});

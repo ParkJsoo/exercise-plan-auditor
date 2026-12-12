@@ -1,3 +1,4 @@
+import { everyday, everydayCards, inventoryHint, timingHint } from './everyday';
 import { AllocationFields, PlaceSelect } from './InventoryEditor';
 import { allocationLabel, placeAt } from './inventory';
 import { assignStock, sessionEnvironment } from './sessionEquipment';
@@ -40,7 +41,30 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
     if (selected) onSelect(selected.id);
     onEdit(p => { const s = p.sessions.find(s => s.id === selected?.id); if (s) Object.assign(s, patch); });
   };
-  const changeExercise = (id: string, patch: Partial<Exercise>) => onEdit(p => { const e = p.sessions.flatMap(s => s.exercises).find(e => e.id === id); if (e) Object.assign(e, patch); });
+  const addExercise = (id:string) => {
+    if (!selected || !id) return;
+    const exercises = [...selected.exercises];
+    const item = newExercise(id);
+    const cool = exercises.findIndex(e=>e.cardId==='cool-down');
+    if (everyday(id) && cool >= 0) exercises.splice(cool,0,item);
+    else exercises.push(item);
+    changeSession({exercises});
+    if (everyday(id)) requestAnimationFrame(()=>{
+      const details = editor.current?.querySelector<HTMLDetailsElement>(`[data-exercise-id="${CSS.escape(item.id)}"]`);
+      if (details) {
+        details.open=true;
+        details.focus({preventScroll:true});
+        details.scrollIntoView({block:'start'});
+      }
+    });
+  };
+  const changeExercise = (id: string, patch: Partial<Exercise>) => onEdit(p => { const e = p.sessions.flatMap(s => s.exercises).find(e => e.id === id); if (!e) return;
+    if (everyday(e.cardId,e.name)) {
+      if ('sets' in patch || 'reps' in patch || 'restSeconds' in patch || 'kind' in patch || 'equipment' in patch ||
+          'tools' in patch || 'name' in patch || ('allocation' in patch && patch.allocation?.conditions===undefined)) e.blockMinutes=null;
+      if (e.allocation && ('kind' in patch || 'tools' in patch || 'name' in patch)) e.allocation.conditions=undefined;
+    }
+    Object.assign(e, patch); });
   function changeKind(exercise: Exercise, kind: Exercise['kind']) {
     const usesDefault = !rehab && !exercise.sourceQuote.trim() && exercise.load === defaultExerciseLoad(exercise.kind);
     changeExercise(exercise.id, { kind, load: usesDefault ? defaultExerciseLoad(kind) : exercise.load });
@@ -68,7 +92,7 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
     {selected && <section className="session-editor" tabIndex={-1} aria-label="선택 세션 편집"><div className="section-top"><h3>{selected.title}</h3><div className="button-row"><button onClick={() => onAlternative('session', selected)}>세션 대안</button><button onClick={() => onAlternative('week', selected)}>주간 대안</button></div></div>
       <div className="field-pair"><Field label="세션 날짜" type="date" value={selected.date} onChange={date => changeSession({ date })} /><Field label="세션 이름" value={selected.title} onChange={title => changeSession({ title })} /></div>
       {book && <PlaceSelect book={book} label="회차 운동 장소" value={selected.placeId} onChange={placeId=>changeSession({placeId})} />}
-      <p className="muted">{timeLabel(selected)} · 저항운동은 반복당 3초 가정, 세트 사이 휴식과 운동 간 전환 30초를 포함합니다. 실제 속도는 현장에서 확인하세요.</p>
+      <p className="muted">{timeLabel(selected)} · {selected.exercises.some(e=>everyday(e.cardId,e.name)) ? timingHint : '저항운동은 반복당 3초 가정, 세트 사이 휴식과 운동 간 전환 30초를 포함합니다.'} 실제 속도는 현장에서 확인하세요.</p>
       {selected.exercises.map((exercise, index) => <details className="exercise-card" tabIndex={-1} data-exercise-id={exercise.id} key={exercise.id} open={index === 0}>
         <summary><span className="exercise-index">{index + 1}</span><span><strong>{exercise.name || '운동 이름 확인 필요'}</strong><small>{exercise.kind === 'resistance' ? `${exercise.sets ?? '?'}세트 × ${exercise.reps ?? '?'}회` : `${exercise.minutes ?? '?'}분`} · {exercise.intensity || '강도 확인 필요'}</small>
           {(allocationLabel(exercise.allocation) || setupLabel(exercise.equipment, exercise.tools)) && <small>{allocationLabel(exercise.allocation) || setupLabel(exercise.equipment, exercise.tools)}</small>}</span></summary>
@@ -76,13 +100,16 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
           <div className="field-pair"><Field {...exerciseInput(exercise.id, 'name')} value={exercise.name} onChange={name => changeExercise(exercise.id, { name, cardId: 'custom' })} /><label className="studio-field"><span>운동 종류</span><select aria-label="운동 종류" value={exercise.kind} onChange={e => changeKind(exercise, e.target.value as Exercise['kind'])}><option value="resistance">저항운동</option><option value="aerobic">유산소</option><option value="mobility">가동성·준비·정리</option></select></label></div>
           <Field {...exerciseInput(exercise.id, 'purpose')} value={exercise.purpose} onChange={purpose => changeExercise(exercise.id, { purpose })} />
           <div className="field-triple">{exercise.kind === 'resistance' ? <><Field {...exerciseInput(exercise.id, 'sets')} type="number" min={1} value={exercise.sets} onChange={v => changeExercise(exercise.id, { sets: v === '' ? null : Number(v) })} /><Field {...exerciseInput(exercise.id, 'reps')} type="number" min={1} value={exercise.reps} onChange={v => changeExercise(exercise.id, { reps: v === '' ? null : Number(v) })} /></> : <Field {...exerciseInput(exercise.id, 'minutes')} type="number" min={0} value={exercise.minutes} onChange={v => changeExercise(exercise.id, { minutes: v === '' ? null : Number(v) })} />}<Field {...exerciseInput(exercise.id, 'restSeconds')} type="number" min={0} value={exercise.restSeconds} onChange={v => changeExercise(exercise.id, { restSeconds: v === '' ? null : Number(v) })} /></div>
+          {everyday(exercise.cardId,exercise.name) && !book && <p className="scope-note">{inventoryHint}</p>}
           <Field {...exerciseInput(exercise.id, 'equipment')} value={exercise.equipment} onChange={equipment => changeExercise(exercise.id, { equipment, tools: undefined, allocation: undefined })} />
           {place && <AllocationFields place={place} date={selected.date} equipment={exercise.equipment} value={exercise.allocation}
-            cardId={exercise.cardId} inputId={key=>exerciseInputId(exercise.id,key)}
+            cardId={everyday(exercise.cardId,exercise.name)?.id ?? exercise.cardId} inputId={key=>exerciseInputId(exercise.id,key)}
             onChange={(allocation,changed)=>changeExercise(exercise.id,{allocation,
               ...(changed && allocation.primary && !rehab && !exercise.sourceQuote.trim() ? {tools:allocation.primary.tools} : {})})} />}
           <ToolFields equipment={exercise.equipment} tools={exercise.tools} idFor={key => exerciseInputId(exercise.id, key)}
             onChange={tools => changeExercise(exercise.id, { tools })} />
+          {everyday(exercise.cardId,exercise.name) && <Field {...exerciseInput(exercise.id,'blockMinutes')} type="number" step="any" min={0}
+            value={exercise.blockMinutes ?? null} onChange={v=>changeExercise(exercise.id,{blockMinutes:v===''?null:Number(v)})} />}
           <Field {...exerciseInput(exercise.id, 'intensity')} value={exercise.intensity} onChange={intensity => changeExercise(exercise.id, { intensity })} />
           <Field {...exerciseInput(exercise.id, 'load')} value={exercise.load} onChange={load => changeExercise(exercise.id, { load })} />
           <Field {...exerciseInput(exercise.id, 'instructions')} value={exercise.instructions} onChange={instructions => changeExercise(exercise.id, { instructions })} />
@@ -91,7 +118,7 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
           <div className="button-row"><button onClick={() => onAlternative('exercise', selected, exercise)}>운동 대안 비교</button><button className="danger-quiet" onClick={() => changeSession({ exercises: selected.exercises.filter(e => e.id !== exercise.id) })}>이 운동 삭제</button></div>
         </div>
       </details>)}
-      <label className="studio-field"><span>추가할 운동</span><select aria-label="추가할 운동" defaultValue="" onChange={e => { if (e.target.value) changeSession({ exercises: [...selected.exercises, newExercise(e.target.value)] }); e.target.value = ''; }}><option value="">운동 선택…</option>{CARDS.map(c => <option value={c.id} key={c.id}>{c.name}</option>)}<option value="custom">직접 작성</option></select></label>
+      <label className="studio-field"><span>추가할 운동</span><select aria-label="추가할 운동" defaultValue="" onChange={e => { addExercise(e.target.value); e.target.value = ''; }}><option value="">운동 선택…</option>{CARDS.filter(c=>!everyday(c.id)).map(c => <option value={c.id} key={c.id}>{c.name}</option>)}{!rehab && member.goal!=='rehab' && <optgroup label="일반·생활 운동 · 장소별 장비 필요">{everydayCards.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</optgroup>}<option value="custom">직접 작성</option></select></label>
       <button className="danger-quiet" onClick={() => { onEdit(p => { p.sessions = p.sessions.filter(s => s.id !== selected.id); }); onSelect(''); }}>이 세션 삭제 / 휴식으로 변경</button>
     </section>}
     <section className="period-notes" tabIndex={-1}><h3>기간 목표와 재검토</h3><Field label="다음 확인 시점" type="date" value={plan.checkpoint} onChange={checkpoint => onEdit(p => { p.checkpoint = checkpoint; })} /><Field label="진도 변경 조건" value={plan.progression} onChange={progression => onEdit(p => { p.progression = progression; })} /><p className="muted">시간이 지났다는 이유로 자동 증량하거나 재활 단계를 올리지 않습니다. 이후 주차도 같은 계획에서 직접 편집합니다.</p></section>

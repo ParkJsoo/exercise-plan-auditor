@@ -1,5 +1,6 @@
+import { comparable, everyday, movementName } from './everyday';
 import { visitPlaceId, visitDependencies, visitStockIssues } from './visitEquipment';
-import { loan, pickStock, placeAt, requirement, allocationLabel } from './inventory';
+import { allocateCard, loan, pickStock, placeAt, requirement, allocationLabel } from './inventory';
 import { sessionEnvironment } from './sessionEquipment';
 import type { Requirement, Allocation } from './inventory';
 import { differentSettings, missingSettings, setupLabel, toolKeys, unresolved } from './tools';
@@ -7,7 +8,7 @@ import { createEntryId } from './entryId';
 import { ambiguousIntensity, blankMember, CARDS, seoulDate, validDate, type Fact, type Member } from './model';
 import type { BodyMeasurement } from './BodyInput';
 
-export const VISIT_POLICY = 'single-visit-2026-12-12.4';
+export const VISIT_POLICY = 'single-visit-2026-12-12.5';
 export type VisitCheckType = 'question' | 'measurement' | 'environment';
 export type VisitAction = {
   backup?: Requirement | null; placeId?: string; allocation?: Allocation; useFrom?: string; useUntil?: string;
@@ -90,9 +91,13 @@ function exerciseGate(draft: VisitDraft): Issue | null {
 function cardSuggestion(draft: VisitDraft, cardId: string, prior?:VisitAction): VisitAction {
   const card = CARDS.find(c => c.id === cardId)!;
   const site = draft.member.inventory && placeAt(draft.member.inventory,visitPlaceId(draft,prior));
-  const item = site && pickStock(site, {date:prior?.useFrom || seoulDate(),until:prior?.useUntil},card.id==='wall-push'?'벽':card.equipment,undefined,card.id);
-  return { ...createVisitAction('exercise'), placeId:visitPlaceId(draft,prior),
-    ...(item ? {allocation:card.id==='wall-push'?{support:requirement(item)}:{primary:requirement(item)},...(loan(item)?{useFrom:prior?.useFrom,useUntil:prior?.useUntil}:{})}:{}), cardId: card.id, title: card.name, purpose: card.purpose, equipment: card.equipment,
+  const period = {date:prior?.useFrom || seoulDate(),until:prior?.useUntil};
+  const item = site && pickStock(site, period,card.id==='wall-push'?'벽':card.equipment,undefined,card.id);
+  const allocation = site && everyday(cardId) ? allocateCard(site,period,cardId) :
+    item && (card.id==='wall-push'?{support:requirement(item)}:{primary:requirement(item)});
+  const borrowed = site?.items.some(i=>loan(i) && (i.id===allocation?.primary?.itemId || i.id===allocation?.support?.itemId));
+  return { ...createVisitAction('exercise'), placeId:visitPlaceId(draft,prior), allocation,
+    ...(borrowed?{useFrom:prior?.useFrom,useUntil:prior?.useUntil}:{}), cardId: card.id, title: card.name, purpose: card.purpose, equipment: card.equipment,
     rationale: `방문 이유 ‘${draft.reason}’에 대해 ${site?.name || draft.place || '현장'}의 장비와 여건을 확인할 후보입니다.`, where: draft.member.inventory ? '' : draft.place,
     method: card.instructions, adjustment: '새로운 불편이나 예상과 다른 반응이 있으면 해당 행동을 멈추고 현장 담당자에게 확인합니다.' };
 }
@@ -137,10 +142,10 @@ function exerciseIssues(draft: VisitDraft, action: VisitAction, today: string): 
   if (unresolved(action.fieldCheck)) issues.push(issue('unknown', '현장에서 실제 확인한 동작·반응과 부하 결정 결과를 기록하세요.'));
   if ([action.amount,action.intensity,action.rest,action.adjustment,action.method,action.when,...(draft.member.inventory ? [] : [action.where]),action.alternative].some(unresolved)) issues.push(issue('unknown', '실행량·강도와 척도·휴식·조절/중단 방법을 확인하세요.'));
   if (ambiguousIntensity(action.intensity)) issues.push(issue('unknown', 'RPE는 사용한 척도 범위, 백분율은 적용 기준을 명시하세요.'));
-  const card = CARDS.find(c => c.id === action.cardId) ??
+  const card = everyday(action.cardId,action.title) ?? CARDS.find(c => c.id === action.cardId) ??
     CARDS.find(c => c.name === action.title.trim() && (draft.member.inventory || toolKeys(c.equipment).length || toolKeys(action.equipment).length));
-  if (card && (action.equipment !== card.equipment || action.title !== card.name)) issues.push(issue('conflict', '연결한 운동 카드의 이름·필요 장비와 행동이 다릅니다. 다른 카드를 선택하거나 직접 작성한 변형으로 분리해 다시 확인하세요.'));
-  if (card?.kind === 'aerobic' || (action.cardId === '' && /\d\s*분/.test(action.amount))) {
+  if (card && (action.equipment !== card.equipment || movementName(action.title) !== movementName(card.name))) issues.push(issue('conflict', '연결한 운동 카드의 이름·필요 장비와 행동이 다릅니다. 다른 카드를 선택하거나 직접 작성한 변형으로 분리해 다시 확인하세요.'));
+  if (card?.kind === 'aerobic' || (!everyday(action.cardId,action.title) && action.cardId === '' && /\d\s*분/.test(action.amount))) {
     const stated = statedMinutes(action.amount);
     if (action.minutes === null || stated === null) issues.push(issue('unknown', '시간 운동의 실행량은 휴식 포함 총시간을 분 단위로 하나만 적고 행동 소요 시간과 일치시켜 주세요.'));
     else if (stated !== action.minutes) issues.push(issue('conflict', '실행량에 적은 총시간이 확인한 행동 소요 시간과 다릅니다.'));
@@ -202,11 +207,12 @@ export function proposeVisitAlternatives(draft: VisitDraft, actionId: string, re
   const candidates: VisitAlternative[] = [];
   const add = (action: VisitAction, changed: string, preserved: string) => {
     const missing = visitStockIssues(draft,action,seoulDate());
-    if (missing.some(p=>p.status==='conflict' || p.target!=='quantity')) return;
+    const movement = everyday(action.cardId);
+    if (missing.some(p=>p.status==='conflict' || (movement ? p.target!=='conditions' && p.target!=='grip' : p.target!=='quantity'))) return;
     // Replacing a candidate or an agreed action never carries forward selection or field approval.
     action.status = 'candidate'; action.fieldCheck = ''; action.holdReason = '';
     candidates.push({ baseKey: visitKey(draft), actionId, title: action.title, changed, preserved,
-      check: '새 실행량·현장 반응과 방문자 선택을 다시 확인하세요. 이전 선택은 자동 적용되지 않습니다.', action });
+      check: (movement ? '수행 조건 확인 · '+movement.checks.join(' / ')+'. ' : '') + '새 실행량·현장 반응과 방문자 선택을 다시 확인하세요. 이전 선택은 자동 적용되지 않습니다.', action });
   };
   const original = CARDS.find(c => c.id === old.cardId);
   if (original && (old.equipment !== original.equipment || old.title !== original.name)) return [];
@@ -222,7 +228,7 @@ export function proposeVisitAlternatives(draft: VisitDraft, actionId: string, re
     add(next, `휴식 포함 ${old.minutes}분 → ${time}분 이내로 변경합니다. 기존 강도·휴식은 재확인합니다.`, `같은 운동·목적·장비·장소: ${old.title}, ${old.purpose}`);
   } else if (request.objective === 'equipment' || request.objective === 'preference') {
     for (const card of CARDS) {
-      if (missingSettings(card.equipment, env.tools).length || card.id === old.cardId || card.purpose !== old.purpose || card.equipment !== '맨몸' && !env.equipment.includes(card.equipment)) continue;
+      if (!comparable(everyday(old.cardId,old.title)?.id ?? old.cardId,card.id) || missingSettings(card.equipment, env.tools).length || card.id === old.cardId || card.purpose !== old.purpose || card.equipment !== '맨몸' && !env.equipment.includes(card.equipment)) continue;
       if (request.objective === 'equipment' && (!request.equipment || card.equipment !== request.equipment)) continue;
       if (request.objective === 'preference' && (!request.cardId || card.id !== request.cardId)) continue;
       const next = cardSuggestion(draft, card.id, base); next.id = old.id; next.when = old.when; next.where = old.where; next.recurrence = old.recurrence;

@@ -113,7 +113,7 @@ export function drawPlan(s:Sheet,h:Handout,p:PlanBook){
   s.y+=12;
   s.paragraph(h.meta,9.5,15,muted);
   s.paragraph('일정 시간대  '+p.timezone,9.5,15,muted);
-  s.paragraph('예상 시간은 반복당 3초, 세트 사이 휴식과 운동 간 전환 30초를 포함합니다.',10,16,muted);
+  s.paragraph(p.timing ?? '예상 시간은 반복당 3초, 세트 사이 휴식과 운동 간 전환 30초를 포함합니다.',10,16,muted);
   const pages=p.sessions.map((session,i)=>{
     const start=s.doc.getPageCount()+1;
     drawSession(s,session,i+1,dayName(session.date),()=>limits(s,p));
