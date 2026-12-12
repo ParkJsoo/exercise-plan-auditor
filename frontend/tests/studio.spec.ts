@@ -33,6 +33,34 @@ async function finish(page: Page) {
   await expect(page.locator('.member-output')).toContainText('전문가 확정');
 }
 
+test('머신을 기종별로 선택해 초안을 만들고, 기존 벽 밀기를 머신 대안으로 교체한다', async ({ page }) => {
+  await fillMember(page);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  const machine = page.getByRole('checkbox', { name: '체스트 프레스 머신', exact: true });
+  await machine.check();
+  await button('초안 구성하기').click();
+  await expect(page.locator('.exercise-card summary').filter({ hasText: '머신 체스트 프레스' })).toHaveCount(1);
+  await expect(page.locator('.exercise-card summary').filter({ hasText: '벽 밀기' })).toHaveCount(0);
+
+  await button('2 케이스·정보 확인').click();
+  await machine.uncheck();
+  await button('초안 구성하기').click();
+  await page.getByText('회원 정보 확인·수정', { exact: true }).click();
+  await machine.check();
+  const wall = page.locator('.exercise-card').filter({ has: page.getByText('벽 밀기', { exact: true }) });
+  await wall.locator('summary').click();
+  await wall.getByRole('button', { name: '운동 대안 비교', exact: true }).click();
+  await field('바꿀 장비 (선택)').selectOption('체스트 프레스 머신');
+  await field('바꾸려는 이유').fill('사용할 수 있는 체스트 프레스 머신으로 교체');
+  await button('대안 찾기').click();
+  const option = page.locator('.alternative-card').filter({ hasText: '벽 밀기 → 머신 체스트 프레스' });
+  await expect(option).toContainText('장비 맨몸 → 체스트 프레스 머신');
+  await option.getByRole('button', { name: '이 대안 적용·재검토', exact: true }).click();
+  await expect(page.locator('.exercise-card summary').filter({ hasText: '머신 체스트 프레스' })).toHaveCount(1);
+  await expect(page.getByText('현재 버전 검토 완료', { exact: true })).toBeVisible();
+});
+
 test('새 케이스: 대안 적용·되돌리기·stale 차단·월 경계·이전 확정본 보존', async ({ page }) => {
   await fillMember(page);
   await page.getByRole('button', { name: '초안 구성하기', exact: true }).click();

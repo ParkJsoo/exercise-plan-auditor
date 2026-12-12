@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { BodyInput, type BodyMeasurement } from './BodyInput';
 import { Field, FactEditor } from './MemberEditor';
-import { CARDS, type Member } from './model';
+import { CARDS, MACHINE_EQUIPMENT, type Member } from './model';
 import {
   applyVisitAlternative, createVisitAction, editVisit, proposeVisitAlternatives, suggestVisitActions,
   setVisitCheckType, VISIT_CHECK_TEMPLATES, type VisitAction, type VisitCheckType, type VisitDraft,
@@ -13,7 +13,7 @@ const panes: Array<[Pane, string]> = [['question', '오늘 질문'], ['facts', '
 const statusNames: Record<VisitAction['status'], string> = { candidate: '논의할 후보', selected: '함께 선택', held: '보류', declined: '미선택' };
 const metricNames: Record<string, string> = { height: '키', weight: '체중', skeletalMuscle: '골격근량', fatMass: '체지방량', fatPercent: '체지방률' };
 const statuses = { confirmed: '확인됨', not_applicable: '해당 없음', unknown: '미확인', conflict: '자료 간 상충' };
-const equipment = ['맨몸', '의자', '매트', '밴드', '덤벨', '머신', '자전거'];
+const equipment = ['맨몸', '의자', '매트', '밴드', '덤벨', '자전거', ...MACHINE_EQUIPMENT, '머신'];
 type Change = (next: (draft: VisitDraft) => void) => void;
 
 function Note({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
@@ -136,7 +136,7 @@ export function VisitEditor({ draft, onChange, onBodyDraftChange, onReview }: {
           <Field label="현재 활동" value={draft.member.activity} onChange={activity => member({ activity }, true)} />
           <Field label="운동 경험·확인한 기능" value={draft.member.experience} onChange={experience => member({ experience }, true)} />
           <Field label="가능한 장소" value={draft.place} onChange={v => field('place', v)} /><Field label="선호·실천이 어려운 점" value={draft.preference} onChange={v => field('preference', v)} />
-          <fieldset className="visit-equipment"><legend>사용 가능한 장비</legend>{equipment.map(eq => <label key={eq}><input type="checkbox" checked={draft.member.equipment.includes(eq)} onChange={e => member({ equipment: e.target.checked ? [...draft.member.equipment, eq] : draft.member.equipment.filter(x => x !== eq) }, true)} />{eq}</label>)}</fieldset>
+          <fieldset className="visit-equipment"><legend>사용 가능한 장비</legend>{equipment.map(eq => <label key={eq}><input type="checkbox" checked={draft.member.equipment.includes(eq)} onChange={e => member({ equipment: e.target.checked ? [...draft.member.equipment, eq] : draft.member.equipment.filter(x => x !== eq) }, true)} />{eq === '머신' ? '머신 (종류 미확인)' : eq}</label>)}</fieldset>
           <FactEditor label="활동·실천 여건" fact={draft.member.information} onChange={information => member({ information })} />
         </details>
         <details><summary>불편·건강 상태와 운동 제한</summary>

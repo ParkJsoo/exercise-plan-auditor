@@ -1,5 +1,5 @@
 import type { Fact, Member, Rehab, TrainingProfile } from './model';
-import { CARDS } from './model';
+import { CARDS, MACHINE_EQUIPMENT } from './model';
 
 export const goals: Record<Member['goal'], string> = {
   fitness: '체력 증진', body_composition: '체성분 관리', strength: '근력', hypertrophy: '근비대', rehab: '확인된 재활 범위',
@@ -27,6 +27,11 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
   const profile = member.trainingProfile ?? { familiarResistanceIds: [], aerobicCardId: null, maxAerobicMinutes: null, maxResistanceSets: null };
   const changeProfile = (patch: Partial<TrainingProfile>) => factual({ trainingProfile: { ...profile, ...patch } });
   const changeRehab = (patch: Partial<Rehab>) => change({ rehab: { ...rehab!, ...patch } });
+  const equipmentOption = (item: string, label = item) => <label key={item}>
+    <input type="checkbox" checked={member.equipment.includes(item)}
+      onChange={event => factual({ equipment: event.target.checked ? [...member.equipment, item] : member.equipment.filter(value => value !== item) })} />
+    {label}
+  </label>;
   return <div className="member-editor">
     <p className="muted">케이스는 질문의 출발점입니다. 회원의 실제 값을 입력하고 출처를 확인하세요. 이름·전화번호는 필요하지 않습니다.</p>
     <label className="studio-field"><span>우선 목표 / 케이스</span><select aria-label="우선 목표 / 케이스" value={member.goal} onChange={e => factual({ goal: e.target.value as Member['goal'] })}>{Object.entries(goals).map(([v, title]) => <option key={v} value={v}>{title}</option>)}</select></label>
@@ -35,7 +40,16 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
     <Field label="회당 가능 시간 (분)" type="number" min={1} max={240} value={member.minutes} onChange={v => factual({ minutes: v === '' ? null : Number(v) })} />
     <Field label="운동 경험·수행 가능한 동작" value={member.experience} onChange={experience => factual({ experience })} />
     <Field label="현재 활동·확인한 기능" value={member.activity} onChange={activity => factual({ activity })} />
-    <fieldset className="equipment-options"><legend>사용 가능한 장비</legend>{['맨몸', '의자', '매트', '밴드', '덤벨', '머신', '자전거'].map(item => <label key={item}><input type="checkbox" checked={member.equipment.includes(item)} onChange={e => factual({ equipment: e.target.checked ? [...member.equipment, item] : member.equipment.filter(x => x !== item) })} />{item}</label>)}</fieldset>
+    <fieldset className="equipment-options">
+      <legend>사용 가능한 도구와 유산소 장비</legend>
+      {['맨몸', '의자', '매트', '밴드', '덤벨', '자전거'].map(item => equipmentOption(item))}
+    </fieldset>
+    <fieldset className="equipment-options">
+      <legend>사용 가능한 저항운동 머신</legend>
+      {MACHINE_EQUIPMENT.map(item => equipmentOption(item))}
+      {equipmentOption('머신', '머신 (종류 미확인)')}
+    </fieldset>
+    <p className="muted">일반 초안에는 선택한 기종만 반영합니다. 기종을 모르면 확인한 다른 장비로 초안을 만들 수 있습니다.</p>
     {!rehab && member.goal !== 'rehab' && <details className="fact-field">
       <summary>확인한 동작과 시작 분량 (선택)</summary>
       <p className="muted">확인한 항목만 고르세요. 기본 정보·환경에 출처와 확인일을 기록해 확인하면 일반 계획에 반영됩니다. 자유 문장과 연령만으로 수행량을 추정하지 않습니다.</p>

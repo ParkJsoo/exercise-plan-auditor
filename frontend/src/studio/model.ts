@@ -61,6 +61,17 @@ export type FinalizedPlan = {
   id: string; confirmedAt: string; confirmedBy: string; member: Member; plan: Plan; review: Review; bodyRevision: number;
 };
 export type Card = { id: string; name: string; purpose: string; kind: Kind; equipment: string; instructions: string };
+const machineCards = {
+  legPress: { id: "machine-leg-press", name: "머신 레그 프레스", purpose: "하체 밀기", kind: "resistance",
+    equipment: "레그 프레스 머신", instructions: "좌석과 발판 위치를 맞추고 등을 지지한 상태에서 담당자가 확인한 범위로 발판을 밀어냅니다." },
+  hipThrust: { id: "machine-hip-thrust", name: "머신 힙 쓰러스트", purpose: "엉덩관절 펴기", kind: "resistance",
+    equipment: "힙 쓰러스트 머신", instructions: "기구에 맞게 골반 패드와 발 위치를 조절하고 확인한 범위에서 엉덩관절을 펴는 동작을 연습합니다." },
+  chestPress: { id: "machine-chest-press", name: "머신 체스트 프레스", purpose: "상체 밀기", kind: "resistance",
+    equipment: "체스트 프레스 머신", instructions: "좌석과 손잡이 위치를 맞추고 등을 지지한 상태에서 확인한 범위로 손잡이를 밀어냅니다." },
+  seatedRow: { id: "machine-seated-row", name: "머신 시티드 로우", purpose: "상체 당기기", kind: "resistance",
+    equipment: "시티드 로우 머신", instructions: "좌석과 몸통 지지 위치를 맞추고 몸통을 유지한 채 확인한 범위로 손잡이를 당깁니다." },
+} satisfies Record<string, Card>;
+export const MACHINE_EQUIPMENT = Object.values(machineCards).map(card => card.equipment);
 export const CARDS: Card[] = [
   { id: "squat", name: "맨몸 스쿼트", purpose: "하체 밀기", kind: "resistance", equipment: "맨몸", instructions: "발을 안정적으로 지지하고 전문가가 확인한 편안한 범위에서 앉았다 일어납니다." },
   { id: "chair-squat", name: "의자 앉았다 일어나기", purpose: "하체 밀기", kind: "resistance", equipment: "의자", instructions: "움직이지 않는 의자를 사용해 앉았다 일어납니다. 지지와 가동 범위를 현장에서 확인합니다." },
@@ -77,6 +88,7 @@ export const CARDS: Card[] = [
   { id: "cycle", name: "고정식 자전거", purpose: "유산소 활동", kind: "aerobic", equipment: "자전거", instructions: "안장 위치를 맞추고 가벼운 저항으로 시작하여 호흡과 불편 여부를 확인합니다." },
   { id: "warm-up", name: "준비 움직임", purpose: "준비", kind: "mobility", equipment: "맨몸", instructions: "본운동 동작을 편안한 범위와 낮은 노력으로 연습합니다." },
   { id: "cool-down", name: "정리 움직임", purpose: "정리", kind: "mobility", equipment: "맨몸", instructions: "활동 속도를 낮추고 호흡과 불편 여부를 확인합니다." },
+  ...Object.values(machineCards),
 ];
 const clone = <T>(value: T): T => structuredClone(value);
 export const blankFact = (): Fact => ({ status: "unknown", value: "", source: "", confirmedAt: "" });
@@ -216,12 +228,18 @@ export function generatePlan(member: Member, startDate: string, weeks = 4): Plan
         }
         session.exercises = session.exercises.map(exercise => ({ ...exercise, id: createEntryId() }));
       } else {
-        const main = [day % 2 ? "bridge" : member.equipment.includes("덤벨") ? "goblet-squat" : member.equipment.includes("의자") ? "chair-squat" : "squat", "wall-push",
-          member.equipment.includes("밴드") ? "band-row" : member.equipment.includes("덤벨") ? "dumbbell-row" : "bird-dog"];
+        const squat = member.equipment.includes("덤벨") ? "goblet-squat" : member.equipment.includes("의자") ? "chair-squat" : "squat";
+        const pull = member.equipment.includes("밴드") ? "band-row" : member.equipment.includes("덤벨") ? "dumbbell-row" : "bird-dog";
+        const main: [Card, string][] = [
+          day % 2 ? [machineCards.hipThrust, "bridge"] : [machineCards.legPress, squat],
+          [machineCards.chestPress, "wall-push"],
+          [machineCards.seatedRow, pull],
+        ];
         const warm = makeExercise("warm-up"); warm.minutes = 3;
         const cool = makeExercise("cool-down"); cool.minutes = 2;
-        const resistance = main.map(fallbackId => {
-          const exercise = makeExercise(familiarResistance(member, fallbackId, day, profile));
+        const resistance = main.map(([machine, fallbackId]) => {
+          const availableId = equipmentAvailable(member, machine.equipment) ? machine.id : fallbackId;
+          const exercise = makeExercise(familiarResistance(member, availableId, day, profile));
           exercise.reps = member.goal === "strength" ? 6 : member.goal === "hypertrophy" ? 10 : 8;
           exercise.sets = Math.min(exercise.sets!, profile?.maxResistanceSets ?? exercise.sets!);
           return exercise;

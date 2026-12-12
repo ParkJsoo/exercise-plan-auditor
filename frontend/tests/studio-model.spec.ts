@@ -49,6 +49,29 @@ test("완전한 성인 입력의 목표별 초안은 확인한 시간·횟수·�
   expect(() => generatePlan({ ...member(), minutes: 2 }, "2026-12-11", 1)).toThrow("후보가 없습니다");
 });
 
+test("선택한 머신만 같은 운동 목적에 사용하고, 다른 목적은 가용 장비와 확인 동작으로 구성한다", () => {
+  const user: Member = { ...member(), equipment: ["머신", "체스트 프레스 머신", "레그 프레스 머신", "덤벨"] };
+  const date = "2026-12-11";
+  const machinePlan = generatePlan(user, date, 1);
+  const ids = (session: Session) => session.exercises.filter(exercise => exercise.kind === "resistance").map(exercise => exercise.cardId);
+  expect(ids(machinePlan.sessions[0])).toEqual(["machine-leg-press", "machine-chest-press", "dumbbell-row"]);
+  expect(ids(machinePlan.sessions[1])).toEqual(["bridge", "machine-chest-press", "dumbbell-row"]);
+  expect(blockers(user, machinePlan)).toEqual([]);
+
+  const legacy = generatePlan({ ...user, equipment: ["머신"] }, date, 1);
+  expect(ids(legacy.sessions[0])).toEqual(["squat", "wall-push", "bird-dog"]);
+  const familiar = generatePlan({ ...user, trainingProfile: {
+    familiarResistanceIds: ["goblet-squat"], aerobicCardId: null, maxAerobicMinutes: null, maxResistanceSets: null,
+  } }, date, 1);
+  expect(ids(familiar.sessions[0])).toEqual(["goblet-squat", "machine-chest-press", "dumbbell-row"]);
+});
+
+test("재활 입력이 있으면 일반 목표에서도 가용 머신을 허용표 밖에 추가하지 않는다", () => {
+  const user = { ...rehabMember(), goal: "fitness" as const, equipment: ["레그 프레스 머신", "시티드 로우 머신", "의자"] };
+  const plan = generatePlan(user, "2026-12-11", 1);
+  expect(plan.sessions.flatMap(session => session.exercises.map(exercise => exercise.cardId))).toEqual(["squat", "chair-squat", "squat"]);
+});
+
 test("회원 사실을 케이스의 기본값으로 확인 처리하지 않는다", () => {
   const user = blankMember();
   expect(user.information.status).toBe("unknown");

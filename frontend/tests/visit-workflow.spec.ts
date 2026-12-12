@@ -6,6 +6,19 @@ async function begin(page:Page){await page.goto('/');await page.getByRole('butto
 async function intro(page:Page){await field(page,'방문 이유').fill('합성 상담: 여건 확인'); await field(page,'오늘 해결할 질문').fill('어떤 점부터 확인하면 될까요?');}
 async function notes(page:Page){await pane(page,'검토 준비'); await field(page,'오늘 상담의 요점').fill('무리 없이 시작할 여건부터 함께 확인했습니다.');await field(page,'안내문에 담을 확인 사실·출처 (선택)').fill('오늘 대화에서 확인한 내용: 집에서 시작하기를 선호합니다.');await field(page,'먼저 확인하거나 다시 상담할 내용').fill('운동을 시작하기 전 담당자가 허용한 범위를 확인하세요.');await field(page,'방문자가 말한 내용·질문 기회 기록').fill('방문자가 첫 단계와 남은 질문을 자신의 말로 설명했습니다.');await field(page,'확인 상담자').fill('합성 상담자');}
 async function finish(page:Page){await by(page,'현재 상담 내용 검토').click();await expect(page.getByLabel('방문자용 안내문 미리보기')).toContainText('미확정 초안');await page.getByRole('checkbox',{name:/상담자로서 요점/}).check();await by(page,'방문자 안내문 확정').click();await expect(page.getByLabel('방문자용 확정 안내문',{exact:true})).toBeVisible();}
+
+test('상담 운동 카드가 요구하는 머신 기종을 실천 여건에서 지정할 수 있다', async ({ page }) => {
+  await begin(page);
+  await pane(page, '정보·측정');
+  await page.getByText('활동·경험·실천 여건', { exact: true }).click();
+  await page.getByRole('checkbox', { name: '체스트 프레스 머신', exact: true }).check();
+  await pane(page, '행동 선택');
+  await by(page, '운동 행동 직접 추가').click();
+  await field(page, '비교할 운동 카드').selectOption('machine-chest-press');
+  await expect(field(page, '필요 장비')).toHaveValue('체스트 프레스 머신');
+  await expect(field(page, '선택 상태')).toHaveValue('candidate');
+});
+
 for(const width of [390,768,1360])test(`${width}px 상담: 행동 일부 선택·보류→안내문→전달 확인`,async({page})=>{
   await page.setViewportSize({width,height:900});await begin(page);await intro(page);await pane(page,'행동 선택');await by(page,'현재 정보로 후보 제안').click();
   const check=page.getByRole('article',{name:'행동 1 편집'});await check.getByLabel('선택 상태').selectOption('selected');
