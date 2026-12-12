@@ -363,3 +363,46 @@ for (const width of [390,768]) test(width+'px 생활 운동 · 앉은 밀기의 
   await (await file).saveAs(info.outputPath('seated.pdf'));
   await checkPrintSource(page,info.outputPath('seated.pdf'));
 });
+
+for(const width of [390,768]) test(width+'px 좌우 운동 · 빠진 유지 시간으로 이동해 수정하고 합산한다',async({page},info)=>{
+  await page.setViewportSize({width,height:900});
+  await member(page,'new');
+  const f=(name:string)=>page.getByLabel(name,{exact:true});
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  await f('계획 기간 (주)').fill('1');
+  await panel(page,'setup','회원 정보');
+  await click('장소별 장비 관리 시작');
+  await f('운동 장소 이름').fill('집');
+  await page.getByRole('button',{name:/1\. 의자/}).click();
+  await f('보유 수량 (개)').fill('1');
+  await f('확인 상태 · 기본 정보·환경').selectOption('confirmed');
+  await panel(page,'setup','계획 준비');
+  await click('직접 계획 작성');await click('+ 세션 추가');
+  await f('세션 이름').fill('앉아서 무릎 펴기');
+  await f('추가할 운동').selectOption('seated-knee');
+  await f('수행 방식').selectOption('leftFirst');
+  for(const [label,value] of Object.entries({'왼쪽 세트':2,'왼쪽 세트당 반복':8,'왼쪽 매번 유지 (초)':2,
+    '오른쪽 세트':1,'오른쪽 세트당 반복':6,'1회 동작 시간 (유지 제외, 초)':3,'같은 쪽 세트 사이 휴식 (초)':30,
+    '준비·이동·좌우 전환 합계 (초)':15,'추가 보조 시간 합계 (초)':0})) await f(label).fill(String(value));
+  for(const label of ['안정된 의자에서 앉은 자세 유지','다리를 뻗을 앞쪽 공간','추가 중량 없이 수행']) await f(label).selectOption('yes');
+  await f('강도·척도').fill('노력 0~10 중 3');
+  await f('부하 또는 현장 부하 결정 방법').fill('추가 무게 없이');
+  await expect(page.locator('.plan-metrics')).toContainText('합계 계산 대기');
+  await noOverflow(page);await panel(page,'work','검토·확정');await click('현재 계획 재검토');
+  await page.getByRole('button',{name:/앉은 무릎 펴기 오른쪽 실행량 수정/}).click();
+  const hold=f('오른쪽 매번 유지 (초)');
+  await expect(hold).toBeFocused();await hold.fill('0');
+  await expect(page.locator('.side-result')).toContainText('총 2분 23초 · 22회');
+  await expect(page.locator('.plan-metrics')).toContainText('2분 23초');
+  await noOverflow(page);
+  await page.locator('.side-dose').screenshot({path:info.outputPath('sides.png')});
+  await panel(page,'work','검토·확정');await click('현재 계획 재검토');
+  await f('계획 확인자').fill('합성 확인자');
+  await page.getByRole('checkbox',{name:/실행량·제한·부하/}).check();
+  await click('회원용 계획 확정');
+  await expect(page.locator('.member-output')).toContainText('오른쪽 1세트 × 6회');
+  await noOverflow(page);
+  const file=page.waitForEvent('download');await click('PDF 파일 받기');
+  await (await file).saveAs(info.outputPath('knee.pdf'));
+  await checkPrintSource(page,info.outputPath('knee.pdf'));
+});

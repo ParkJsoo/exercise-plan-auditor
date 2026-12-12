@@ -1,4 +1,4 @@
-import { everyday } from './everyday';
+import { everyday, supportFor } from './everyday';
 import { createEntryId } from './entryId';
 import { differentSettings, missingSettings, settingsFor, setupLabel, unresolved, type ToolSettings } from './tools';
 import { validDate } from './dates';
@@ -14,8 +14,8 @@ export type Inventory = { places: Place[]; weekly: string[] };
 // Capture the requested specification independently of later changes to the stock list.
 export type Requirement = Pick<Stock, 'equipment' | 'tools' | 'kg' | 'detail'> & { itemId: string; quantity: number | null };
 type Check = 'unknown'|'yes'|'no';
-export type Allocation = { conditions?: {cardId:string; checks:Check[]; grip?:string}; primary?: Requirement; support?: Requirement };
-export type StockIssue = { status: 'unknown' | 'conflict'; message: string; target?: 'conditions'|'grip'|'allocation'|'support'|'quantity'|'supportQuantity' };
+export type Allocation = { other?: Requirement; conditions?: {cardId:string; checks:Check[]; grip?:string}; primary?: Requirement; support?: Requirement };
+export type StockIssue = { status: 'unknown' | 'conflict'; message: string; target?: 'other'|'conditions'|'grip'|'allocation'|'support'|'quantity'|'supportQuantity' };
 type Window = { date: string; until?: string };
 export const perUnit = (name: string) => ['덤벨', '케틀벨', '물병'].includes(name);
 export function stock(equipment: string, tools?: ToolSettings): Stock {
@@ -70,8 +70,8 @@ export function spec(item: Pick<Stock,'equipment'|'kg'|'detail'|'tools'>) {
   return [setupLabel(item.equipment, item.tools), perUnit(item.equipment) && item.kg ? '개당 ' + item.kg + ' kg' : '', item.detail].filter(Boolean).join(' · ');
 }
 export function allocationLabel(use?: Allocation) {
-  const label = [use?.primary, use?.support].map((r,i) => r && [
-    i ? '함께 사용 ' + r.equipment : '', spec(r), r.quantity != null ? r.quantity + '개' : '',
+  const label = [use?.primary, use?.support, use?.other].map((r,i) => r && [
+    i===1 ? '함께 사용 ' + r.equipment : use?.other ? (i===0?'왼팔':'오른팔') : '', spec(r), r.quantity != null ? r.quantity + (r.equipment==='벽' && use?.conditions?.cardId==='front-wall-raise' ? '면' : '개') : '',
   ].filter(Boolean).join(' · ')).filter(Boolean).join(' / ');
   const grip = use?.conditions?.cardId==='flat-pull-apart' && use.conditions.grip;
   return grip ? label + ' · 손 간격 ' + grip : label;
@@ -79,7 +79,8 @@ export function allocationLabel(use?: Allocation) {
 export function allocateCard(place: Place, period: Window, cardId: string): Allocation {
   const card = everyday(cardId)!;
   const primary = pickStock(place, period, card.equipment);
-  const support = card.seat && pickStock(place, period, '의자');
+  const name = supportFor(cardId);
+  const support = name && pickStock(place, period, name);
   return {primary:primary ? requirement(primary,card.units) : undefined, support:support ? requirement(support,1) : undefined};
 }
 function movementIssues(place: Place, equipment: string, cardId: string, use?: Allocation): StockIssue[] {
@@ -89,13 +90,14 @@ function movementIssues(place: Place, equipment: string, cardId: string, use?: A
   if (equipment !== card.equipment) issues.push(conflict(card.name + '에 필요한 장비는 ' + card.equipment + '입니다.'));
   if (use?.primary && use.primary.quantity !== card.units)
     issues.push({...((use.primary.quantity == null ? unknown : conflict)(card.name + '에 필요한 수량은 ' + card.units + '개입니다.')),target:'quantity'});
-  if (card.seat && !use?.support) {
-    const unavailable = place.complete && !place.items.some(i=>i.equipment==='의자');
-    issues.push({target:'support',status:unavailable?'conflict':'unknown',message:'같은 장소에서 사용할 안정된 의자를 선택하세요.'});
+  const support = supportFor(cardId);
+  if (support && !use?.support) {
+    const unavailable = place.complete && !place.items.some(i=>i.equipment===support);
+    issues.push({target:'support',status:unavailable?'conflict':'unknown',message:'같은 장소의 지지물을 선택하세요 · '+support});
   }
   if (use?.support) {
-    if (!card.seat || use.support.equipment!=='의자') issues.push({...conflict('이 동작의 지지물 조건과 다릅니다.'),target:'support'});
-    else if (use.support.quantity!==1) issues.push({...conflict('의자는 1개가 필요합니다.'),target:'supportQuantity'});
+    if (!support || use.support.equipment!==support) issues.push({...conflict('이 동작의 지지물 조건과 다릅니다.'),target:'support'});
+    else if (use.support.quantity!==1) issues.push({...conflict(support+' 1개가 필요합니다.'),target:'supportQuantity'});
   }
   const answers = use?.conditions?.cardId === card.id ? use.conditions : undefined;
   const missing = card.checks.filter((_,i)=>!answers || !['yes','no'].includes(answers.checks[i]));
@@ -106,8 +108,16 @@ function movementIssues(place: Place, equipment: string, cardId: string, use?: A
     issues.push({...unknown('평밴드를 잡을 양손 간격을 확인하세요.'),target:'grip'});
   return issues;
 }
-export function stockIssues(place: Place, period: Window, equipment: string, use?: Allocation, cardId = ''): StockIssue[] {
+export function stockIssues(place: Place, period: Window, equipment: string, use?: Allocation, cardId = '', twoArms = false): StockIssue[] {
   const issues = movementIssues(place,equipment,cardId,use);
+  if (cardId==='bench-row' && twoArms) {
+    if (!use?.other) issues.push({...unknown('오른팔에 사용할 덤벨을 선택하세요.'),target:'other'});
+    else {
+      if (use.other.quantity!==1) issues.push({...conflict('오른팔에는 덤벨 1개를 배정하세요.'),target:'other'});
+      for (const problem of stockIssues(place,period,'덤벨',{primary:use.other}))
+        issues.push({...problem,target:'other',message:'오른팔 · '+problem.message});
+    }
+  } else if (use?.other) issues.push(conflict('수행 방식과 덤벨 배정이 다릅니다. 수행할 쪽을 다시 선택하세요.'));
   if (equipment !== '맨몸' && !use?.primary) {
     if (!place.items.some(x => x.equipment === equipment) && place.complete) issues.push(conflict('이 장소에서 사용할 수 없는 장비입니다.'));
     else issues.push(unknown('이 장소에서 사용할 장비와 규격을 선택하세요.'));

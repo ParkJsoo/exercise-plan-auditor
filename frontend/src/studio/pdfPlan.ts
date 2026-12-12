@@ -57,9 +57,10 @@ function directory(s:Sheet,sessions:SessionSheet[]){
   s.heading('회차 찾아보기',60); header();
   s.onContinue=header;
   sessions.forEach((session,index)=>{
-    const title=s.wrap(session.title || (index+1)+'회차',232,11);
+    const width=session.duration?205:232;
+    const title=s.wrap(session.title || (index+1)+'회차',width,11);
     const main=session.rows.filter(row=>row.phase==='본운동').map(row=>row.name).join(' · ');
-    const lines=main ? [...title,...s.wrap(main,232,10)] : title;
+    const lines=main ? [...title,...s.wrap(main,width,10)] : title;
     if(lines.length<32)s.ensure(17+lines.length*15);
     let start=0;
     while(start<lines.length){
@@ -72,7 +73,7 @@ function directory(s:Sheet,sessions:SessionSheet[]){
         const heading=start+i<title.length;
         s.text(line,159,y+i*15,heading?11:10,heading?ink:muted,heading);
       });
-      s.right('약 '+session.minutes+'분',444,y,11);
+      s.right('약 '+(session.duration??session.minutes+'분'),444,y,11);
       const page=s.page;
       if(!start)links.push(num=>{s.page=page;s.right(num+'쪽',W-12,y,11,teal,true);});
       s.y+=17+part.length*15;

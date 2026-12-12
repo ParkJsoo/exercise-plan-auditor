@@ -1,3 +1,4 @@
+import { sides } from './sideDose';
 import { everyday, inventoryHint } from './everyday';
 import type { Exercise, Member, Session } from './model';
 import { allocateCard, availability, perUnit, noAnchor, pickStock, placeAt, placeIssue, requirement, stockIssues, type StockIssue } from './inventory';
@@ -57,7 +58,7 @@ export function equipmentIssues(member: Member, slot: Slot, ex: Exercise): Stock
   }
   const place = placeAt(member.inventory, slot.placeId);
   if (!place) return [{status:'unknown',message:'회차의 운동 장소를 다시 선택하세요.'}];
-  const issues = stockIssues(place, slot, ex.equipment, ex.allocation, cardId);
+  const issues = stockIssues(place, slot, ex.equipment, ex.allocation, cardId, sides(ex.sideDose).length===2);
   const primary = ex.allocation?.primary;
   if (member.rehab) {
     const allowed = member.rehab.allowed.find(a=>a.exerciseId===ex.cardId);

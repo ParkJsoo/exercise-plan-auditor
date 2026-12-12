@@ -1,11 +1,12 @@
 // Settings for one equipment specification. Never infer resistance from a colour.
 export type ToolSettings = {
-  flatGrade?: string; tubeGrade?: string;
+  loopGrade?: string; flatGrade?: string; tubeGrade?: string;
   bandGrade?: string; bandAnchor?: string;
   stepCm?: number | null; stepSupport?: string;
   ballKg?: number | null; barKg?: number | null;
 };
 export const TOOL_LABELS = {
+  loopGrade: '미니 루프 저항·제품 등급',
   flatGrade: '평밴드 저항·제품 등급', tubeGrade: '튜빙 저항·제품 등급',
   bandGrade: '밴드 저항·제품 등급', bandAnchor: '밴드 고정 위치·방법',
   stepCm: '스텝박스 높이 (cm)', stepSupport: '지지 방법 (없으면 무지지)',
@@ -14,6 +15,7 @@ export const TOOL_LABELS = {
 export type ToolKey = keyof ToolSettings;
 export function toolKeys(equipment: string): ToolKey[] {
   switch (equipment) {
+    case '미니 루프': return ['loopGrade'];
     case '평밴드': return ['flatGrade'];
     case '튜빙 밴드': return ['tubeGrade'];
     case '밴드': return ['bandGrade', 'bandAnchor'];
@@ -43,6 +45,7 @@ export function setupLabel(equipment: string, settings?: ToolSettings): string {
   if (!settings || missingSettings(equipment, settings).length) return '';
   switch (equipment) {
     case '밴드': return `저항 ${settings.bandGrade} · 고정 ${settings.bandAnchor}`;
+    case '미니 루프': return '저항 ' + settings.loopGrade;
     case '평밴드': return '저항 ' + settings.flatGrade;
     case '튜빙 밴드': return '저항 ' + settings.tubeGrade;
     case '스텝박스': return `높이 ${settings.stepCm} cm · 지지 방법 ${settings.stepSupport}`;

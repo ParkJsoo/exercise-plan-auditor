@@ -1,3 +1,4 @@
+import { sides } from './sideDose';
 import { everyday, inventoryHint } from './everyday';
 import { loan, noAnchor, placeAt, placeIssue, stockIssues, type StockIssue } from './inventory';
 import { validDate } from './dates';
@@ -13,7 +14,7 @@ export function visitPlaceId(draft: VisitDraft, action?: VisitAction) {
 function context(draft: VisitDraft, action: VisitAction) {
   const book = draft.member.inventory;
   const place = book && placeAt(book,visitPlaceId(draft,action));
-  const rows = [action.allocation?.primary,action.allocation?.support,action.backup].map(r=>place?.items.find(i=>i.id===r?.itemId));
+  const rows = [action.allocation?.primary,action.allocation?.support,action.allocation?.other,action.backup].map(r=>place?.items.find(i=>i.id===r?.itemId));
   return {book,place,rows};
 }
 export function visitLoan(draft: VisitDraft, action: VisitAction) {
@@ -23,7 +24,7 @@ export function visitDependencies(draft: VisitDraft, action: VisitAction) {
   const {place,rows} = context(draft,action);
   // Never compare the entire inventory. A change at an unrelated site does not undo agreement.
   return JSON.stringify([place?.id,place?.name,rows.map(row=>row && {...row,preferred:undefined}),
-    action.placeId,action.allocation,action.backup,action.useFrom,action.useUntil]);
+    action.placeId,action.allocation,action.sideDose,action.backup,action.useFrom,action.useUntil]);
 }
 export function visitStockIssues(draft: VisitDraft, action: VisitAction, today: string): StockIssue[] {
   const {book,place} = context(draft,action);
@@ -39,7 +40,7 @@ export function visitStockIssues(draft: VisitDraft, action: VisitAction, today: 
   const borrowed = visitLoan(draft,action);
   const date = borrowed ? action.useFrom ?? '' : today;
   const until = borrowed && action.recurrence==='repeat' ? action.useUntil ?? '' : date;
-  const issues = stockIssues(place,{date,until},action.equipment,action.allocation,cardId);
+  const issues = stockIssues(place,{date,until},action.equipment,action.allocation,cardId,sides(action.sideDose).length===2);
   if (action.where.trim() && book.places.some(other=>other.id!==place.id && other.name.trim()===action.where.trim()))
     issues.push({status:'conflict',message:'입력한 위치와 장비 장소가 다릅니다. 실천할 장소를 다시 확인하세요.'});
   if (action.backup) {

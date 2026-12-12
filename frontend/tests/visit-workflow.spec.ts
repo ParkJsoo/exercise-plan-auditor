@@ -189,23 +189,8 @@ test('장소별 대여 장비와 사용 기한을 상담 행동에서 확인하�
 });
 
 test('생활 운동 · 평밴드 간격을 확인한 뒤 고정점 없이 상담 안내문을 확정한다',async({page},info)=>{
-  await page.clock.setFixedTime(new Date('2026-12-12T08:00:00Z'));
-  await page.setViewportSize({width:1360,height:900});
-  await begin(page);await intro(page);await pane(page,'정보·측정');
+  await startEquipmentVisit(page,'평밴드');
   const f=(name:string)=>field(page,name),click=(name:string)=>by(page,name).click();
-  await page.getByText('활동·경험·실천 여건',{exact:true}).click();
-  await f('나이 (선택)').fill('32');await f('현재 활동').fill('실내 걷기');await f('운동 경험·확인한 기능').fill('합성 활동 확인');
-  await click('장소별 장비 관리 시작');await f('운동 장소 이름').fill('집');
-  await f('등록할 장비').selectOption('평밴드');await click('+ 장비 등록');
-  await f('평밴드 저항·제품 등급').fill('합성 A형 약');await f('보유 수량 (개)').fill('1');
-  await click('입력 마침');
-  await page.getByText('불편·건강 상태와 운동 제한',{exact:true}).click();
-  for(const name of ['활동·실천 여건','불편·건강 상태','담당자 운동 제한']){
-    await f('확인 상태 · '+name).selectOption(name==='활동·실천 여건'?'confirmed':'not_applicable');
-    await f('출처 · '+name).fill('합성 확인');await f('확인일 · '+name).fill('2026-12-12');
-  }
-  await f('내용 · 활동·실천 여건').fill('실내 여건 확인');
-  await pane(page,'행동 선택');await click('운동 행동 직접 추가');
   await f('비교할 운동 카드').selectOption('bottle-curl');
   await f('실천 장비 장소').selectOption({label:'집'});
   await f('여건이 어려울 때의 대안').fill('다른 물병 사용');
@@ -234,4 +219,57 @@ test('생활 운동 · 평밴드 간격을 확인한 뒤 고정점 없이 상담
   const file=page.waitForEvent('download');await click('PDF 파일 받기');
   await (await file).saveAs(info.outputPath('guide.pdf'));
   await checkPrintSource(page,info.outputPath('guide.pdf'));
+});
+
+async function startEquipmentVisit(page:Page,equipment:string){
+  await page.clock.setFixedTime(new Date('2026-12-12T08:00:00Z'));
+  await page.setViewportSize({width:1360,height:900});
+  await begin(page);await intro(page);await pane(page,'정보·측정');
+  const f=(name:string)=>field(page,name),click=(name:string)=>by(page,name).click();
+  await page.getByText('활동·경험·실천 여건',{exact:true}).click();
+  await f('나이 (선택)').fill('32');await f('현재 활동').fill('실내 걷기');await f('운동 경험·확인한 기능').fill('합성 활동 확인');
+  await click('장소별 장비 관리 시작');await f('운동 장소 이름').fill('집');
+  await f('등록할 장비').selectOption(equipment);await click('+ 장비 등록');
+  if(equipment==='평밴드')await f('평밴드 저항·제품 등급').fill('합성 A형 약');
+  await f('보유 수량 (개)').fill('1');
+  await click('입력 마침');
+  await page.getByText('불편·건강 상태와 운동 제한',{exact:true}).click();
+  for(const name of ['활동·실천 여건','불편·건강 상태','담당자 운동 제한']){
+    await f('확인 상태 · '+name).selectOption(name==='활동·실천 여건'?'confirmed':'not_applicable');
+    await f('출처 · '+name).fill('합성 확인');await f('확인일 · '+name).fill('2026-12-12');
+  }
+  await f('내용 · 활동·실천 여건').fill('실내 여건 확인');
+  await pane(page,'행동 선택');await click('운동 행동 직접 추가');
+}
+
+test('좌우 운동 · 정면 벽 팔 올리기 양팔 동시 시간과 재합의를 안내문에 반영한다',async({page},info)=>{
+  await startEquipmentVisit(page,'벽');
+  const f=(name:string)=>field(page,name),click=(name:string)=>by(page,name).click();
+  await f('비교할 운동 카드').selectOption('front-wall-raise');
+  await f('실천 장비 장소').selectOption({label:'집'});
+  await f('수행 방식').selectOption('together');
+  await f('확인한 도달 범위').fill('벽에 표시한 어깨 높이까지');
+  await f('장소별 장비 선택').selectOption({index:1});
+  for(const [label,value] of Object.entries({'양팔 동시 세트':2,'양팔 동시 세트당 반복':8,'양팔 동시 매번 유지 (초)':1,
+    '1회 동작 시간 (유지 제외, 초)':2,'세트 사이 휴식 (초)':15,'준비·이동·좌우 전환 합계 (초)':10,'추가 보조 시간 합계 (초)':0}))
+      await f(label).fill(String(value));
+  await f('벽을 마주 보고 설 공간과 손이 닿는 벽면').selectOption('yes');
+  await f('선택한 팔과 도달 범위 확인').selectOption('yes');
+  for(const [k,v] of Object.entries({'언제 시작할지':'목요일 점심 후','장소 안의 세부 위치 (선택)':'거실 벽 앞',
+    '강도와 척도':'노력 0~10 중 3','여건이 어려울 때의 대안':'공간이 부족하면 미루기',
+    '조절·중단·재확인 조건':'불편하면 중단하고 담당자에게 확인'}))await f(k).fill(v);
+  await f('여건별 대안에 필요한 장비').selectOption('none');
+  await f('현장 수행 확인').fill('비공개 합성 확인');await f('선택 상태').selectOption('selected');
+  await f('추가 보조 시간 합계 (초)').fill('5');
+  await expect(f('선택 상태')).toHaveValue('candidate');
+  await expect(f('현장 수행 확인')).toHaveValue('');
+  await f('현장 수행 확인').fill('비공개 재확인');await f('선택 상태').selectOption('selected');
+  await notes(page);await finish(page);
+  const guide=page.getByLabel('방문자용 확정 안내문',{exact:true});
+  await expect(guide).toContainText('양팔 동시 2세트 × 8회');
+  await expect(guide).toContainText('벽 1면');
+  await expect(guide).toContainText('1분 18초');await expect(guide).not.toContainText('비공개');
+  const file=page.waitForEvent('download');await click('PDF 파일 받기');
+  await (await file).saveAs(info.outputPath('wall.pdf'));
+  await checkPrintSource(page,info.outputPath('wall.pdf'));
 });

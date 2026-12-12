@@ -1,3 +1,4 @@
+import {checkPrintSource} from './printComparison';
 import { expect, test, type Page } from '@playwright/test';
 import { blankMember } from '../src/studio/model';
 import { readPlanText } from '../src/studio/importer';
@@ -446,4 +447,58 @@ test('생활 운동 · 케틀벨을 생성한 회차에 직접 추가하면 정�
   await expect(card.getByLabel('양손으로 손잡이 잡기')).toBeVisible();
   await expect(card.getByLabel('양손으로 손잡이 잡기')).toHaveValue('unknown');
   await expect(card.getByLabel('사용 수량 (개)',{exact:true})).toHaveValue('1');
+});
+
+test('좌우 운동 · 한 팔 로우 원문에서 서로 다른 덤벨을 배정하고 루프 옆걸음과 함께 저장·확정한다',async({page},info)=>{
+  await page.setViewportSize({width:1440,height:960});await fillMember(page,'import');
+  const f=(name:string)=>page.getByLabel(name,{exact:true});
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  await click('장소별 장비 관리 시작');await f('운동 장소 이름').fill('센터');
+  await page.getByRole('button',{name:/2\. 덤벨/}).click();
+  await f('개당 무게 (kg)').fill('4');await f('보유 수량 (개)').fill('1');await click('다른 규격 추가');
+  await f('개당 무게 (kg)').fill('6');await f('보유 수량 (개)').fill('1');
+  for(const name of ['벤치','미니 루프']){
+    await f('등록할 장비').selectOption(name);await click('+ 장비 등록');await f('보유 수량 (개)').fill('1');
+  }
+  await f('미니 루프 저항·제품 등급').fill('A형 약');
+  await confirmMember(page);await f('계획 기간 (주)').fill('1');
+  await f('기존 계획 원문').fill('2026-12-30\n1. 한 팔 덤벨 로우 왼팔 2세트 8회 오른팔 1세트 6회; 휴식 30초; 강도: 노력 0~10 중 4; 부하: 각 팔의 지정 중량; 수행: 반대 손과 무릎을 벤치에 대고 몸통을 돌리지 않고 당겼다 내립니다.; 조절: 불편하면 중단합니다.');
+  await click('원문 읽고 확인하기');
+  await f('세션 이름').fill('센터 근력 운동');
+  await click('벤치 지지 한 팔 덤벨 로우로 확인');
+  await expect(f('수행 방식')).toHaveValue('');
+  await f('운동 목적').fill('상체 당기기');await f('수행 방식').selectOption('rightFirst');
+  await f('왼팔 덤벨').selectOption({index:1});await f('오른팔 덤벨').selectOption({index:2});
+  await f('함께 필요한 지지물 · 벤치').selectOption({index:1});
+  const dose=async(index:number,steps:boolean)=>{
+    const card=page.locator('.exercise-card').nth(index);
+    const field=(name:string)=>card.getByLabel(name,{exact:true});
+    for(const side of ['왼쪽','오른쪽']){
+      const label=side+(steps?' 방향':'');
+      await field(label+' 세트').fill(side==='왼쪽'?'2':'1');
+      await field(label+(steps?' 세트당 걸음':' 세트당 반복')).fill(side==='왼쪽'?'8':'6');
+      await field(label+' 매번 유지 (초)').fill(steps?'0':'1');
+    }
+    await field(steps?'1걸음 시간 (유지 제외, 초)':'1회 동작 시간 (유지 제외, 초)').fill('3');
+    await field('같은 쪽 세트 사이 휴식 (초)').fill('30');
+    await field('준비·이동·좌우 전환 합계 (초)').fill('20');
+    await field('추가 보조 시간 합계 (초)').fill('5');
+    for(const control of await card.locator('.allocation-fields select:has(option[value="yes"])').all())await control.selectOption('yes');
+  };
+  await dose(0,false);await page.getByRole('checkbox',{name:/원문과 일정/}).check();
+  await f('추가할 운동').selectOption('loop-steps');
+  await f('이동 방향과 순서').selectOption('leftFirst');await f('루프 착용 위치').selectOption('무릎 바로 위');
+  await dose(1,true);
+  const loop=page.locator('.exercise-card').last();
+  await loop.getByLabel('강도·척도').fill('노력 0~10 중 3');
+  await loop.getByLabel('부하 또는 현장 부하 결정 방법').fill('확인한 루프 사용');
+  await expect(page.locator('.plan-metrics')).toContainText('4분 24초');
+  await click('작업 저장');await page.reload();await click('저장한 작업 불러오기');
+  await expect(f('오른팔 덤벨').locator('option:checked')).toContainText('6 kg');
+  await finish(page);
+  for(const s of ['왼팔 · 개당 4 kg','오른팔 · 개당 6 kg','오른쪽 방향 1세트 × 6걸음','무릎 바로 위','4분 24초'])
+    await expect(page.locator('.member-output')).toContainText(s);
+  const file=page.waitForEvent('download');await click('PDF 파일 받기');
+  await (await file).saveAs(info.outputPath('sides.pdf'));
+  await checkPrintSource(page,info.outputPath('sides.pdf'));
 });

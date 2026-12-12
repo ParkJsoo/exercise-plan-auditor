@@ -23,3 +23,15 @@
 .allocation-fields strong {display:block;margin:6px 0 12px;line-height:1.5;word-break:keep-all}
 .studio-workspace .alternative-card p {white-space:pre-line;word-break:keep-all;overflow-wrap:anywhere;font-size:14px;line-height:1.65}
 .allocation-fields .selected-stock {display:block;line-height:1.55;overflow-wrap:anywhere;margin:-3px 0 10px}
+.side-dose {background:#f3f7fa;border:1px solid #d2dfe4;border-radius:10px;padding:12px;min-width:0;grid-column:1/-1}
+.side-dose p {font-size:14px;line-height:1.6;word-break:keep-all;margin:8px 0}
+.side-dose .studio-field,.side-dose input,.side-dose select {min-width:0;max-width:100%;width:100%}
+.side-row {background:white;border:1px solid #c9d6dd;border-radius:8px;padding:10px;margin:8px 0}
+.side-row>div,.side-times {display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(115px,100%),1fr));align-items:end}
+.side-row>div {margin-top:6px;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.side-row input {padding-inline:6px}
+.side-dose {scroll-margin-top:90px}
+.side-dose .studio-field span {word-break:keep-all;line-height:1.4;white-space:normal;font-size:13px}
+.side-dose .side-times {grid-template-columns:repeat(2,minmax(0,1fr))}
+.side-result {background:#e1f1ec;border-radius:8px;padding:10px;color:#124c40;margin-top:8px;overflow-wrap:anywhere}
+.side-result p {margin:5px 0 0}

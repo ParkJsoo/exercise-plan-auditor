@@ -30,3 +30,13 @@ test('측별 계산은 누락·0·음수·소수 및 계산 범위 초과를 구
   expect(measureDose('row',{...pair,mode:undefined}).seconds).toBeNull();
   expect(measureDose('row',{...pair,right:{...row,reps:Number.MAX_SAFE_INTEGER}}).seconds).toBeNull();
 });
+
+test('좌우 운동 · 한쪽마다 한 세트라면 좌우 전환 중의 휴식을 세트 사이 휴식으로 중복 표시하지 않는다',async()=>{
+  const {sideMovement}=await import('../src/studio/sideMovement');
+  const one={sets:1,reps:5,hold:0};
+  const d={...pair,left:one,right:one,rest:60,transition:0,assistance:0};
+  const invalid=sideMovement('knee',d);
+  expect(invalid.seconds).toBeNull();
+  expect(invalid.issues).toContainEqual(expect.objectContaining({field:'rest',status:'conflict'}));
+  expect(sideMovement('knee',{...d,rest:0,transition:60})).toMatchObject({seconds:80,rest:'없음'});
+});

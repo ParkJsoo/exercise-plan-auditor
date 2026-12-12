@@ -1,3 +1,5 @@
+import { ambiguousVariant } from './sideMovement';
+import { everyday, movementName } from './everyday';
 import { createEntryId } from './entryId';
 import { CARDS, emptyPlan, makeExercise, type Member, type Plan, type Session } from './model';
 
@@ -17,7 +19,10 @@ export function readPlanText(text: string, member: Member, startDate: string, we
     if (!session) { session = { id: createEntryId(), date, title: '가져온 세션', exercises: [] }; plan.sessions.push(session); }
     // Names in a restriction or instruction are not additional exercise prescriptions.
     const heading = line.split(/[;|]|(?:수행|강도|척도|조절|부하|휴식)\s*[:：]/, 1)[0];
-    const card = [...CARDS].sort((a, b) => b.name.length - a.name.length).find(c => heading.includes(c.name));
+    const normalized=movementName(heading);
+    const oneArm = /(한팔|원암)(덤벨)?로우/.test(normalized);
+    const card = [...CARDS].sort((a, b) => b.name.length - a.name.length).find(c =>
+      everyday(c.id)?.sideType ? normalized.includes(movementName(c.name)) : !(oneArm && c.id==='dumbbell-row') && heading.includes(c.name));
     const exercise = makeExercise(card?.id);
     const number = (unit: string, scoped = line) => {
       // A range, negative number, or multiple values is a question, not an upper-bound prescription.
@@ -42,6 +47,11 @@ export function readPlanText(text: string, member: Member, startDate: string, we
     exercise.load = line.match(/부하\s*[:：]\s*([^;|]+)/)?.[1]?.trim() ?? '';
     exercise.instructions = line.match(/수행\s*[:：]\s*([^;|]+)/)?.[1]?.trim() ?? '';
     exercise.adjustment = line.match(/조절\s*[:：]\s*([^;|]+)/)?.[1]?.trim() ?? '';
+    if (everyday(exercise.cardId)?.sideType || ambiguousVariant(exercise.name)) {
+      exercise.kind='resistance';
+      exercise.sets=exercise.reps=exercise.restSeconds=exercise.minutes=null;
+      notices.push('“'+exercise.name+'”의 좌우·유지 시간과 장비는 원문을 대조하여 직접 입력하세요. 양쪽 합계를 나누지 않았습니다.');
+    }
     exercise.sourceQuote = raw;
     session.exercises.push(exercise);
     if (!card) notices.push(`“${exercise.name}”: 지원 운동명으로 식별하지 못했습니다. 운동 종류·장비·수행 내용을 직접 확인하세요.`);

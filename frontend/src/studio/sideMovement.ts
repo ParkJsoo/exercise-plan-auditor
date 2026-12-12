@@ -1,0 +1,51 @@
+import { everyday, movementName } from './everyday';
+import { measureDose, secondsLabel, sides, type SideDose, type SideType } from './sideDose';
+import { unresolved } from './tools';
+import type { Allocation } from './inventory';
+
+export const loopPositions = ['무릎 바로 위','무릎 바로 아래','정강이','발목'];
+export function sideMovement(type:SideType, dose:SideDose={}) {
+  const info=measureDose(type,dose);
+  const rows=sides(dose);
+  const noGap=rows.length>0 && rows.every(side=>dose[side]?.sets===1);
+  if (noGap && dose.rest!=null && dose.rest>0) {
+    info.issues.push({field:'rest',status:'conflict',message:'각각 한 세트라 세트 사이 휴식은 0초입니다. 좌우를 바꿀 때 쉬는 시간은 전환에 넣으세요.'});
+    info.seconds=null;
+  }
+  const rest=noGap || !dose.rest ? '없음' : (rows.length===2?'같은 쪽 ':'')+'세트 사이 '+dose.rest+'초';
+  const position=type==='steps'?'루프 착용 위치':type==='wall'?'확인한 도달 범위':'';
+  if (position && unresolved(dose.position ?? ''))
+    info.issues.push({field:'position',status:'unknown',message:position+'를 입력하세요.'});
+  else if (type==='steps' && !loopPositions.includes(dose.position!))
+    info.issues.push({field:'position',status:'unsupported',message:'지원하는 루프 착용 위치를 선택하세요.'});
+  const timing=[position && dose.position && position+' '+dose.position,info.timing,
+    info.seconds!=null && '총 '+secondsLabel(info.seconds)].filter(Boolean).join(' · ');
+  return {...info,timing,rest};
+}
+type Item = {cardId:string; name:string; sideDose?:SideDose};
+export const sideOf = (item:Item) => everyday(item.cardId,item.name)?.sideType;
+export function sideInfo(item:Item) {
+  const type=sideOf(item);
+  return type && sideMovement(type,item.sideDose);
+}
+export function updateSetup(type:SideType, before:SideDose|undefined, next:SideDose, allocation?:Allocation) {
+  if (!allocation) return;
+  if (before?.mode!==next.mode && type==='row') {
+    // Never transfer the single assigned weight from one arm to another.
+    return {support:allocation.support};
+  }
+  if (before?.mode!==next.mode || before?.position!==next.position) return {...allocation,conditions:undefined};
+  return allocation;
+}
+export function ambiguousVariant(name:string) {
+  // Ignore list markers and laterality for matching only. Never infer the selected side.
+  const normalized=movementName(name);
+  const key=normalized
+    .replace(/^[([]?(?:왼쪽|오른쪽|왼팔|오른팔|좌우|양쪽|양팔|[좌우양]측|좌|우|left|right|[LR])[\])·:：-]?/i,'');
+  if (key!==normalized) {
+    const card=everyday('',key);
+    if (card?.sideType) return card.id;
+  }
+  if (/^(월슬라이드|벽슬라이드|wallslides?)/i.test(key)) return 'front-wall-raise';
+  if (/^(한팔|원암)(덤벨)?로우/.test(key)) return 'bench-row';
+}

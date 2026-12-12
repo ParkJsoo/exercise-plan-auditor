@@ -317,3 +317,46 @@ test('생활 운동 · 수기로 띄어쓰기를 바꾼 물병 컬에도 두 병
   expect(blocking(d).some(f=>f.detail.includes('2개'))).toBe(true);
   expect(blocking(d).some(f=>f.detail.includes('수행 조건'))).toBe(true);
 });
+
+test('좌우 운동 · 오른팔 대여 덤벨도 합의·보관·기한 및 시간 상한 대조에 포함한다',async()=>{
+  const {stock,requirement}=await import('../src/studio/inventory');
+  const {projectVisit}=await import('../src/studio/handoutDocument');
+  const {readVisit,writeVisit}=await import('../src/studio/visitStorage');
+  const today=new Date('2026-12-12T03:00:00Z');
+  const d=adult();d.member.minutes=2;
+  const l={...stock('덤벨'),count:1,kg:4},r={...stock('덤벨'),count:1,kg:6,access:'received' as const,start:date,end:date};
+  const bench={...stock('벤치'),count:1};
+  d.member.inventory={weekly:[],places:[{id:'home',name:'실내',items:[l,r,bench],complete:true}]};
+  const action:VisitAction={...walk(d),title:'벤치 지지 한 팔 덤벨 로우',cardId:'bench-row',amount:'',rest:'',minutes:null,
+    method:'반대편 지지 후 당기기',purpose:'상체 당기기',equipment:'덤벨',useFrom:date,useUntil:date,backup:null,
+    allocation:{primary:requirement(l,1),other:requirement(r,1),support:requirement(bench,1),conditions:{cardId:'bench-row',checks:['yes','yes','yes']}},
+    sideDose:{mode:'leftFirst',left:{sets:2,reps:8,hold:1},right:{sets:1,reps:6,hold:0},motion:2,rest:15,transition:40,assistance:5}};
+  d.actions=[action];
+  const review=reviewVisit(d,today);
+  const final=finalizeVisit(d,review,today);
+  const storage=new Map<string,string>();
+  const db:Storage={get length(){return storage.size;},key:i=>[...storage.keys()][i]??null,clear:()=>storage.clear(),
+    getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+  writeVisit(db,{version:1,draft:d,entries:[{final,receipt:null}],handoffAt:null},null);
+  const restored=readVisit(db,d.id).value.entries[0].final;
+  const guide=projectVisit(restored,1).guide!.actions[0];
+  expect(guide.method).toContain('오른팔 · 개당 6 kg');expect(guide.duration).toBe('2분');
+  const revised=editVisit(d,n=>{n.actions[0].sideDose!.left!.reps=4;});
+  expect(revised.actions[0]).toMatchObject({status:'candidate',fieldCheck:''});
+  action.sideDose!.assistance=6;
+  expect(reviewVisit(d,today).findings.some(f=>f.blocking && f.detail.includes('넘습니다'))).toBe(true);
+  const changed=editVisit(d,n=>{n.member.inventory!.places[0].items[1].access='absent';});
+  expect(changed.actions[0]).toMatchObject({fieldCheck:'',status:'candidate'});
+  changed.actions[0].status='selected';
+  expect(reviewVisit(changed,today).findings.some(f=>f.detail.includes('오른팔') && f.status==='conflict')).toBe(true);
+});
+
+test('좌우 운동 · 수기 상담에서 방향이 붙은 벽 슬라이드도 동작 구분이 필요하다',()=>{
+  const d=adult();
+  for(const title of ['① 왼쪽 벽 슬라이드','1) 우측 벽 슬라이드','좌측 한 팔 덤벨 로우','양측 앉은 무릎 펴기']){
+    d.actions=[{...walk(d),title,cardId:''}];
+    expect(blocking(d).some(f=>f.detail.includes('동작 구분 필요'))).toBe(true);
+  }
+  d.actions=[{...walk(d),title:'1. 앉은 무릎 펴기',cardId:''}];
+  expect(blocking(d).some(f=>f.detail.includes('수행할 쪽과 순서'))).toBe(true);
+});

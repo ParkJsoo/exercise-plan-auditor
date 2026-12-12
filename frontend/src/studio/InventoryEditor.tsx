@@ -1,4 +1,5 @@
-import { everyday } from './everyday';
+import { sides, type SideDose } from './sideDose';
+import { everyday, supportFor } from './everyday';
 import { useState } from 'react';
 import { createEntryId } from './entryId';
 import { Field, ToolFields } from './EquipmentFields';
@@ -115,8 +116,8 @@ export function InventoryEditor({book, names, frequency, onChange}:{
   </div>;
 }
 
-export function AllocationFields({place,equipment,value,date,until,cardId,inputId,onChange}:{
-  place: Place; equipment: string; value?: Allocation; date: string; until?: string; cardId: string; inputId?: (key:'conditions'|'grip'|'allocation'|'support'|'quantity'|'supportQuantity')=>string;
+export function AllocationFields({place,equipment,value,date,until,cardId,sideDose,inputId,onChange}:{
+  place: Place; equipment: string; value?: Allocation; date: string; until?: string; cardId: string; sideDose?:SideDose; inputId?: (key:'other'|'conditions'|'grip'|'allocation'|'support'|'quantity'|'supportQuantity')=>string;
   onChange: (value:Allocation, primaryChanged:boolean)=>void;
 }) {
   const card = everyday(cardId);
@@ -124,19 +125,21 @@ export function AllocationFields({place,equipment,value,date,until,cardId,inputI
   const checks = card?.checks.map((_,i)=>conditions?.checks[i] ?? 'unknown') ?? [];
   const firstIssue = checks.findIndex(answer=>answer!=='yes');
   const primary = equipment && equipment !== '맨몸';
-  const field = (key:'primary'|'support') => {
+  const support=supportFor(cardId);
+  const bothArms=cardId==='bench-row' && sides(sideDose).length===2;
+  const field = (key:'primary'|'support'|'other') => {
     const main = key==='primary', r=value?.[key];
-    const options=place.items.filter(i=> main ? i.equipment===equipment : i.id!==value?.primary?.itemId && (!card?.seat || i.equipment==='의자'));
+    const options=place.items.filter(i=> key==='other' ? i.equipment==='덤벨' : main ? i.equipment===equipment : i.id!==value?.primary?.itemId && (!support || i.equipment===support));
     const attached=options.find(i=>i.id===r?.itemId);
     const optionText = (item: Stock) => {
       if (!card) return describe(item);
       return [item.equipment, spec(item), loan(item) && (item.end || '기한 미확인')].filter(Boolean).join(' · ');
     };
-    const label = main ? '장소별 장비 선택' : card?.seat ? '함께 필요한 지지물 · 의자' : cardId==='wall-push' ? '함께 필요한 지지물 · 벽' : '함께 필요한 장비·지지물 (선택)';
+    const label = key==='other' ? '오른팔 덤벨' : main ? (bothArms ? '왼팔 덤벨' : '장소별 장비 선택') : support ? '함께 필요한 지지물 · '+support : cardId==='wall-push' ? '함께 필요한 지지물 · 벽' : '함께 필요한 장비·지지물 (선택)';
     const select = (row?:Stock) => onChange({...value,conditions:undefined,[key]:row ? requirement(row,card ? (main ? card.units : 1) : null) : undefined},main);
     return <div>
       <label className="studio-field"><span>{label}</span>
-        <select aria-label={label} id={inputId?.(main?'allocation':'support')} value={attached?.id ?? ''} onChange={e=>select(options.find(i=>i.id===e.target.value))}>
+        <select aria-label={label} id={inputId?.(main?'allocation':key)} value={attached?.id ?? ''} onChange={e=>select(options.find(i=>i.id===e.target.value))}>
           <option value="">{main ? (options.length ? '규격 선택…':'이 장소에 등록된 규격 없음'):'없음'}</option>
           {options.map(i=><option key={i.id} value={i.id}>{place.items.indexOf(i)+1}. {optionText(i)} {availability(i,{date,until},main ? cardId : '')[0]?.message}</option>)}
         </select></label>
@@ -145,15 +148,16 @@ export function AllocationFields({place,equipment,value,date,until,cardId,inputI
         {card && <small className="selected-stock">{[attached.count==null ? '보유 수량 미확인' : '보유 '+attached.count+'개',
           spec(attached),availability(attached,{date,until},main ? cardId : '')[0]?.message].filter(Boolean).join(' · ')}</small>}
         {(spec(r)!==spec(attached) || r.detail!==attached.detail) && <button type="button" onClick={()=>select(attached)}>변경한 규격으로 다시 선택</button>}
-        <Field inputId={inputId?.(main?'quantity':'supportQuantity')} label={main?'사용 수량 (개)':'함께 쓰는 수량 (개)'} type="number" min={1} value={r.quantity} onChange={v=>onChange({...value,conditions:undefined,[key]:{...r,quantity:amount(v)}},false)} />
+        {key!=='other' && <Field inputId={inputId?.(main?'quantity':'supportQuantity')} label={main?'사용 수량 (개)':'함께 쓰는 수량 (개)'} type="number" min={1} value={r.quantity} onChange={v=>onChange({...value,conditions:undefined,[key]:{...r,quantity:amount(v)}},false)} />}
         {perUnit(attached.equipment) && <small>개당 무게와 실제 사용하는 개수를 확인하세요.</small>}
       </>}
     </div>;
   };
   return <div className="allocation-fields">
-    {card && <strong>{card.equipment} {card.units}개{card.seat && ' + 의자 1개'} · 같은 장소에서 준비</strong>}
+    {card && <strong>{card.equipment} {bothArms?'한 팔당 ':''}{card.units}개{support && ' + '+support+' 1개'} · 같은 장소에서 준비</strong>}
     {primary && field('primary')}
-    {(card ? card.seat || value?.support : place.items.length>0 || value?.support || cardId==='wall-push') && field('support')}
+    {bothArms && field('other')}
+    {(card ? support || value?.support : place.items.length>0 || value?.support || cardId==='wall-push') && field('support')}
     {card && <>
       <strong>수행 조건</strong>
       {card.id==='flat-pull-apart' && <Field inputId={inputId?.('grip')} label="양손 간격" value={conditions?.grip ?? ''}

@@ -1,3 +1,5 @@
+import { ambiguousVariant, sideMovement } from './sideMovement';
+import type { SideDose } from './sideDose';
 import { comparable, everyday, movementName } from './everyday';
 import { visitPlaceId, visitDependencies, visitStockIssues } from './visitEquipment';
 import { allocateCard, loan, pickStock, placeAt, requirement, allocationLabel } from './inventory';
@@ -8,9 +10,10 @@ import { createEntryId } from './entryId';
 import { ambiguousIntensity, blankMember, CARDS, seoulDate, validDate, type Fact, type Member } from './model';
 import type { BodyMeasurement } from './BodyInput';
 
-export const VISIT_POLICY = 'single-visit-2026-12-12.5';
+export const VISIT_POLICY = 'single-visit-2026-12-12.6';
 export type VisitCheckType = 'question' | 'measurement' | 'environment';
 export type VisitAction = {
+  sideDose?:SideDose;
   backup?: Requirement | null; placeId?: string; allocation?: Allocation; useFrom?: string; useUntil?: string;
   checkType?: VisitCheckType;
   id: string; kind: 'exercise' | 'check'; status: 'candidate' | 'selected' | 'held' | 'declined'; recurrence: 'once' | 'repeat';
@@ -134,6 +137,17 @@ function statedMinutes(text: string): number | null {
 }
 function exerciseIssues(draft: VisitDraft, action: VisitAction, today: string): Issue[] {
   const issues: Issue[] = [], gate = exerciseGate(draft); if (gate) issues.push(gate);
+  const type=everyday(action.cardId,action.title)?.sideType;
+  if (!type && ambiguousVariant(action.title))
+    issues.push(issue('unsupported','동작 구분 필요. 운동 카드를 선택하거나 자세와 지지물이 드러나도록 행동 이름을 수정하세요.'));
+  if (type) {
+    const info=sideMovement(type,action.sideDose);
+    for (const problem of info.issues) issues.push(issue(problem.status,problem.message));
+    if (action.minutes!=null || action.amount.trim() || action.rest.trim())
+      issues.push(issue('conflict','일반 실행량과 좌우 실행량이 겹칩니다. 동작 카드를 다시 선택하세요.'));
+    action={...action,amount:info.summary,rest:info.seconds!=null ? action.sideDose!.rest+'초' : '',
+      minutes:info.seconds==null?null:info.seconds/60};
+  } else if (action.sideDose) issues.push(issue('conflict','기존 좌우 실행량이 남았습니다. 카드를 다시 선택하세요.'));
   if (!action.equipment.trim()) issues.push(issue('unknown', '사용할 장비를 확인하세요.'));
   else if (!draft.member.inventory && action.equipment !== '맨몸' && !draft.member.equipment.includes(action.equipment)) issues.push(issue('conflict', '필요 장비가 방문자의 확인된 사용 가능 장비에 없습니다.'));
   for (const p of visitStockIssues(draft,action,today)) issues.push(issue(p.status,p.message));
@@ -184,7 +198,7 @@ export function reviewVisit(draft: VisitDraft, reviewedAt = new Date()): VisitRe
     if (![action.title,action.purpose,action.method,action.when,location,action.alternative].every(nonblank)) add('unknown', true, '선택 행동의 시작 방법 필요', '목적·행동·언제/어디서·수행 방법·어려울 때 대안을 기록하세요.',action.id);
     if (action.kind === 'exercise') for (const problem of exerciseIssues(draft, action, seoulDate(reviewedAt))) add(problem.status, true, '운동 행동 확인 필요', problem.detail, action.id);
     else if (action.kind !== 'check' || !approvedCheck(action)) add('unsupported', true, '선택할 수 있는 단발 확인 유형 필요', '질문·측정 조건·장소/장비 확인 중 하나의 안내 유형을 선택하세요. 직접 쓴 내용은 후보·보류로 두거나 실제 운동 행동으로 분리합니다.', action.id);
-    else if (action.recurrence !== 'once' || action.cardId !== '' || action.minutes !== null || [action.amount,action.intensity,action.rest,action.fieldCheck,action.equipment].some(nonblank)) add('conflict', true, '단발 확인 행동에 운동 용량이 섞임', '이 종류는 자료·질문을 한 번 확인하는 행동입니다. 운동 실행은 운동 행동으로 구분하세요.', action.id);
+    else if (action.sideDose || action.recurrence !== 'once' || action.cardId !== '' || action.minutes !== null || [action.amount,action.intensity,action.rest,action.fieldCheck,action.equipment].some(nonblank)) add('conflict', true, '단발 확인 행동에 운동 용량이 섞임', '이 종류는 자료·질문을 한 번 확인하는 행동입니다. 운동 실행은 운동 행동으로 구분하세요.', action.id);
   }
   if (!findings.some(f => f.blocking)) add('clear', false, selected.length ? '선택 행동과 확인 상태 검토 완료' : '설명·추가 확인 안내 검토 완료', '사람이 확인한 내용의 범위와 형식을 검토했습니다. 운동 적합성이나 임상 안전성을 승인하지 않습니다.');
   return { key: visitKey(draft), policyVersion: VISIT_POLICY, reviewedAt: reviewedAt.toISOString(), findings };

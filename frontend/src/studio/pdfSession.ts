@@ -44,7 +44,8 @@ function layoutRow(s:Sheet,r:ExerciseRow,i:number,local:Set<Condition>,showSetti
   // Leave room for the shared load note when equipment adds a second line.
   const rowPadding=showSettings?6:8;
   const number=String(i+1).padStart(2,'0');
-  const primary=[r.name,r.dose,r.rest].map((value,col)=>
+  const compact=r.dose.replace(/왼쪽 방향 /g,'좌 ').replace(/오른쪽 방향 /g,'우 ').replace(/왼쪽 /g,'좌 ').replace(/오른쪽 /g,'우 ').replace('양팔 동시 ','동시 ');
+  const primary=[r.name,compact,r.rest].map((value,col)=>
     s.wrap(value,columns[col+1]-columns[col]-11,15));
   const context=[r.purpose===r.phase?'':r.purpose,r.equipment && '장비 '+r.equipment,r.setup].filter(Boolean).join('  ·  ');
   const contextLines=s.wrap(context,W-columns[0]-12,11);
@@ -62,6 +63,7 @@ function layoutRow(s:Sheet,r:ExerciseRow,i:number,local:Set<Condition>,showSetti
     if(line)lines.push({height:16,draw:(sheet,y)=>sheet.text(line,columns[0],y,11,muted)});
   }
   const details=[
+    ...(r.timing ? [{label:'시간',value:r.timing}] : []),
     {label:'방법',value:r.instructions},
     {label:'강도',value:r.intensity},
     ...Array.from(local,field=>({label:captions[field],value:r[field]})),
@@ -118,15 +120,16 @@ function layoutRow(s:Sheet,r:ExerciseRow,i:number,local:Set<Condition>,showSetti
 
 export function drawSession(s:Sheet,session:SessionSheet,num:number,weekday:string,drawLimits:()=>void){
   const stamp=num+'회차   /   '+session.date+' ('+weekday+')';
-  const timedStamp=stamp+'   /   예상 '+session.minutes+'분';
+  const duration=session.duration??session.minutes+'분';
+  const timedStamp=stamp+'   /   예상 '+duration;
   const name=session.title || num+'회차';
-  const title=s.wrap(name,W-122,20);
+  const title=s.wrap(name,W-(session.duration?148:122),20);
   s.start(title.length<=3?stamp:timedStamp);
   s.label=timedStamp;
   if(title.length<=3){
     s.lines(title,0,s.y+4,20,26,ink,true);
     s.right('예상 시간',W,s.y,9.5,muted);
-    s.right('약 '+session.minutes+'분',W,s.y+14,16,teal,true);
+    s.right('약 '+duration,W,s.y+14,16,teal,true);
     s.y+=Math.max(45,title.length*26+14);
   }else s.paragraph(name,20,27,ink,true);
   const {common,local}=sessionConditions(session.rows);

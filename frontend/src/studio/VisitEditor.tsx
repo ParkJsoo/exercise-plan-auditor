@@ -1,3 +1,5 @@
+import { SideFields } from './SideFields';
+import { updateSetup } from './sideMovement';
 import { everyday } from './everyday';
 import { AllocationFields, PlaceSelect } from './InventoryEditor';
 import { placeAt, spec, perUnit, requirement, loan } from './inventory';
@@ -47,6 +49,7 @@ function ActionForm({ action, index, onChange: commit, draft, onApply }: {
   const choices = CARDS.filter(c=>!everyday(c.id) || (!draft.member.rehab && draft.member.goal!=='rehab'));
   const timedCard = exercise && CARDS.find(card => card.id === action.cardId)?.kind === 'aerobic';
   const onChange = (patch: Partial<VisitAction>) => {
+    if ('cardId' in patch || 'title' in patch && movement?.sideType) patch.sideDose=undefined;
     if ('equipment' in patch || 'cardId' in patch) patch.allocation=undefined;
     if ('cardId' in patch && patch.cardId!==action.cardId && (movement || everyday(patch.cardId ?? ''))) {
       Object.assign(patch,{alternative:'',backup:undefined,adjustment:'',holdReason:'',useFrom:undefined,useUntil:undefined});
@@ -58,7 +61,7 @@ function ActionForm({ action, index, onChange: commit, draft, onApply }: {
     }
     const fields = Object.keys(patch);
     if (action.status === 'selected' && !patch.status && fields.some(key => !['fieldCheck', 'holdReason', 'rationale'].includes(key))) patch.status = 'candidate';
-    if (exercise && fields.some(key => ['title', 'cardId', 'where', 'allocation','backup','placeId','useFrom','useUntil','recurrence','alternative', 'method', 'amount', 'minutes', 'equipment', 'intensity', 'rest', 'adjustment'].includes(key))) patch.fieldCheck = '';
+    if (exercise && fields.some(key => ['title', 'cardId', 'sideDose', 'where', 'allocation','backup','placeId','useFrom','useUntil','recurrence','alternative', 'method', 'amount', 'minutes', 'equipment', 'intensity', 'rest', 'adjustment'].includes(key))) patch.fieldCheck = '';
     commit(patch);
   };
   const compare = () => {
@@ -93,10 +96,14 @@ function ActionForm({ action, index, onChange: commit, draft, onApply }: {
     {exercise && <fieldset><legend>운동 실행 조건</legend>
       <p className="visit-hint">운동 카드는 논의할 동작을 식별합니다. 기입한 운동량·강도·방법을 현장에서 확인하세요.</p>
       <label className="studio-field"><span>비교할 운동 카드</span><select aria-label="비교할 운동 카드" value={action.cardId} onChange={e => { const card = CARDS.find(c => c.id === e.target.value); onChange({ cardId: card?.id ?? '', title: card?.name ?? action.title, purpose: card?.purpose ?? action.purpose, equipment: card?.equipment ?? '', amount: '', minutes: null, intensity: '', rest: '', method: card && everyday(card.id) ? card.instructions : '', fieldCheck: '', status: 'candidate' }); }}><option value="">직접 작성 / 카드 미지정</option>{choices.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-      <div className="visit-pair"><Field label="필요 장비" value={action.equipment} onChange={equipment => onChange({ equipment })} /><Field label="행동에 드는 시간 (분)" type="number" min={1} value={action.minutes} onChange={v => onChange({ minutes: v === '' ? null : Number(v), ...(timedCard ? { amount: v === '' ? '' : `휴식 포함 총 ${v}분` } : {}) })} /></div>
+      <div className="visit-pair"><Field label="필요 장비" value={action.equipment} onChange={equipment => onChange({ equipment })} />{!movement?.sideType && <Field label="행동에 드는 시간 (분)" type="number" min={1} value={action.minutes} onChange={v => onChange({ minutes: v === '' ? null : Number(v), ...(timedCard ? { amount: v === '' ? '' : `휴식 포함 총 ${v}분` } : {}) })} />}</div>
       {movement && !book && <p className="visit-hint">정보·측정에서 장소별 장비 관리를 시작하고 규격과 수량을 등록하세요.</p>}
       {book && <PlaceSelect book={book} label="실천 장비 장소" value={location} onChange={placeId=>onChange({placeId,where:'',allocation:undefined,backup:undefined})}/>}
-      {site && <AllocationFields place={site} date={action.useFrom || seoulDate()} until={action.recurrence==='repeat'?action.useUntil:undefined}
+      {movement?.sideType && <SideFields type={movement.sideType} dose={action.sideDose} onChange={sideDose=>onChange({
+        sideDose,amount:'',minutes:null,rest:'',
+        allocation:updateSetup(movement.sideType!,action.sideDose,sideDose,action.allocation),
+      })}/>}
+      {site && <AllocationFields sideDose={action.sideDose} place={site} date={action.useFrom || seoulDate()} until={action.recurrence==='repeat'?action.useUntil:undefined}
         equipment={action.equipment} cardId={movement?.id ?? action.cardId} value={action.allocation} onChange={allocation=>onChange({allocation})}/>}
       {visitLoan(draft,action) && <>
         <div className="visit-pair">
@@ -106,9 +113,9 @@ function ActionForm({ action, index, onChange: commit, draft, onApply }: {
         <p className="visit-hint">대여 기한 안에서만 정하세요. 여건이 안 될 때의 대안에 반납 후 확인 방법도 기록하세요.</p>
       </>}
       {!book && toolKeys(action.equipment).length > 0 && <p className="visit-hint">{setupLabel(action.equipment, draft.member.tools) || '정보·측정에서 장비 설정을 확인하세요.'}</p>}
-      {timedCard ? <p className="visit-hint" aria-live="polite">확인한 실행량: {action.amount || '소요 시간 확인 필요'}. 유산소 카드에는 직접 입력한 분량을 휴식 포함 총시간으로 기록합니다.</p> : <Field label="확인한 실행량" value={action.amount} onChange={amount => onChange({ amount })} />}
+      {movement?.sideType ? null : timedCard ? <p className="visit-hint" aria-live="polite">확인한 실행량: {action.amount || '소요 시간 확인 필요'}. 유산소 카드에는 직접 입력한 분량을 휴식 포함 총시간으로 기록합니다.</p> : <Field label="확인한 실행량" value={action.amount} onChange={amount => onChange({ amount })} />}
       <Field label="강도와 척도" value={action.intensity} onChange={intensity => onChange({ intensity })} />
-      <Field label="휴식 방법" value={action.rest} onChange={rest => onChange({ rest })} />
+      {!movement?.sideType && <Field label="휴식 방법" value={action.rest} onChange={rest => onChange({ rest })} />}
       <Note label="현장 수행 확인" value={action.fieldCheck} onChange={fieldCheck => onChange({ fieldCheck })} placeholder="직접 확인한 동작·방법·반응" />
     </fieldset>}
     <Note label="여건이 어려울 때의 대안" value={action.alternative} onChange={alternative => onChange({ alternative })} />

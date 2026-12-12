@@ -870,3 +870,98 @@ test('생활 운동 · 이름의 공백과 장비 미배정으로 확인 절차�
   expect(offer.plan.sessions[0].exercises[0]).toMatchObject({cardId:'squat',sets:null,reps:null,restSeconds:null,intensity:'',load:''});
   expect(blockers(user,offer.plan).length).toBeGreaterThan(0);
 });
+
+test('좌우 운동 · 다른 장소와 대여 기한, 세트 상한 및 45분의 경계를 재검토한다',async()=>{
+  const {stock,requirement}=await import('../src/studio/inventory');
+  const {sessionTimingReady}=await import('../src/studio/model');
+  const {projectPlan}=await import('../src/studio/handoutDocument');
+  const user=member();user.minutes=45;
+  const plan=emptyPlan(user,'2026-12-30',1);
+  const left={...stock('덤벨'),count:1,kg:4};
+  const right={...stock('덤벨'),count:1,kg:6,access:'received' as const,start:plan.startDate,end:plan.startDate};
+  const bench={...stock('벤치'),count:1};
+  user.inventory={weekly:[],places:[{id:'home',name:'집',items:[left,right],complete:true},{id:'gym',name:'센터',items:[bench],complete:true}]};
+  const e=makeExercise('bench-row');
+  e.intensity='노력 0~10 중 4';e.load='지정한 덤벨만 사용';
+  e.sideDose={mode:'rightFirst',left:{sets:2,reps:8,hold:1},right:{sets:1,reps:6,hold:0},motion:2,rest:15,transition:20,assistance:5};
+  e.allocation={primary:requirement(left,1),other:requirement(right,1),support:requirement(bench,1),
+    conditions:{cardId:e.cardId,checks:['yes','yes','yes']}};
+  const walk={...makeExercise('walk'),minutes:43};
+  const s:Session={id:'1',title:'합성',date:plan.startDate,exercises:[walk,e]};plan.sessions=[s];
+  expect(blockers(user,plan).some(f=>f.exerciseFields?.includes('support'))).toBe(true);
+  user.inventory.places[1].items=[];user.inventory.places[0].items.push(bench);
+  expect(totals([s]).sets).toBe(3);expect(totals([s]).minutes).toBeCloseTo(43+100/60);
+  e.sideDose.transition=40;
+  expect(blockers(user,plan)).toEqual([]);
+  const review=reviewPlan(user,plan);
+  const final=finalizePlan(user,plan,review,'합성');
+  expect(sessionMinutes(s)).toBe(45);
+  e.sideDose.assistance=6;
+  expect(reviewIsCurrent(review,user,plan)).toBe(false);
+  expect(blockers(user,plan).some(f=>f.detail.includes('45분 1초'))).toBe(true);
+  expect(projectPlan(final,null,1).plan?.sessions[0].duration).toBe('45분');
+  const [shorter]=proposeAlternatives(user,plan,{scope:'session',sessionId:'1',targetMinutes:45,reason:'단축',goal:'시간 상한'});
+  expect(shorter.changed).toContain('45분 1초 → 44분 1초');
+  expect(shorter.plan.sessions[0].exercises[0].minutes).toBe(42);
+  expect(shorter.plan.sessions[0].exercises[1].sideDose).toEqual(e.sideDose);
+  e.sideDose.assistance=0;
+  e.sideDose.left!.hold=null;
+  expect(sessionTimingReady(s)).toBe(false);
+  expect(blockers(user,plan).some(f=>f.status==='unknown' && f.exerciseFields?.includes('left'))).toBe(true);
+  e.sideDose.left!.hold=1;
+  s.date=addDays(plan.startDate,1);
+  expect(blockers(user,plan).some(f=>f.status==='conflict' && f.exerciseFields?.includes('other'))).toBe(true);
+  e.allocation.other=requirement(left,1);
+  expect(blockers(user,plan)).toEqual([]);
+  user.trainingProfile={maxResistanceSets:2,maxAerobicMinutes:null,familiarResistanceIds:[],aerobicCardId:null};
+  expect(blockers(user,plan).some(f=>f.title.includes('세트 상한'))).toBe(true);
+  expect(proposeAlternatives(user,plan,{scope:'exercise',sessionId:'1',exerciseId:e.id,reason:'장비 변경',goal:'당기기'})).toEqual([]);
+});
+
+test('좌우 운동 · 가져온 합계나 모호한 이름을 임의의 양측 용량이나 기존 덤벨 로우로 해석하지 않는다',async()=>{
+  const {readPlanText}=await import('../src/studio/importer');
+  const user=member();
+  const {plan}=readPlanText('2026-12-30\n벤치 지지 한 팔  덤벨 로우 양쪽 합쳐 8회\n한 팔 덤벨 로우 좌우 각 2세트 8회\n벽 슬라이드 양쪽 합쳐 1세트 6회',user,'2026-12-30',1);
+  const [a,b,c]=plan.sessions[0].exercises;
+  expect([a.cardId,b.cardId,c.cardId]).toEqual(['bench-row','custom','custom']);
+  expect(a.reps).toBeNull();expect(a.sideDose).toBeUndefined();
+  expect(a.sourceQuote).toContain('양쪽 합쳐');
+  expect(blockers(user,plan).filter(f=>f.title==='동작 구분 필요')).toHaveLength(2);
+  const rehab=rehabMember();
+  for (const id of ['bench-row','loop-steps','seated-knee','front-wall-raise']) {
+    rehab.rehab!.allowed[0].exerciseId=id;
+    expect(()=>generatePlan(rehab,plan.startDate,1)).toThrow();
+  }
+});
+
+test('좌우 운동 · 구형 수기 확정판의 시간은 옛 방식대로 유지하고 별칭은 새 검토에서 대조한다',async()=>{
+  const {projectPlan}=await import('../src/studio/handoutDocument');
+  const user=member(), plan=generatePlan(user,'2026-12-30',1);
+  const legacy={...makeExercise('custom'),name:'앉은 무릎 펴기',sets:2,reps:8,restSeconds:60};
+  plan.sessions[0].exercises=[legacy];
+  const snapshot={id:'legacy',confirmedBy:'합성',confirmedAt:'2026-12-12T01:00:00Z',member:user,plan,bodyRevision:0,review:reviewPlan(user,plan)};
+  const doc=projectPlan(snapshot,null,1);
+  expect(doc.plan!.sessions[0].minutes).toBe(2);
+  expect(doc.sections.some(s=>s.lines[0]?.includes('예상 약 2분'))).toBe(true);
+  for(const name of ['앉아 무릎 펴기','정면 벽에 팔 올리기','1. 앉은 무릎 펴기','① 벤치 지지 한 팔 덤벨 로우']){
+    legacy.name=name;
+    expect(blockers(user,plan).some(f=>f.exerciseFields?.includes('mode'))).toBe(true);
+  }
+});
+
+test('좌우 운동 · 번호나 측면 표시가 붙은 모호한 이름도 가져오기와 수기 검토에서 구분한다',async()=>{
+  const {readPlanText}=await import('../src/studio/importer');
+  const user=member();
+  for(const name of ['1. 한 팔 덤벨 로우','① 벽 슬라이드','왼쪽 한 팔 덤벨 로우','(2) [우] 원암 로우','좌측 한 팔 덤벨 로우','1) 우측 벽 슬라이드','양측 벽 슬라이드']){
+    const line=name+' 2세트 8회; 휴식 60초';
+    const {plan}=readPlanText(line,user,'2026-12-30',1);
+    const e=plan.sessions[0].exercises[0];
+    expect(e).toMatchObject({sourceQuote:line,cardId:'custom',sets:null,reps:null,restSeconds:null});
+    for(const source of [line,'']){
+      e.sourceQuote=source;
+      expect(blockers(user,plan).some(f=>f.title==='동작 구분 필요')).toBe(true);
+    }
+    e.name='무릎 굽히기 벽 슬라이드';
+    expect(blockers(user,plan).some(f=>f.title==='동작 구분 필요')).toBe(false);
+  }
+});

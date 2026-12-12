@@ -76,7 +76,7 @@ const goal = enumeration("fitness", "body_composition", "strength", "hypertrophy
 const kind = enumeration("resistance", "aerobic", "mobility");
 const fact = object({ status, value: text, source: text, confirmedAt: short });
 const toolSettings = optional(object({
-  flatGrade: optional(short), tubeGrade: optional(short),
+  loopGrade: optional(short), flatGrade: optional(short), tubeGrade: optional(short),
   bandGrade: optional(short), bandAnchor: optional(short), stepCm: optional(amount),
   stepSupport: optional(short), ballKg: optional(amount), barKg: optional(amount),
 }));
@@ -103,7 +103,7 @@ const trainingProfile = object({
 const specification = { equipment: short, tools: toolSettings, kg: optional(amount), detail: optional(short) };
 const requirement = object({ ...specification, itemId: short, quantity: amount });
 const conditions = optional(object({cardId:short, checks:array(enumeration('unknown','yes','no'), 10), grip:optional(short)}));
-const allocation = optional(object({conditions, primary: optional(requirement), support: optional(requirement)}));
+const allocation = optional(object({conditions, other:optional(requirement), primary: optional(requirement), support: optional(requirement)}));
 const item = object({ ...specification, id: short, count: amount, preferred: optional(boolean),
   access: enumeration("available","received","pending","absent","unknown"), start: optional(short), end: optional(short) });
 const book = object({ places: array(object({id: short, name: short, complete: boolean, items: array(item, 200)}), 30), weekly: array(short, 7) });
@@ -119,7 +119,13 @@ const member = object({
   revision: counter, age: amount, goal, experience: text, activity: text, equipment: array(short, 100),
   daysPerWeek: amount, minutes: amount, health: fact, restrictions: fact, information: fact, rehab: nullable(rehab), trainingProfile: optional(trainingProfile),
 });
+const sideRow = optional(object({sets:amount,reps:amount,hold:amount}));
+const sideDose = optional(object({
+  mode:optional(enumeration('left','right','leftFirst','rightFirst','together')), left:sideRow,right:sideRow,both:sideRow,
+  motion:optional(amount), rest:optional(amount), transition:optional(amount), assistance:optional(amount), position:optional(short),
+}));
 const exercise = object({
+  sideDose,
   blockMinutes: optional(amount), allocation,
   tools: toolSettings,
   id: short, cardId: short, name: short, purpose: text, kind, equipment: short,
@@ -228,4 +234,4 @@ export function loadWorkspace(storage: Storage): SavedWorkspace | null {
 }
 
 // Consultation records use a separate key and schema but share the same bounded value decoders.
-export const storageSchema = { requirement, allocation, object, array, optional, nullable, enumeration, counter, number, boolean, text, short, string, member, body, confirmedMeasurement, deepFreeze, enforceSize };
+export const storageSchema = { sideDose, requirement, allocation, object, array, optional, nullable, enumeration, counter, number, boolean, text, short, string, member, body, confirmedMeasurement, deepFreeze, enforceSize };

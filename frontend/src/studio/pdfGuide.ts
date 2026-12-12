@@ -15,7 +15,7 @@ function hero(s:Sheet,a:GuideAction,index:number,count:number){
   const duration=guideDose(a);
   const name=s.wrap(a.title,W,30);
   const info=[a.recurrence==='once'?'한 번 확인':'반복 실천',a.equipment,
-    !duration.timed && duration.minutes?'소요 시간 '+duration.minutes:''].filter(Boolean).join('  ·  ');
+    a.duration?'소요 시간 '+a.duration:!duration.timed && duration.minutes?'소요 시간 '+duration.minutes:''].filter(Boolean).join('  ·  ');
   const details=s.wrap(info,W,12);
   const dose=duration.display?s.wrap(duration.display,W-32,23):[];
   const when=s.wrap(a.when,W/2-32,15);
@@ -106,7 +106,7 @@ export function drawGuide(s:Sheet,h:Handout,g:Guide){
     s.field('방문 이유·질문',g.question);
     if(g.facts)s.field('확인한 내용',g.facts);
     s.measure(g.measurement);
-    s.y+=14;
+    s.y+=g.actions.some(a=>a.duration)?6:14;
     s.ensure(s.wrap(h.meta,W,9.5).length*14+10);
     s.line(0,s.y,W,s.y);s.y+=8;
     s.paragraph(h.meta,9.5,14,muted);
@@ -126,7 +126,7 @@ export function drawGuide(s:Sheet,h:Handout,g:Guide){
     s.field('강도',a.intensity,'plain',13);
     s.field('휴식',a.rest,'plain',13);
     s.field('어려울 때',a.alternative,'plain',13);
-    s.y+=12;
+    s.y+=a.duration?6:12;
   }
   if(!multiple)context();
   if(details.length){

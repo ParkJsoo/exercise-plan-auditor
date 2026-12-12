@@ -1,23 +1,25 @@
-import { timingHint } from './everyday';
+import { sideInfo } from './sideMovement';
+import { secondsLabel } from './sideDose';
+import { timingHint, sideTimingHint } from './everyday';
 import { visitLoan, visitPlaceId } from './visitEquipment';
 import { allocationLabel, placeAt } from './inventory';
 import { setupLabel } from './tools';
-import { GOAL_LABELS, addDays, defaultExerciseLoad, sessionMinutes, type FinalizedPlan } from './model';
+import { GOAL_LABELS, addDays, defaultExerciseLoad, sessionMinutes, sessionTimeText, type FinalizedPlan } from './model';
 import type { VisitAction, VisitFinal } from './visitModel';
 import type { BodyMeasurement } from './BodyInput';
 
 export type HandoutSection = { title: string; lines: string[]; newPage?: boolean; pageLabel?: string; role?: 'action' | 'session' | 'exercise' };
 export type MeasurementTable = { date: string; context: string; rows: { name: string; value: string }[] };
-export type GuideAction = Pick<VisitAction, 'kind'|'title'|'recurrence'|'when'|'where'|'method'|'intensity'|'rest'|'minutes'|'equipment'|'amount'|'alternative'|'adjustment'>;
+export type GuideAction = {duration?:string} & Pick<VisitAction, 'kind'|'title'|'recurrence'|'when'|'where'|'method'|'intensity'|'rest'|'minutes'|'equipment'|'amount'|'alternative'|'adjustment'>;
 export type Guide = {
   date: string; actions: GuideAction[]; summary: string; question: string; facts?: string;
   next: string; held: string[]; measurement?: MeasurementTable;
 };
 export type ExerciseRow = {
-  name:string; phase:string; dose:string; rest:string; equipment:string; setup?:string; intensity:string;
+  name:string; phase:string; dose:string; rest:string; equipment:string; setup?:string; timing?:string; intensity:string;
   purpose:string; instructions:string; load:string; adjustment:string;
 };
-export type SessionSheet = { date:string; title:string; minutes:number; rows:ExerciseRow[] };
+export type SessionSheet = { duration?:string; date:string; title:string; minutes:number; rows:ExerciseRow[] };
 export type PlanBook = {
   timing?:string; start:string; weeks:number; timezone:string; checkpoint:string; progression:string;
   limits:HandoutSection[]; measurement?:MeasurementTable; sessions:SessionSheet[];
@@ -38,12 +40,15 @@ function measured(body: BodyMeasurement): string[] {
 // Explicit visitor-facing fields only. No draft/source payloads or model findings are serialized.
 export function projectVisit(final: Pick<VisitFinal, 'draft' | 'selected' | 'held' | 'body' | 'kind'> & { confirmedAt?: string }, version: number): Handout {
   const { draft, held, body } = final;
-  const selected = final.selected.map(action => {
+  const selected = final.selected.map((action):VisitAction & {duration?:string} => {
     if (action.kind === 'exercise' && draft.member.inventory) {
       const name = placeAt(draft.member.inventory,visitPlaceId(draft,action))?.name;
-      const setting = allocationLabel(action.allocation);
+      const measured = action.sideDose && sideInfo({...action,name:action.title});
+      const stock = allocationLabel(action.allocation);
+      const setting = measured ? [stock && action.equipment+' '+stock,measured.timing].filter(Boolean).join(' · ') : stock;
       const backup = action.backup && [action.backup.equipment,allocationLabel({primary:action.backup})].filter(Boolean).join(' · ');
-      return {...action, alternative: [action.alternative,backup].filter(Boolean).join(' · '), where:[...new Set([name?.trim(),action.where.trim()].filter(Boolean))].join(' · '),
+      return {...action, ...(measured ? {amount:measured.summary,rest:measured.rest,
+          duration:measured.seconds==null?'계산 대기':secondsLabel(measured.seconds)} : {}), alternative: [action.alternative,backup].filter(Boolean).join(' · '), where:[...new Set([name?.trim(),action.where.trim()].filter(Boolean))].join(' · '),
         when:[action.when,visitLoan(draft, action) && action.useFrom && (action.recurrence==='once' ? action.useFrom : action.useFrom+' ~ '+action.useUntil+'까지만')].filter(Boolean).join(' · '),
         method:[setting,action.method].filter(Boolean).join('\n')};
     }
@@ -59,7 +64,7 @@ export function projectVisit(final: Pick<VisitFinal, 'draft' | 'selected' | 'hel
     const label = (index + 1) + '. ' + action.title;
     const lines = [`${action.recurrence === 'once' ? '한 번 확인' : '반복 실천'} · ${action.when} · ${action.where}`,
       deferred ? '시작 방법: 뒤쪽의 행동별 상세 설명을 확인하세요.' : action.method];
-    if (action.kind === 'exercise') lines.push(`실행량: ${action.amount} · 강도: ${action.intensity} · 휴식: ${action.rest}`, [action.minutes == null ? '' : `소요 시간: ${action.minutes}분`, action.equipment && '장비: ' + action.equipment].filter(Boolean).join(' · '));
+    if (action.kind === 'exercise') lines.push(`실행량: ${action.amount} · 강도: ${action.intensity} · 휴식: ${action.rest}`, [action.duration ? '소요 시간: '+action.duration : action.minutes == null ? '' : `소요 시간: ${action.minutes}분`, action.equipment && '장비: ' + action.equipment].filter(Boolean).join(' · '));
     lines.push('어려울 때: ' + action.alternative, '조절·재확인: ' + action.adjustment);
     sections.push({ title: label, lines: lines.filter(Boolean), role: 'action' });
     if (deferred) details.push({ title: '행동 상세 · ' + label, lines: [action.method], newPage: !details.length });
@@ -70,8 +75,8 @@ export function projectVisit(final: Pick<VisitFinal, 'draft' | 'selected' | 'hel
     date: draft.date, summary: draft.summary, question: sections[0].lines[0], facts: draft.publicFacts,
     next: draft.nextCheck, held: held.map(a => a.title + ' — ' + a.holdReason),
     measurement: body ? measurementTable(body) : undefined,
-    actions: selected.map(({kind, title, recurrence, when, where, method, intensity, rest, minutes, equipment, amount, alternative, adjustment}) =>
-      ({kind, title, recurrence, when, where, method, intensity, rest, minutes, equipment, amount, alternative, adjustment})),
+    actions: selected.map(({kind, title, recurrence, when, where, method, intensity, rest, minutes, equipment, amount, alternative, adjustment, duration}) =>
+      ({kind, title, recurrence, when, where, method, intensity, rest, minutes, equipment, amount, alternative, adjustment, duration})),
   };
   return { guide, edition: `상담 안내문 ${version}판`, title: final.kind === 'practice' ? '함께 정한 실천 안내' : '설명·추가 확인 안내',
     meta: [`상담일 ${draft.date}`, `상담자 ${draft.professional}`, draft.organization, final.confirmedAt ? `확정 ${dateTime(final.confirmedAt)}` : '검토 미리보기', `안내문 ${version}판`].filter(Boolean).join(' · '), sections: sections.concat(details) };
@@ -99,26 +104,33 @@ export function projectPlan(snapshot: FinalizedPlan, body: BodyMeasurement | nul
   const plan:PlanBook={start:p.startDate,weeks:p.weeks,timezone:p.timezone,checkpoint:p.checkpoint,
     progression:p.progression,limits:sections.slice(3),measurement:body?measurementTable(body):undefined,sessions:[]};
   if (body) sections.push({ title: '선택한 측정 참고', lines: measured(body) });
+  if (sessions.some(s=>s.exercises.some(e=>e.sideDose))) {
+    plan.timing=sideTimingHint+(sessions.some(s=>s.exercises.some(e=>!e.sideDose)) ? ' '+timingHint : '');
+  }
   for (const [index, s] of sessions.entries()) {
     const rows:ExerciseRow[]=[];
     const title = member.inventory ? s.title + ' · ' + (placeAt(member.inventory,s.placeId)?.name ?? '') : s.title;
     const manual = s.exercises.some(e=>e.blockMinutes!=null);
-    if (manual) plan.timing=timingHint;
-    plan.sessions.push({title,date:s.date,minutes:Math.ceil(sessionMinutes(s)),rows});
+    const duration=s.exercises.some(e=>e.sideDose) ? sessionTimeText(s) : undefined;
+    if (manual && !plan.timing) plan.timing=timingHint;
+    plan.sessions.push({title,date:s.date,duration,minutes:Math.ceil(sessionMinutes(s)),rows});
     sections.push({ title: `${index + 1}회차 · ${s.date} · ${title}`, role: 'session', newPage: true, pageLabel: `${index + 1}회차 · ${s.date}`,
-      lines: [`예상 약 ${Math.ceil(sessionMinutes(s))}분 · ${manual ? timingHint : '반복당 3초, 세트 사이 휴식, 운동 간 전환 30초를 사용한 추정입니다.'}`] });
+      lines: [`예상 약 ${sessionTimeText(s)} · ${duration ? sideTimingHint : manual ? timingHint : '반복당 3초, 세트 사이 휴식, 운동 간 전환 30초를 사용한 추정입니다.'}`] });
     for (const [order,e] of s.exercises.entries()) {
-      const dose = e.kind === 'resistance' ? `${e.sets ?? '미확인'}세트 × ${e.reps ?? '미확인'}회` : `${e.minutes ?? '미확인'}분`;
+      const measured=e.sideDose && sideInfo(e);
+      const dose = measured ? measured.summary : e.kind === 'resistance' ? `${e.sets ?? '미확인'}세트 × ${e.reps ?? '미확인'}회` : `${e.minutes ?? '미확인'}분`;
       const purpose=e.purpose.trim();
       const phase=['준비','본운동','정리'].includes(purpose) ? purpose :
         e.cardId==='warm-up' ? '준비' : e.cardId==='cool-down' ? '정리' : '본운동';
       const load = e.kind !== 'resistance' && e.load === defaultExerciseLoad(e.kind) && e.load === e.intensity ? '' : e.load;
+      const rest = measured ? measured.rest : e.restSeconds==null?'미확인':e.restSeconds+'초';
       const setup = [allocationLabel(e.allocation) || setupLabel(e.equipment, e.tools),
         e.blockMinutes!=null && '준비·전환·휴식 포함 총 '+e.blockMinutes+'분'].filter(Boolean).join(' · ');
-      rows.push({phase,name:e.name,dose,rest:e.restSeconds==null?'미확인':e.restSeconds+'초',equipment:e.equipment,
+      rows.push({phase,name:e.name,dose,rest:measured && e.sideDose?.rest ? e.sideDose.rest+'초' : rest,equipment:e.equipment,
+        timing:measured && [measured.timing,e.sideDose?.rest ? '휴식은 '+measured.rest : ''].filter(Boolean).join(' · '),
         intensity:e.intensity,purpose:e.purpose,setup,instructions:e.instructions,load,adjustment:e.adjustment});
-      sections.push({ title: `${order + 1}. ${e.name}`, role: 'exercise', lines: [`실행량: ${dose} · 휴식: ${e.restSeconds ?? '미확인'}초 · 장비: ${e.equipment}`,
-        '목적: ' + e.purpose, '강도: ' + e.intensity, ...(setup ? ['장비 설정: ' + setup] : []), '방법: ' + e.instructions, ...(load ? ['부하 결정: ' + load] : []), '조절·중단: ' + e.adjustment] });
+      sections.push({ title: `${order + 1}. ${e.name}`, role: 'exercise', lines: [`실행량: ${dose} · 휴식: ${rest} · 장비: ${e.equipment}`,
+        '목적: ' + e.purpose, '강도: ' + e.intensity, ...(setup ? ['장비 설정: ' + setup] : []), ...(measured ? ['시간: '+measured.timing] : []), '방법: ' + e.instructions, ...(load ? ['부하 결정: ' + load] : []), '조절·중단: ' + e.adjustment] });
     }
   }
   return { plan, edition: `기간 계획서 ${version}판`, title: GOAL_LABELS[p.goal] + ' 운동계획', meta: `전문가 확정 · 확인자 ${snapshot.confirmedBy} · 확정 ${dateTime(snapshot.confirmedAt)} · 계획서 ${version}판 · 계획 v${p.revision}`, sections };
