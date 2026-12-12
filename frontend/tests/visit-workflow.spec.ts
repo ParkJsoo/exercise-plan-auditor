@@ -146,3 +146,43 @@ for (const appleMobile of [
   expect(downloads).toEqual([]);
   await popup.close();
 });
+
+test('장소별 대여 장비와 사용 기한을 상담 행동에서 확인하고 안내문에 반영한다',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2026-12-12T08:00:00Z'));
+  await page.setViewportSize({width:1360,height:900});
+  await begin(page);await intro(page);await pane(page,'정보·측정');
+  const f=(name:string)=>field(page,name),click=(name:string)=>by(page,name).click();
+  await page.getByText('활동·경험·실천 여건',{exact:true}).click();
+  await f('나이 (선택)').fill('32');await f('현재 활동').fill('실내 걷기');await f('운동 경험·확인한 기능').fill('합성 활동 확인');
+  await click('장소별 장비 관리 시작');
+  await f('운동 장소 이름').fill('집');
+  await f('등록할 장비').selectOption('자전거');await click('+ 장비 등록');
+  await f('이용 상태').selectOption('received');
+  await f('사용 시작일').fill('2026-12-12');await f('마지막 사용 가능일').fill('2026-12-19');
+  await click('입력 마침');
+  await click('+ 장소 추가');await f('운동 장소 이름').fill('운동센터');
+  await page.getByText('불편·건강 상태와 운동 제한',{exact:true}).click();
+  for (const name of ['활동·실천 여건','불편·건강 상태','담당자 운동 제한']){
+    await f('확인 상태 · '+name).selectOption(name==='활동·실천 여건'?'confirmed':'not_applicable');
+    await f('출처 · '+name).fill('합성 확인');await f('확인일 · '+name).fill('2026-12-12');
+  }
+  await f('내용 · 활동·실천 여건').fill('실내 여건 확인');
+  await pane(page,'행동 선택');await click('운동 행동 직접 추가');
+  await f('비교할 운동 카드').selectOption('cycle');
+  const where=f('실천 장비 장소');
+  await where.selectOption({label:'집'});
+  await f('장소별 장비 선택').selectOption({index:1});
+  await where.selectOption({label:'운동센터'});
+  await expect(where.locator('option:checked')).toHaveText('운동센터');
+  await expect(f('장소별 장비 선택')).toHaveValue('');
+  await where.selectOption({label:'집'});
+  await f('장소별 장비 선택').selectOption({index:1});
+  for(const [name,value] of Object.entries({'실천 시작일':'2026-12-13','마지막 실천일':'2026-12-19','언제 시작할지':'월요일 오후','장소 안의 세부 위치 (선택)':'거실','구체적인 시작 방법':'확인한 자세로 시작','행동에 드는 시간 (분)':'8','강도와 척도':'대화 가능한 정도','휴식 방법':'필요시 멈추기','여건이 어려울 때의 대안':'반납 후에는 담당자와 다시 확인','조절·중단·재확인 조건':'불편하면 중단','현장 수행 확인':'합성 확인'}))await f(name).fill(value);
+  await f('여건별 대안에 필요한 장비').selectOption('none');
+  await f('현장 수행 확인').fill('합성 확인');
+  await f('선택 상태').selectOption('selected');
+  await notes(page);await finish(page);
+  await expect(page.getByLabel('방문자용 확정 안내문',{exact:true})).toContainText('2026-12-19까지만');
+  const file=page.waitForEvent('download');await click('PDF 파일 받기');
+  await (await file).saveAs(info.outputPath('loan.pdf'));
+});

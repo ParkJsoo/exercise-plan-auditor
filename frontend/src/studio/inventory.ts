@@ -13,7 +13,7 @@ export type Inventory = { places: Place[]; weekly: string[] };
 // Capture the requested specification independently of later changes to the stock list.
 export type Requirement = Pick<Stock, 'equipment' | 'tools' | 'kg' | 'detail'> & { itemId: string; quantity: number | null };
 export type Allocation = { primary?: Requirement; support?: Requirement };
-export type StockIssue = { status: 'unknown' | 'conflict'; message: string };
+export type StockIssue = { status: 'unknown' | 'conflict'; message: string; target?: 'allocation'|'support'|'quantity'|'supportQuantity' };
 type Window = { date: string; until?: string };
 export const perUnit = (name: string) => ['덤벨', '케틀벨'].includes(name);
 export function stock(equipment: string, tools?: ToolSettings): Stock {
@@ -79,11 +79,13 @@ export function stockIssues(place: Place, period: Window, equipment: string, use
     else issues.push(unknown('이 장소에서 사용할 장비와 규격을 선택하세요.'));
   }
   if (use?.primary && use.primary.equipment !== equipment) issues.push(conflict('선택한 장비가 필요한 종류와 다릅니다.'));
-  if (use?.primary && use.primary.itemId === use.support?.itemId) issues.push(conflict('같은 항목을 두 번 배정했습니다. 사용 수량을 수정하세요.'));
+  if (use?.primary && use.primary.itemId === use.support?.itemId) issues.push({...conflict('같은 항목을 두 번 배정했습니다. 사용 수량을 수정하세요.'),target:'support'});
   for (const r of [use?.primary, use?.support]) {
     if (!r) continue;
+    const target = r === use?.primary ? 'allocation' as const : 'support' as const;
+    const quantity = r === use?.primary ? 'quantity' as const : 'supportQuantity' as const;
     const item = place.items.find(i => i.id === r.itemId);
-    if (!item) { issues.push(conflict(r.equipment + ' 항목이 이 장소에 없습니다. 다시 선택하세요.')); continue; }
+    if (!item) { issues.push({...conflict(r.equipment + ' 항목이 이 장소에 없습니다. 다시 선택하세요.'),target}); continue; }
     const problems = availability(item, period, r === use?.primary ? cardId : '');
     const missing = [...missingSettings(r.equipment, r.tools), ...missingSettings(item.equipment, item.tools)];
     const differences = differentSettings(r.equipment, r.tools, item.tools);
@@ -95,16 +97,22 @@ export function stockIssues(place: Place, period: Window, equipment: string, use
     else if (differences.length || r.kg !== item.kg || r.detail !== item.detail)
       problems.push(unknown('사용할 규격을 확인하고 다시 선택하세요.'));
     if (r.quantity !== null || perUnit(r.equipment)) {
-      if (!whole(r.quantity) || item.count === null) problems.push(unknown('사용 수량과 보유 수량을 양의 정수로 확인하세요.'));
-      else if (r.quantity! > item.count) problems.push(conflict('필요한 ' + r.quantity + '개 중 ' + item.count + '개만 있습니다.'));
+      if (!whole(r.quantity) || item.count === null) problems.push({...unknown('사용 수량과 보유 수량을 양의 정수로 확인하세요.'),target:quantity});
+      else if (r.quantity! > item.count) problems.push({...conflict('필요한 ' + r.quantity + '개 중 ' + item.count + '개만 있습니다.'),target:quantity});
     }
-    issues.push(...problems.map(p => ({...p, message: r.equipment + ' · ' + p.message})));
+    issues.push(...problems.map(p => ({target,...p, message: r.equipment + ' · ' + p.message})));
+  }
+  if (cardId === 'wall-push' && use?.support?.equipment !== '벽') {
+    const missing = place.complete && !place.items.some(i=>i.equipment==='벽');
+    issues.push({target:'support',status:missing?'conflict':'unknown',message:'벽 밀기에 필요한 벽을 함께 쓰는 지지물로 선택하세요.'});
   }
   return issues;
 }
 // Only an unambiguous available row or an explicit preference may seed a draft.
 export function pickStock(place: Place, period: Window, name: string, prescribed?: ToolSettings, cardId = '') {
-  const matches = place.items.filter(item => item.equipment === name &&
+  const rows = place.items.filter(item => item.equipment === name);
+  const preferred = !prescribed && rows.some(item=>item.preferred);
+  const matches = rows.filter(item => (!preferred || item.preferred) &&
     (!prescribed || !differentSettings(name, prescribed, item.tools).length) && !availability(item, period, cardId).length);
   if (matches.length === 1) return matches[0];
   const chosen = matches.filter(i => i.preferred);

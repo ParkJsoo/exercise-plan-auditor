@@ -685,3 +685,97 @@ test("재활 소도구에서 미확인 문구와 장비 우회는 차단하고 �
   draft.sessions[0].exercises[1] = { ...makeExercise("squat"), equipment: "밴드", tools: ordinary.tools };
   expect(blockers(ordinary, draft)).toContainEqual(expect.objectContaining({ exerciseFields: ["equipment"] }));
 });
+
+test('주간 장소별 생성과 대여 만료, 다른 장소로 변경할 때의 배정 및 대안을 대조한다', async()=>{
+  const {stock}=await import('../src/studio/inventory');
+  const user=member();user.daysPerWeek=2;
+  const chair={...stock('의자'), access:'received' as const,start:'2026-12-14', end:'2026-12-14'};
+  user.inventory={weekly:['gym','home'], places:[
+    {id:'home',name:'집',complete:true,items:[stock('벽'),stock('밴드',user.tools)]},
+    {id:'gym',name:'센터',complete:true,items:[stock('벽'),chair,stock('메디슨볼',{ballKg:2})]},
+  ]};
+  const plan=generatePlan(user,'2026-12-14',2);
+  expect(plan.sessions.map(s=>s.placeId)).toEqual(['gym','home','gym','home']);
+  expect(plan.sessions.map(s=>s.exercises.some(e=>e.cardId==='band-row'))).toEqual([false,true,false,true]);
+  expect(plan.sessions[0].exercises[1].cardId).toBe('chair-squat');
+  expect(plan.sessions[2].exercises[1].cardId).toBe('squat');
+  expect(blockers(user,plan)).toEqual([]);
+  const request = {scope:'exercise' as const, sessionId:plan.sessions[0].id, exerciseId:plan.sessions[0].exercises[1].id,
+    reason:'공',goal:'하체',targetEquipment:'메디슨볼'};
+  const [alt]=proposeAlternatives(user,plan,request);
+  expect(alt.changed).toContain('공 2 kg');
+  expect(proposeAlternatives(user,plan,{scope:'week',week:0,reason:'일정',goal:'유지',targetFirstDate:'2026-12-15'})).toEqual([]);
+  plan.sessions[0].placeId='home';
+  expect(blockers(user,plan).some(b=>b.exerciseFields?.includes('allocation'))).toBeTruthy();
+  expect(proposeAlternatives(user,plan,request)).toEqual([]);
+  expect(()=>applyAlternative(user,plan,alt)).toThrow();
+});
+test('재활 허용 설정을 한 보유 행에서 찾아 회차에 고정하고 과거 출력은 보존한다', async()=>{
+  const {stock}=await import('../src/studio/inventory');
+  const {projectPlan}=await import('../src/studio/handoutDocument');
+  const user=rehabMember(), tools={stepCm:10,stepSupport:'난간'};
+  user.rehab!.allowed[1]={...user.rehab!.allowed[0],exerciseId:'step-up',tools,instructions:'확인한 지시'};
+  const items=[stock('스텝박스',{stepCm:15,stepSupport:'난간'}),stock('스텝박스',{stepCm:10,stepSupport:'무지지'})];
+  user.inventory={weekly:[],places:[{id:'A',name:'센터',items,complete:true}]};
+  expect(()=>generatePlan(user,'2026-12-14',1)).toThrow('계단 오르기');
+  items.push(stock('스텝박스',tools));
+  const plan=generatePlan(user,'2026-12-14',1);
+  const review=reviewPlan(user,plan);
+  const final=finalizePlan(user,plan,review,'합성 담당자');
+  items[2].tools!.stepCm=15;
+  expect(blockers(user,plan).some(b=>b.status==='conflict')).toBeTruthy();
+  expect(()=>finalizePlan(user,plan,review,'합성 담당자')).toThrow();
+  const output=JSON.stringify(projectPlan(final,null,1));
+  expect(output).toContain('높이 10 cm');expect(output).not.toContain('15 cm');
+  expect(output).toContain('센터');
+});
+test('밴드 로우 고정점이 없으면 기존 방식에서도 초안·대안·확정에서 제외한다',()=>{
+  const m=member(), plan=generatePlan(m,'2026-12-14',1);
+  m.tools!.bandAnchor='없음';
+  expect(blockers(m,plan).some(b=>b.detail.includes('고정점'))).toBe(true);
+  expect(generatePlan(m,'2026-12-14',1).sessions.flatMap(s=>s.exercises).some(e=>e.cardId==='band-row')).toBe(false);
+});
+
+test('재활 덤벨은 담당자가 지정한 개당 부하와 개수만 허용하고 별도 중량 추가를 거부한다',async()=>{
+  const {stock, requirement}=await import('../src/studio/inventory');
+  const user=rehabMember(), heavy={...stock('덤벨'),kg:12,count:2}, light={...stock('덤벨'),kg:2,count:1};
+  const row={...user.rehab!.allowed[0],exerciseId:'goblet-squat',load:'2 kg 1개',unitKg:2,units:1};
+  user.rehab!.allowed=[row];
+  const site={id:'gym',name:'센터',items:[heavy],complete:true};
+  user.inventory={weekly:[],places:[site]};
+  expect(()=>generatePlan(user,'2026-12-14',1)).toThrow();
+  site.items.push(light);
+  const plan=generatePlan(user,'2026-12-14',1);
+  const ex=plan.sessions[0].exercises[0];
+  expect(ex.allocation?.primary).toEqual(requirement(light,1));
+  expect(blockers(user,plan)).toEqual([]);
+  ex.allocation={primary:requirement(heavy,2)};
+  expect(blockers(user,plan).some(x=>x.detail.includes('무게·개수'))).toBe(true);
+  ex.allocation={primary:requirement(light,1),support:requirement(heavy,1)};
+  expect(blockers(user,plan).some(x=>x.detail.includes('추가 장비'))).toBe(true);
+  ex.allocation={primary:requirement(light,1)};
+  delete user.rehab!.allowed[0].units;
+  expect(blockers(user,plan).length).toBeGreaterThan(0);
+});
+test('벽 지지 누락과 기한이 지난 지지물을 검사하고 세션 변경을 보류한다',async()=>{
+  const {stock}=await import('../src/studio/inventory');
+  const m=member();m.daysPerWeek=1;m.goal='fitness';m.minutes=45;
+  const wall={...stock('벽'),access:'received' as const,start:'2026-12-14',end:'2026-12-14'};
+  m.inventory={weekly:[],places:[{id:'home',name:'집',items:[wall],complete:true}]};
+  const plan=generatePlan(m,'2026-12-14',1);
+  const session=plan.sessions[0];
+  const req={scope:'session' as const,sessionId:session.id,reason:'시간 활용',goal:'목표',objective:'extend_aerobic' as const,maxAddedAerobicMinutes:4,targetMinutes:45};
+  expect(proposeAlternatives(m,plan,req)).toHaveLength(1);
+  session.date='2026-12-15';
+  expect(proposeAlternatives(m,plan,req)).toHaveLength(0);
+  expect(blockers(m,plan).some(f=>f.exerciseFields?.includes('support'))).toBe(true);
+  const ex=session.exercises.find(e=>e.cardId==='wall-push')!;
+  ex.allocation=undefined;
+  expect(blockers(m,plan).some(f=>f.detail.includes('지지물'))).toBe(true);
+  const missing=generatePlan(m,'2026-12-15',1);
+  expect(missing.sessions[0].exercises.some(e=>e.cardId==='wall-push')).toBe(false);
+  expect(reviewPlan(m,missing).findings.some(f=>f.title==='상체 밀기가 없는 회차')).toBe(true);
+  m.trainingProfile={familiarResistanceIds:['wall-push'],maxResistanceSets:null,aerobicCardId:null,maxAerobicMinutes:null};
+  m.inventory.places[0].items.push(stock('체스트 프레스 머신'));
+  expect(generatePlan(m,'2026-12-15',1).sessions[0].exercises.some(e=>e.cardId==='machine-chest-press')).toBe(true);
+});

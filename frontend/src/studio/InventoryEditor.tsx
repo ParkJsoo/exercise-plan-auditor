@@ -1,0 +1,145 @@
+import { useState } from 'react';
+import { createEntryId } from './entryId';
+import { Field, ToolFields } from './EquipmentFields';
+import { availability, loan, perUnit, placeAt, placeIssue, requirement, spec, stock, type Allocation, type Inventory, type Place, type Stock } from './inventory';
+import './inventory.css';
+
+const accessLabels: Record<Stock['access'], string> = {
+  available:'직접 사용 가능', unknown:'사용 여부 미확인', pending:'대여 · 수령 미확인', received:'대여 · 수령 완료', absent:'대여 · 미수령',
+};
+const amount = (s: string) => s === '' ? null : Number(s);
+const extras = ['케틀벨','벤치','의자 등받이','난간','벽','미니 루프','튜빙 밴드','짐볼','미니짐볼','폼롤러','필라테스 링','수건','운동봉','치료용 퍼티','밸런스 패드','그립 보조장갑'];
+const describe = (i: Stock) => [i.equipment, spec(i), i.count != null && i.count + '개 보유', loan(i) && (i.end || '기한 미확인')].filter(Boolean).join(' · ');
+
+export function PlaceSelect({ book, value, label, onChange }: {
+  book: Inventory; value?: string; label: string; onChange: (id: string) => void;
+}) {
+  const place = placeAt(book,value);
+  return <label className="studio-field"><span>{label}</span>
+    <select aria-label={label} value={place?.id ?? ''} onChange={e => onChange(e.target.value)}>
+      {!place && <option value="" disabled>장소 다시 선택</option>}
+      {book.places.map((p,i) => <option key={p.id} value={p.id}>{p.name || '장소 ' + (i+1)}</option>)}
+    </select></label>;
+}
+
+export function InventoryEditor({book, names, frequency, onChange}:{
+  book: Inventory; names: string[]; frequency: number | null; onChange:(book: Inventory)=>void;
+}) {
+  const [editing,setEditing] = useState('');
+  const [kind,setKind] = useState('');
+  const [custom,setCustom] = useState('');
+  const [expanded,setExpanded] = useState('');
+  const place = placeAt(book, editing) ?? book.places[0];
+  const problem = placeIssue(book,place);
+  const change = (patch:Partial<Place>) => onChange({...book,places:book.places.map(p => p.id === place.id ? {...p,...patch} : p)});
+  const patchItem = (row:Stock, patch:Partial<Stock>) => change({items:place.items.map(i => i.id === row.id ? {...i,...patch} :
+    patch.preferred && row.equipment === i.equipment ? {...i,preferred:false} : i)});
+  const add = (name: string) => {
+    if (!name || name === '맨몸') return;
+    const row = stock(name);
+    change({items:[...place.items,row]});
+    setExpanded(row.id); setKind(''); setCustom('');
+  };
+  return <div className="equipment-editor inventory">
+    <h4>장소별 장비</h4>
+    <p>운동할 장소마다 실제 쓸 수 있는 규격을 등록하세요. 장소명과 규격은 회원에게 보입니다.</p>
+    <div className="inventory-tabs">{book.places.map((p,i) =>
+      <button key={p.id} type="button" aria-pressed={place.id === p.id} onClick={() => setEditing(p.id)}>
+        {p.name || '장소 ' + (i+1)} · {p.items.length}
+      </button>)}
+      <button type="button" disabled={book.places.length>=30} onClick={() => {
+        const entry = {id:createEntryId(), name:'장소 ' + (book.places.length+1), items:[], complete:false};
+        onChange({...book,places:[...book.places,entry]}); setEditing(entry.id); setKind(''); setCustom('');
+      }}>+ 장소 추가</button>
+    </div>
+    <Field label="운동 장소 이름" value={place.name} onChange={name=>change({name})} />
+    {problem && <p role="alert">{problem.message}</p>}
+    {place !== book.places[0] && <button type="button" className="danger-quiet" onClick={()=>{
+      if (!window.confirm('이 장소와 등록 장비를 목록에서 지울까요? 새 계획의 주간 장소는 기본 장소로 돌아갑니다. 기존 회차와 행동은 다시 확인해야 합니다.')) return;
+      onChange({...book,weekly:book.weekly.map(id=>id===place.id ? book.places[0].id : id),places:book.places.filter(p=>p.id!==place.id)}); setEditing('');
+    }}>이 장소 삭제</button>}
+    <p>맨몸 운동은 별도 등록할 필요가 없습니다. 여러 규격 중 자동 초안에 쓰려면 하나를 지정하세요.</p>
+    {place.items.map((item,index) => {
+      const changeItem = (patch:Partial<Stock>) => patchItem(item,patch);
+      return <div className="inventory-row" key={item.id}>
+        <button type="button" aria-expanded={expanded===item.id} onClick={()=>setExpanded(expanded===item.id ? '' : item.id)}>
+          <span>{index+1}. {describe(item)}<small>{accessLabels[item.access]}{item.preferred && ' · 초안 지정'}</small></span>
+          <span>{expanded===item.id ? '접기':'편집'}</span>
+        </button>
+        {expanded===item.id && <div className="inventory-body">
+          <ToolFields equipment={item.equipment} tools={item.tools} onChange={tools=>changeItem({tools})} />
+          {perUnit(item.equipment) && <Field label="개당 무게 (kg)" type="number" step="any" value={item.kg ?? null} onChange={v=>changeItem({kg:amount(v)})} />}
+          <Field label="보유 수량 (개)" type="number" min={1} value={item.count} onChange={v=>changeItem({count:amount(v)})} />
+          <Field label="규격 구분 (선택)" value={item.detail ?? ''} onChange={detail=>changeItem({detail})} />
+          <label className="studio-field"><span>이용 상태</span><select aria-label="이용 상태" value={item.access} onChange={e=>changeItem({access:e.target.value as Stock['access']})}>
+            {Object.entries(accessLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}
+          </select></label>
+          {loan(item) && <div className="tool-fields">
+            <Field label="사용 시작일" type="date" value={item.start ?? ''} onChange={start=>changeItem({start})} />
+            <Field label="마지막 사용 가능일" type="date" value={item.end ?? ''} onChange={end=>changeItem({end})} />
+          </div>}
+          <label className="check-line"><input type="checkbox" checked={!!item.preferred} onChange={e=>changeItem({preferred:e.target.checked})}/>일반 초안에서 이 규격 사용</label>
+          <div className="button-row">
+            <button type="button" onClick={()=>setExpanded('')}>입력 마침</button>
+            <button type="button" disabled={place.items.length>=200} onClick={()=>add(item.equipment)}>다른 규격 추가</button>
+            <button type="button" className="danger-quiet" onClick={()=>{
+              if (window.confirm('보유 목록에서 이 규격을 지울까요? 사용 중인 운동은 다시 확인해야 합니다.'))
+                change({items:place.items.filter(i=>i.id!==item.id)});
+            }}>규격 삭제</button>
+          </div>
+        </div>}
+      </div>;
+    })}
+    <div className="inventory-add">
+      <label className="studio-field"><span>등록할 장비</span><select aria-label="등록할 장비" value={kind} onChange={e=>setKind(e.target.value)}>
+        <option value="">장비 선택…</option>
+        <optgroup label="기본 장비">{names.map(n=><option key={n}>{n}</option>)}</optgroup>
+        <optgroup label="추가 장비 · 직접 구성">{extras.map(n=><option key={n}>{n}</option>)}</optgroup>
+        <option value="_">직접 입력</option>
+      </select></label>
+      {kind==='_' && <Field label="장비 이름" value={custom} onChange={setCustom} />}
+      <button type="button" disabled={place.items.length>=200 || !kind || (kind==='_' && (!custom.trim() || custom.trim()==='맨몸'))} onClick={()=>add(kind==='_' ? custom.trim() : kind)}>+ 장비 등록</button>
+    </div>
+    <label className="check-line"><input type="checkbox" checked={place.complete} onChange={e=>change({complete:e.target.checked})} />이 장소의 장비 목록 확인 완료</label>
+    <p>확인 전에는 빠진 장비를 미확인으로, 확인 후에는 사용 불가로 봅니다.</p>
+    {book.places.length>1 && frequency && Number.isInteger(frequency) && frequency>0 && frequency<=7 ?
+      <fieldset><legend>새 계획의 주간 장소</legend><p>매주 같은 순서로 생성합니다. 기존 회차는 계획 작업실에서 변경하세요.</p>
+        <div className="tool-fields">{Array.from({length:frequency},(_,i)=>
+          <PlaceSelect key={i} book={book} label={'매주 '+(i+1)+'회차 장소'} value={book.weekly[i]} onChange={id=>{
+            const weekly=Array.from({length:Math.max(book.weekly.length,frequency)},(_,j)=>j===i?id:book.weekly[j]??book.places[0].id);
+            onChange({...book,weekly});
+          }}/>)}</div>
+      </fieldset>:null}
+  </div>;
+}
+
+export function AllocationFields({place,equipment,value,date,until,cardId,inputId,onChange}:{
+  place: Place; equipment: string; value?: Allocation; date: string; until?: string; cardId: string; inputId?: (key:'allocation'|'support'|'quantity'|'supportQuantity')=>string;
+  onChange: (value:Allocation, primaryChanged:boolean)=>void;
+}) {
+  const primary = equipment && equipment !== '맨몸';
+  const field = (key:'primary'|'support') => {
+    const main = key==='primary', r=value?.[key];
+    const options=place.items.filter(i=> main ? i.equipment===equipment : i.id!==value?.primary?.itemId);
+    const attached=options.find(i=>i.id===r?.itemId);
+    const label = main ? '장소별 장비 선택' : cardId==='wall-push' ? '함께 필요한 지지물 · 벽' : '함께 필요한 장비·지지물 (선택)';
+    const select = (row?:Stock) => onChange({...value,[key]:row ? requirement(row) : undefined},main);
+    return <div>
+      <label className="studio-field"><span>{label}</span>
+        <select aria-label={label} id={inputId?.(main?'allocation':'support')} value={attached?.id ?? ''} onChange={e=>select(options.find(i=>i.id===e.target.value))}>
+          <option value="">{main ? (options.length ? '규격 선택…':'이 장소에 등록된 규격 없음'):'없음'}</option>
+          {options.map(i=><option key={i.id} value={i.id}>{place.items.indexOf(i)+1}. {describe(i)} {availability(i,{date,until},main ? cardId : '')[0]?.message}</option>)}
+        </select></label>
+      {r && !attached && <p role="alert">{r.equipment} 배정을 다시 확인하세요. <button type="button" onClick={()=>select()}>배정 해제</button></p>}
+      {attached && r && <>
+        {(spec(r)!==spec(attached) || r.detail!==attached.detail) && <button type="button" onClick={()=>select(attached)}>변경한 규격으로 다시 선택</button>}
+        <Field inputId={inputId?.(main?'quantity':'supportQuantity')} label={main?'사용 수량 (개)':'함께 쓰는 수량 (개)'} type="number" min={1} value={r.quantity} onChange={v=>onChange({...value,[key]:{...r,quantity:amount(v)}},false)} />
+        {perUnit(attached.equipment) && <small>개당 무게와 실제 사용하는 개수를 확인하세요.</small>}
+      </>}
+    </div>;
+  };
+  return <div className="allocation-fields">
+    {primary && field('primary')}
+    {(place.items.length>0 || value?.support || cardId==='wall-push') && field('support')}
+  </div>;
+}

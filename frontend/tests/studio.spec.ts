@@ -351,3 +351,38 @@ test('허용표의 스텝박스 높이와 회원 환경 차이를 바로잡아 �
   await expect(page.locator('.member-output')).toContainText('높이 10 cm · 지지 방법 오른쪽 난간');
   await expect(page.locator('.member-output')).not.toContainText('높이 15 cm');
 });
+
+test('기존 계획의 복수 덤벨 규격을 직접 골라 수량 오류 수정 후 저장·복원한다',async({page},info)=>{
+  await page.setViewportSize({width:1440,height:920});
+  await fillMember(page,'import');
+  const field=(name:string)=>page.getByLabel(name,{exact:true});
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  await click('장소별 장비 관리 시작');
+  await field('운동 장소 이름').fill('헬스장');
+  await page.getByRole('button',{name:/2\. 덤벨/}).click();
+  await field('개당 무게 (kg)').fill('4');await field('보유 수량 (개)').fill('2');
+  await click('다른 규격 추가');
+  await field('개당 무게 (kg)').fill('8');await field('보유 수량 (개)').fill('1');
+  await click('입력 마침');
+  await page.locator('.inventory').screenshot({path:info.outputPath('inventory.png')});
+  await confirmMember(page);
+  await field('기존 계획 원문').fill('2026-12-30\n덤벨 고블릿 스쿼트 2세트 6회; 휴식 60초; 부하: 개당 8 kg 하나; 강도: 합성 확인; 수행: 확인한 범위; 조절: 불편하면 중단');
+  await click('원문 읽고 확인하기');
+  await field('운동 목적').fill('하체 밀기');
+  await page.getByRole('checkbox',{name:/원문과 일정/}).check();
+  await expect(field('장소별 장비 선택')).toHaveValue('');
+  await field('장소별 장비 선택').selectOption({index:2});
+  await field('사용 수량 (개)').fill('2');
+  await click('현재 계획 재검토');
+  await page.getByRole('button',{name:/고블릿 스쿼트 사용 수량 수정/}).click();
+  await expect(field('사용 수량 (개)')).toBeFocused();
+  await field('사용 수량 (개)').fill('1');
+  await click('작업 저장');
+  await page.reload();
+  await click('저장한 작업 불러오기');
+  await expect(field('장소별 장비 선택').locator('option:checked')).toContainText('개당 8 kg');
+  await expect(field('사용 수량 (개)')).toHaveValue('1');
+  await finish(page);
+  await expect(page.locator('.member-output')).toContainText('개당 8 kg · 1개');
+  await expect(page.locator('.member-output')).not.toContainText('개당 4 kg');
+});

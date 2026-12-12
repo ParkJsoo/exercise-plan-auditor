@@ -1,0 +1,69 @@
+import type { Exercise, Member, Session } from './model';
+import { availability, perUnit, noAnchor, pickStock, placeAt, placeIssue, requirement, stockIssues, type StockIssue } from './inventory';
+import { differentSettings, missingSettings, type ToolSettings } from './tools';
+
+type Slot = Pick<Session, 'date' | 'placeId'>;
+export function sessionEnvironment(member: Member, slot: Slot): Member {
+  if (!member.inventory) {
+    if (!noAnchor(member.tools?.bandAnchor)) return member;
+    return {...member, equipment: member.equipment.filter(e => e !== '밴드')};
+  }
+  const place = placeAt(member.inventory, slot.placeId);
+  const tools: ToolSettings = {};
+  const equipment: string[] = [];
+  if (place && !placeIssue(member.inventory, place)) {
+    for (const name of new Set(place.items.map(i => i.equipment))) {
+      const row = pickStock(place, slot, name, undefined, name === '밴드' ? 'band-row' : '');
+      if (row) {
+        equipment.push(name);
+        Object.assign(tools, row.tools);
+      }
+    }
+  }
+  return {...member, equipment, tools};
+}
+export function assignStock(member: Member, slot: Slot, ex: Exercise, prescribed = false): Exercise {
+  if (!member.inventory) return ex;
+  const place = placeAt(member.inventory, slot.placeId);
+  if (ex.cardId==='wall-push') {
+    const wall = place && pickStock(place,slot,'벽');
+    return wall ? {...ex,allocation:{support:requirement(wall)}} : ex;
+  }
+  if (ex.equipment==='맨몸') return ex;
+  if (prescribed && perUnit(ex.equipment)) {
+    const row = member.rehab?.allowed.find(r=>r.exerciseId===ex.cardId);
+    const count = row?.units;
+    if (!row?.unitKg || !count || !Number.isSafeInteger(count) || count<1) return ex;
+    const options = place?.items.filter(i=>i.equipment===ex.equipment && i.kg===row.unitKg && i.count!=null &&
+      i.count>=count && !availability(i,slot).length);
+    return options?.length===1 ? {...ex,allocation:{primary:requirement(options[0],count)}} : ex;
+  }
+  const item = place && pickStock(place, slot, ex.equipment, prescribed ? ex.tools : undefined, ex.cardId);
+  return item ? {...ex, tools: prescribed ? ex.tools : item.tools && {...item.tools}, allocation: {primary:requirement(item)}} : ex;
+}
+export function equipmentIssues(member: Member, slot: Slot, ex: Exercise): StockIssue[] {
+  const cardId = ex.cardId === 'band-row' || ex.name.trim() === '밴드 로우' ? 'band-row' : ex.name.trim()==='벽 밀기'?'wall-push':ex.cardId;
+  if (!member.inventory) {
+    if (ex.allocation || slot.placeId) return [{status:'unknown', message:'장소별 장비 정보를 다시 확인하세요.'}];
+    if (cardId === 'band-row' && (noAnchor(ex.tools?.bandAnchor) || noAnchor(member.tools?.bandAnchor)))
+      return [{status:'conflict',message:'밴드 로우에 필요한 고정점이 없습니다.'}];
+    return [];
+  }
+  const place = placeAt(member.inventory, slot.placeId);
+  if (!place) return [{status:'unknown',message:'회차의 운동 장소를 다시 선택하세요.'}];
+  const issues = stockIssues(place, slot, ex.equipment, ex.allocation, cardId);
+  const primary = ex.allocation?.primary;
+  if (member.rehab) {
+    const allowed = member.rehab.allowed.find(a=>a.exerciseId===ex.cardId);
+    const support = ex.allocation?.support;
+    if (support && !(ex.cardId==='wall-push' && support.equipment==='벽' && (support.quantity??1)===1))
+      issues.push({status:'conflict',target:'support',message:'재활 허용표에 없는 추가 장비는 배정할 수 없습니다.'});
+    if (primary && (perUnit(ex.equipment) ? !allowed?.unitKg || !allowed.units || primary.kg!==allowed.unitKg ||
+        primary.quantity!==allowed.units : (primary.quantity??1)!==1))
+      issues.push({status:'conflict',target:'quantity',message:'재활 허용표에 확인한 무게·개수와 다릅니다.'});
+  }
+  if (primary && !missingSettings(ex.equipment, ex.tools).length && !missingSettings(ex.equipment, primary.tools).length &&
+      differentSettings(ex.equipment, ex.tools, primary.tools).length)
+    issues.push({status:'conflict',message:'운동에 적힌 설정과 선택한 장비 규격이 다릅니다.'});
+  return issues;
+}

@@ -1,10 +1,11 @@
+import { assignStock, equipmentIssues, sessionEnvironment } from './sessionEquipment';
 import { validDate } from './dates';
 export { validDate } from './dates';
-import type { Allocation, Inventory } from './inventory';
+import { allocationLabel, placeAt, placeIssue, type Allocation, type Inventory } from './inventory';
 import { differentSettings, missingSettings, settingsFor, setupLabel, toolKeys, TOOL_LABELS, unresolved, type ToolSettings } from './tools';
 import { createEntryId } from './entryId';
 /** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
-export const POLICY_VERSION = "studio-2026-12-12.7";
+export const POLICY_VERSION = "studio-2026-12-12.8";
 export type FactStatus = "confirmed" | "unknown" | "not_applicable" | "conflict";
 export type Fact = { status: FactStatus; value: string; source: string; confirmedAt: string };
 export type Goal = "fitness" | "body_composition" | "strength" | "hypertrophy" | "rehab";
@@ -20,6 +21,7 @@ export type Exercise = {
   intensity: string; load: string; instructions: string; adjustment: string; sourceQuote: string;
 };
 export type AllowedExercise = {
+  unitKg?: number | null; units?: number | null;
   tools?: ToolSettings;
   exerciseId: string; name?: string; kind?: Kind; purpose?: string; equipment?: string;
   sets?: number | null; reps?: number | null; minutes?: number | null; restSeconds?: number | null;
@@ -52,7 +54,7 @@ export type Plan = {
   sourceConfirmed: boolean; origin: "generated" | "imported" | "manual";
 };
 export const EXERCISE_FIELD_LABELS = {
-  ...TOOL_LABELS,
+  ...TOOL_LABELS, quantity:"사용 수량", support:"함께 필요한 장비", supportQuantity:"함께 쓰는 수량", allocation: "장소별 장비 선택",
   name: "운동 이름", purpose: "운동 목적", sets: "세트", reps: "세트당 반복", minutes: "운동 시간 (분)",
   restSeconds: "세트 사이 휴식 (초)", equipment: "필요 장비", intensity: "강도·척도",
   load: "부하 또는 현장 부하 결정 방법", instructions: "수행 설명", adjustment: "조절·중단·재확인 조건",
@@ -194,18 +196,22 @@ function allowedExercise(allowed: AllowedExercise): Exercise {
     load: allowed.load ?? "담당자가 확인한 부하 범위를 그대로 따릅니다. 새로운 중량은 임의로 결정하지 않습니다.",
     adjustment: allowed.adjustment ?? "허용 조건을 벗어나거나 반응이 달라지면 진행을 멈추고 담당자에게 재확인합니다." };
 }
-function prepareRehabGroups(member: Member, rehab: Rehab): Exercise[][] {
+function prepareRehabGroups(member: Member, rehab: Rehab, session: Session): Exercise[][] {
   const groups = new Map<string, Exercise[]>();
   const unavailable = new Map<string, string[]>();
   for (const row of rehab.allowed) {
-    const exercise = allowedExercise(row);
+    const exercise = assignStock(member, session, allowedExercise(row), true);
     // A prescribed step task is independent of a bilateral squat.
     const purpose = exercise.cardId === "step-up" ? "계단 오르기" : exercise.purpose;
     const options = groups.get(purpose) ?? [];
-    if (equipmentAvailable(member, exercise.equipment) && setupMatches(member, exercise)) options.push(exercise);
+    const issues = equipmentIssues(member, session, exercise);
+    const matched = member.inventory ? exercise.equipment === "맨몸" || !!exercise.allocation?.primary
+      : equipmentAvailable(member, exercise.equipment) && setupMatches(member, exercise);
+    if (matched && !issues.length) options.push(exercise);
     else if (toolKeys(exercise.equipment).length) {
-      const actual = equipmentAvailable(member, exercise.equipment) ? setupLabel(exercise.equipment, member.tools) || "설정 미확인" : "사용 불가";
-      const mismatch = `${exercise.name} 허용 설정은 ${setupLabel(exercise.equipment, exercise.tools)}, 현재 환경은 ${actual}입니다.`;
+      const actual = member.inventory ? placeAt(member.inventory,session.placeId)?.items.filter(i => i.equipment === exercise.equipment)
+        .map(i => setupLabel(i.equipment, i.tools)).join(", ") || "사용 불가" : equipmentAvailable(member, exercise.equipment) ? setupLabel(exercise.equipment, member.tools) || "설정 미확인" : "사용 불가";
+      const mismatch = `${session.date} ${exercise.name} 허용 설정은 ${setupLabel(exercise.equipment, exercise.tools)}, 현재 환경은 ${actual}입니다.`;
       unavailable.set(purpose, [...(unavailable.get(purpose) ?? []), mismatch]);
     }
     groups.set(purpose, options);
@@ -256,7 +262,8 @@ function trainingProfileIssues(profile: TrainingProfile): string[] {
 function familiarResistance(member: Member, fallbackId: string, occurrence: number, profile?: TrainingProfile): string {
   const purpose = CARDS.find(card => card.id === fallbackId)?.purpose;
   const candidates = CARDS.filter(card => card.kind === "resistance" && card.purpose === purpose &&
-    profile?.familiarResistanceIds.includes(card.id) && equipmentAvailable(member, card.equipment) && !missingSettings(card.equipment, member.tools).length);
+    profile?.familiarResistanceIds.includes(card.id) &&
+    (!member.inventory || card.id!=="wall-push" || member.equipment.includes("벽")) && equipmentAvailable(member, card.equipment) && !missingSettings(card.equipment, member.tools).length);
   return candidates.length ? candidates[occurrence % candidates.length].id : fallbackId;
 }
 
@@ -268,22 +275,29 @@ export function generatePlan(member: Member, startDate: string, weeks = 4): Plan
   if (member.age === null || member.age < 18) throw new Error("현재 자동 초안은 성인 범위입니다. 나이를 확인하거나 직접 계획을 구성하세요.");
   const rehab = member.rehab !== null || member.goal === "rehab";
   if (rehab && (!member.rehab || rehabIssues(member.rehab).length)) throw new Error("프로토콜의 출처·현재 단계·기능·허용 운동과 실행량을 확인하세요. 소도구는 허용 설정·부하·중단 조건도 필요합니다.");
-  const rehabGroups = rehab ? prepareRehabGroups(member, member.rehab!) : null;
   const profile = !rehab && factReady(member.information) ? member.trainingProfile : undefined;
   if (profile && trainingProfileIssues(profile).length) {
     throw new Error(`초안에 반영할 수행 정보를 확인하세요. ${trainingProfileIssues(profile).join(" · ")}`);
   }
   const strength = member.goal === "strength" || member.goal === "hypertrophy";
-  if (!rehab && !strength && profile?.aerobicCardId === "cycle" && !equipmentAvailable(member, "자전거")) {
-    throw new Error("확인한 유산소 운동에 자전거가 필요합니다. 사용 가능한 장비나 실제로 확인한 활동을 다시 확인하세요.");
-  }
   const occurrences = new Map<string, number>();
-  const observedHinge = profile?.familiarResistanceIds.includes("barbell-rdl") &&
-    equipmentAvailable(member, "바벨") && !missingSettings("바벨", member.tools).length;
+  const owner = member;
   const frequency = rehab ? Math.min(member.daysPerWeek!, member.rehab!.maxSessionsPerWeek!) : member.daysPerWeek!;
   for (let week = 0; week < weeks; week++) {
     for (let day = 0; day < frequency; day++) {
       const session: Session = { id: createEntryId(), date: addDays(startDate, week * 7 + Math.floor(day * 7 / frequency)), title: `${week + 1}주 · ${day + 1}회`, exercises: [] };
+      if (owner.inventory) {
+        const place = placeAt(owner.inventory, owner.inventory.weekly[day]);
+        const problem = placeIssue(owner.inventory, place);
+        if (problem) throw new Error(session.date + " · " + problem.message);
+        session.placeId = place!.id;
+      }
+      const member = sessionEnvironment(owner, session);
+      if (!rehab && !strength && profile?.aerobicCardId === "cycle" && !equipmentAvailable(member, "자전거"))
+        throw new Error(session.date + " · 확인한 유산소 운동에 자전거가 필요합니다. 사용 가능한 장비나 실제로 확인한 활동을 다시 확인하세요.");
+      const observedHinge = profile?.familiarResistanceIds.includes("barbell-rdl") &&
+        equipmentAvailable(member, "바벨") && !missingSettings("바벨", member.tools).length;
+      const rehabGroups = rehab ? prepareRehabGroups(member, member.rehab!, session) : null;
       if (rehabGroups) {
         // Keep every confirmed purpose and select one complete allowed option for it.
         session.exercises = rehabGroups.map(options => options[day % options.length]);
@@ -312,14 +326,14 @@ export function generatePlan(member: Member, startDate: string, weeks = 4): Plan
           const exercise = makeExercise(familiarResistance(member, availableId, occurrence, profile), member.tools);
           exercise.reps = member.goal === "strength" ? 6 : member.goal === "hypertrophy" ? 10 : 8;
           exercise.sets = Math.min(exercise.sets!, profile?.maxResistanceSets ?? exercise.sets!);
-          return exercise;
-        });
+          return assignStock(owner, session, exercise);
+        }).filter(ex => !member.inventory || ex.cardId !== "wall-push" || !!ex.allocation?.support);
         session.exercises = [warm, ...resistance, cool];
         if (!strength) {
           const aerobic = makeExercise(profile?.aerobicCardId ?? (member.equipment.includes("자전거") && day % 2 ? "cycle" : "walk"));
           aerobic.minutes = Math.min(profile?.maxAerobicMinutes ?? 20,
             Math.max(1, Math.min(20, Math.floor(member.minutes! - sessionMinutes(session) - 0.5))));
-          session.exercises.splice(session.exercises.length - 1, 0, aerobic);
+          session.exercises.splice(session.exercises.length - 1, 0, assignStock(owner, session, aerobic));
         }
         // Reduce only optional draft volume; preserve each movement and recovery. Never silently exceed the limit.
         while (sessionMinutes(session) > member.minutes!) {
@@ -376,6 +390,9 @@ function rehabIssues(rehab: Rehab): string[] {
     if (!allowed.exerciseId || ids.has(allowed.exerciseId)) issues.push("허용 운동의 중복/식별");
     ids.add(allowed.exerciseId);
     const card = CARDS.find(c => c.id === allowed.exerciseId);
+    if (allowed.unitKg != null || allowed.units != null) {
+      if (ex.equipment!=="덤벨" || !finitePositive(allowed.unitKg) || !wholePositive(allowed.units)) issues.push("허용 덤벨 무게와 개수");
+    }
     if (card && toolKeys(card.equipment).length) {
       if (card.equipment !== ex.equipment || card.kind !== ex.kind || card.name !== ex.name ||
           missingSettings(card.equipment, allowed.tools).length ||
@@ -432,7 +449,10 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
   if (profileIssues.length) add("unknown", true, "수행 정보 확인 필요", profileIssues.join(" · "), { memberField: "information" });
   if (profile?.familiarResistanceIds.length && plan.origin === "generated") {
     const unavailable = CARDS.filter(card => profile.familiarResistanceIds.includes(card.id) &&
-      (!equipmentAvailable(member, card.equipment) || missingSettings(card.equipment, member.tools).length));
+      !plan.sessions.some(session => {
+        const env = sessionEnvironment(member, session);
+        return equipmentAvailable(env, card.equipment) && !missingSettings(card.equipment, env.tools).length;
+      }));
     if (unavailable.length) add("option", false, "확인한 동작 중 장비 또는 설정이 빠진 항목", `현재 장비로 반영할 수 없는 동작은 ${unavailable.map(card => card.name).join(", ")}입니다. 초안의 다른 동작은 첫 수행에서 확인하세요.`, { memberField: "information" });
   }
   if (member.restrictions.status === "confirmed" && member.restrictions.value.trim() && !rehab) {
@@ -441,6 +461,12 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
   const sessionIds = new Set<string>(), exerciseIds = new Set<string>();
   for (const session of plan.sessions) {
     const loc = { sessionId: session.id };
+    if (member.inventory) {
+      const problem = placeIssue(member.inventory, placeAt(member.inventory, session.placeId));
+      if (problem) add(problem.status,true,"회차 장소 확인",problem.message,loc);
+    }
+    if (member.inventory && !rehab && plan.origin==="generated" && !session.exercises.some(e=>e.purpose==="상체 밀기"))
+      add("option",false,"상체 밀기가 없는 회차",session.date+" · 벽이나 해당 머신을 사용할 수 있는지, 이 회차에 해당 동작이 필요한지 확인하세요.",loc);
     if (sessionIds.has(session.id)) add("conflict", true, "세션 식별자 중복", "중복 세션을 다시 추가하세요.", loc); sessionIds.add(session.id);
     if (!validDate(session.date) || !validDate(plan.startDate) || daysBetween(plan.startDate, session.date) < 0 || daysBetween(plan.startDate, session.date) >= plan.weeks * 7) add("conflict", true, "일정이 계획 기간 밖", "세션 날짜를 계획 시작일부터 기간 마지막 날 사이로 옮기세요.", loc);
     if (!session.exercises.length) add("unknown", true, "빈 세션", "운동을 추가하거나 휴식일이면 세션을 삭제하세요.", loc);
@@ -475,14 +501,16 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
       if (doseFields.length) add("unknown", true, "실행량 확인 필요", ex.kind === "resistance" ? "세트와 반복은 1 이상의 정수로 입력하세요." : "운동 시간은 0보다 커야 합니다.", { ...exLoc, exerciseFields: doseFields });
       if (ex.restSeconds === null || !Number.isFinite(ex.restSeconds) || ex.restSeconds < 0) add("unknown", true, "휴식 시간 확인 필요", "휴식이 없으면 0, 미확인이면 빈 값으로 구분하세요.", { ...exLoc, exerciseFields: ["restSeconds"] });
       if (!ex.equipment.trim()) add("unknown", true, "장비 확인 필요", "", { ...exLoc, exerciseFields: ["equipment"] });
-      else if (!equipmentAvailable(member, ex.equipment)) add("conflict", true, "확인한 장비와 불일치", `${ex.equipment} 장비를 확인하거나 다른 운동과 비교하세요.`, { ...exLoc, exerciseFields: ["equipment"] });
+      else if (!member.inventory && !equipmentAvailable(member, ex.equipment)) add("conflict", true, "확인한 장비와 불일치", `${ex.equipment} 장비를 확인하거나 다른 운동과 비교하세요.`, { ...exLoc, exerciseFields: ["equipment"] });
+      if (ex.equipment.trim()) for (const problem of equipmentIssues(member,session,ex))
+        add(problem.status, true, "회차 장비 확인", problem.message, {...exLoc, exerciseFields:[member.inventory ? problem.target ?? "allocation" : "equipment"]});
       const card = CARDS.find(c => c.id === ex.cardId) ?? CARDS.find(c => c.name === ex.name.trim());
-      if (card && (toolKeys(card.equipment).length || toolKeys(ex.equipment).length) && ex.equipment !== card.equipment)
+      if (card && (member.inventory || toolKeys(card.equipment).length || toolKeys(ex.equipment).length) && ex.equipment !== card.equipment)
         add("conflict", true, "운동 카드의 필요 장비와 다름", `${card.name}에는 ${card.equipment} 장비가 필요합니다.`, { ...exLoc, exerciseFields: ["equipment"] });
       const missing = missingSettings(ex.equipment, ex.tools);
       const mismatch = differentSettings(ex.equipment, ex.tools, member.tools);
       if (missing.length) add("unknown", true, "사용할 장비 설정 확인", "장비 조건은 원문 또는 현장에서 확인하세요. 높이와 중량은 양수로 입력하세요.", { ...exLoc, exerciseFields: missing });
-      else if (mismatch.length && equipmentAvailable(member, ex.equipment)) {
+      else if (!member.inventory && mismatch.length && equipmentAvailable(member, ex.equipment)) {
         const current = setupLabel(ex.equipment, member.tools);
         add(current ? "conflict" : "unknown", true, current ? "사용 가능한 설정과 다름" : "회원의 장비 설정 확인 필요",
           current ? `회원 환경은 ${current}입니다. 실제 사용할 설정을 대조하세요.` : "회원 정보에서 사용할 장비의 설정을 입력하고 기본 정보·환경을 확인하세요.",
@@ -537,7 +565,7 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
   if (requestedMinutes !== undefined && (request.scope !== "session" || !finitePositive(requestedMinutes))) return [];
   if (!extending && maxAddedAerobicMinutes !== undefined) return [];
   if (minAerobicMinutes !== undefined && (objective !== "shorten_session" || !finitePositive(minAerobicMinutes))) return [];
-  if (targetEquipment !== undefined && (objective !== "replace_exercise" || !equipmentAvailable(member, targetEquipment))) return [];
+  if (targetEquipment !== undefined && (objective !== "replace_exercise" || (!member.inventory && !equipmentAvailable(member, targetEquipment)))) return [];
   if (targetFirstDate !== undefined && (objective !== "reschedule_week" || !validDate(targetFirstDate))) return [];
   const restricted = member.rehab !== null || member.goal === "rehab";
   if (restricted && (!member.rehab || rehabIssues(member.rehab).length)) return [];
@@ -557,19 +585,25 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
     proposals.push({ id: createEntryId(), baseKey, scope: request.scope, title, reason: request.reason, objective, ...(request.targetMinutes === undefined ? {} : { targetMinutes: request.targetMinutes }), requestedGoal: request.goal, preserved, changed, tradeoff, plan: candidate });
   };
   const session = plan.sessions.find((item) => item.id === request.sessionId);
+  const env = session ? sessionEnvironment(member,session) : member;
+  if (request.scope === "session" && session && session.exercises.some(ex=>equipmentIssues(member,session,ex).length)) return [];
   if (request.scope === "exercise" && session) {
     const exercise = session.exercises.find((item) => item.id === request.exerciseId);
     if (!exercise) return [];
     const candidates = restricted ? member.rehab!.allowed.map(allowedExercise)
       : CARDS.filter(card => card.purpose === exercise.purpose).map(card => ({
-        ...makeExercise(card.id, member.tools), sets: exercise.sets, reps: exercise.reps, minutes: exercise.minutes, restSeconds: exercise.restSeconds,
+        ...makeExercise(card.id, env.tools), sets: exercise.sets, reps: exercise.reps, minutes: exercise.minutes, restSeconds: exercise.restSeconds,
       }));
-    for (const candidate of candidates) {
-      if (candidate.cardId === exercise.cardId || candidate.purpose !== exercise.purpose || !setupMatches(member, candidate) ||
+    for (const raw of candidates) {
+      const candidate = assignStock(member,session,raw,restricted);
+      if (member.inventory ? (candidate.equipment !== "맨몸" && !candidate.allocation?.primary) :
+          !equipmentAvailable(env, candidate.equipment) || !setupMatches(env, candidate)) continue;
+      if (equipmentIssues(member,session,candidate).some(p=>restricted || p.status==="conflict" || p.target!=="quantity")) continue;
+      if (candidate.cardId === exercise.cardId || candidate.purpose !== exercise.purpose ||
           (restricted && [candidate.cardId, exercise.cardId].includes("step-up")) ||
-          !equipmentAvailable(member, candidate.equipment) || (targetEquipment !== undefined && candidate.equipment !== targetEquipment)) continue;
+          (targetEquipment !== undefined && candidate.equipment !== targetEquipment)) continue;
       const replacement = { ...candidate, id: exercise.id };
-      const toolChange = !!(toolKeys(candidate.equipment).length || toolKeys(exercise.equipment).length);
+      const toolChange = !!(candidate.allocation || exercise.allocation || toolKeys(candidate.equipment).length || toolKeys(exercise.equipment).length);
       if (!restricted && toolChange) {
         // A step count or load cannot be carried across different movement variants.
         replacement.sets = null; replacement.reps = null; replacement.restSeconds = null;
@@ -584,7 +618,7 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
       const rest = (item: Exercise) => item.restSeconds === null ? "미확인" : `${item.restSeconds}초`;
       const changed = [
         `장비 ${exercise.equipment} → ${replacement.equipment}`,
-        ...(toolChange ? [setupLabel(replacement.equipment, replacement.tools), replacement.instructions].filter(Boolean) : []),
+        ...(toolChange ? [allocationLabel(replacement.allocation) || setupLabel(replacement.equipment, replacement.tools), replacement.instructions].filter(Boolean) : []),
         ...(dose(exercise) !== dose(replacement) ? [`실행량 ${dose(exercise)} → ${dose(replacement)}`] : []),
         ...(rest(exercise) !== rest(replacement) ? [`휴식 ${rest(exercise)} → ${rest(replacement)}`] : []),
         ...(exercise.intensity !== replacement.intensity ? [`강도 ${exercise.intensity || "미확인"} → ${replacement.intensity}`] : []),
@@ -599,7 +633,7 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
     const aerobicExercises = session.exercises.filter(exercise => exercise.kind === "aerobic");
     const [aerobic] = aerobicExercises;
     if (aerobicExercises.length !== 1 || !canExtendAerobicExercise(aerobic) ||
-        !equipmentAvailable(member, aerobic.equipment) || !finitePositive(aerobic.minutes)) return [];
+        !equipmentAvailable(env, aerobic.equipment) || !finitePositive(aerobic.minutes)) return [];
     const limit = Math.min(requestedMinutes ?? member.minutes, member.minutes);
     const before = sessionMinutes(session);
     const aerobicLimit = factReady(member.information) ? member.trainingProfile?.maxAerobicMinutes ?? Infinity : Infinity;
@@ -662,6 +696,8 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
       const shifted = selected.map((session) => addDays(session.date, shift));
       if (shifted.some((date) => daysBetween(start, date) < 0 || daysBetween(start, date) >= 7)) continue;
       const next = editPlan(plan, (draft) => { selected.forEach((session, i) => { draft.sessions.find((item) => item.id === session.id)!.date = shifted[i]; }); });
+      if (next.sessions.some(s => selected.some(prev => prev.id === s.id) &&
+          s.exercises.some(ex => equipmentIssues(member,s,ex).length))) continue;
       const offset = Math.abs(shift) === 1 ? "하루" : `${Math.abs(shift)}일`;
       const dates = selected.map((session, i) => `${session.date} → ${shifted[i]}`).join(" · ");
       push(`${week + 1}주 일정 ${offset} ${shift > 0 ? "뒤" : "앞"}로`, dates, "같은 7일 구간 안에서 세션 사이 간격을 지켰습니다. 바뀐 날짜에 실제 운동할 수 있는지 확인하세요.", next);

@@ -80,6 +80,7 @@ const toolSettings = optional(object({
   stepSupport: optional(short), ballKg: optional(amount), barKg: optional(amount),
 }));
 const allowed = object({
+  unitKg: optional(amount), units: optional(amount),
   tools: toolSettings,
   exerciseId: short, name: optional(short), kind: optional(kind), purpose: optional(text), equipment: optional(short),
   sets: optional(amount), reps: optional(amount), minutes: optional(amount), restSeconds: optional(amount),
@@ -225,4 +226,4 @@ export function loadWorkspace(storage: Storage): SavedWorkspace | null {
 }
 
 // Consultation records use a separate key and schema but share the same bounded value decoders.
-export const storageSchema = { allocation, object, array, optional, nullable, enumeration, counter, number, boolean, text, short, string, member, body, confirmedMeasurement, deepFreeze, enforceSize };
+export const storageSchema = { requirement, allocation, object, array, optional, nullable, enumeration, counter, number, boolean, text, short, string, member, body, confirmedMeasurement, deepFreeze, enforceSize };

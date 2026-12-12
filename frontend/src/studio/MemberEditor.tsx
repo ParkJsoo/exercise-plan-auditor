@@ -1,4 +1,4 @@
-import { TOOL_LABELS, toolKeys, setupLabel, isNumericToolKey, type ToolKey, type ToolSettings } from './tools';
+import { toolKeys, setupLabel } from './tools';
 import type { Fact, Member, Rehab, TrainingProfile } from './model';
 import { CARDS, MACHINE_EQUIPMENT } from './model';
 
@@ -6,24 +6,10 @@ export const goals: Record<Member['goal'], string> = {
   fitness: '체력 증진', body_composition: '체성분 관리', strength: '근력', hypertrophy: '근비대', rehab: '확인된 재활 범위',
 };
 const statuses: Record<Fact['status'], string> = { confirmed: '확인됨', unknown: '미확인', not_applicable: '해당 없음', conflict: '자료 간 상충' };
-export function Field({ label, value, onChange, type = 'text', min, max, step, inputId }: {
-  label: string; value: string | number | null; onChange: (v: string) => void; type?: string; min?: number; max?: number; step?: number | 'any'; inputId?: string;
-}) {
-  return <label className="studio-field"><span>{label}</span><input id={inputId} type={type} inputMode={type === 'number' ? 'decimal' : undefined} value={value ?? ''} min={min} max={max} step={step} onChange={e => onChange(e.target.value)} /></label>;
-}
-export function ToolFields({ equipment, tools, onChange, prefix = '', idFor }: {
-  equipment: string; tools?: ToolSettings; onChange: (value: ToolSettings) => void;
-  prefix?: string; idFor?: (key: ToolKey) => string;
-}) {
-  const keys = toolKeys(equipment);
-  if (!keys.length) return null;
-  return <div className="tool-fields">{keys.map(key => {
-    const numeric = isNumericToolKey(key);
-    return <Field key={key} label={prefix + TOOL_LABELS[key]} inputId={idFor?.(key)}
-      value={tools?.[key] ?? null} type={numeric ? 'number' : 'text'} step={numeric ? 'any' : undefined}
-      onChange={v => onChange({ ...tools, [key]: numeric ? (v === '' ? null : Number(v)) : v })} />;
-  })}</div>;
-}
+import { Field, ToolFields } from './EquipmentFields';
+export { Field, ToolFields };
+import { InventoryEditor } from './InventoryEditor';
+import { startInventory } from './inventory';
 
 const groups = [
   ['기본 환경·유산소', '맨몸', '의자', '매트', '자전거'],
@@ -31,13 +17,20 @@ const groups = [
   ['프리웨이트', '덤벨', '바벨'],
   ['사용 가능한 저항운동 머신', ...MACHINE_EQUIPMENT, '머신'],
 ];
-export function EquipmentEditor({ member, onChange }: { member: Member; onChange: (patch: Partial<Member>) => void }) {
+export function EquipmentEditor({ member, onChange, visit }: { visit?: boolean; member: Member; onChange: (patch: Partial<Member>) => void }) {
+  if (member.inventory) return <InventoryEditor book={member.inventory} frequency={visit ? null : member.daysPerWeek}
+    names={groups.flatMap(([, ...items]) => items).filter(n => n !== '맨몸')} onChange={inventory => onChange({inventory})} />;
   function toggle(item: string, checked: boolean) {
     const tools = { ...member.tools };
     if (!checked) for (const key of toolKeys(item)) delete tools[key];
     onChange({ tools, equipment: checked ? [...member.equipment, item] : member.equipment.filter(v => v !== item) });
   }
-  return <div className="equipment-editor">{groups.map(([title, ...items]) =>
+  return <div className="equipment-editor">
+    <div className="inventory-intro"><strong>여러 장소나 규격을 사용하시나요?</strong>
+      <p>기존 입력을 기본 장소로 옮겨 수량과 대여 기한을 관리합니다. 작성 중인 운동은 사용할 장비를 다시 선택하세요.</p>
+      <button type="button" onClick={() => onChange({inventory:startInventory(member), equipment:[], tools:undefined})}>장소별 장비 관리 시작</button>
+    </div>
+    {groups.map(([title, ...items]) =>
     <fieldset key={title}><legend>{title}</legend>
       <div className="equipment-options">{items.map(item => <label key={item}>
         <input type="checkbox" checked={member.equipment.includes(item)} onChange={e => toggle(item, e.target.checked)} />
@@ -84,7 +77,7 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
     <Field label="운동 경험·수행 가능한 동작" value={member.experience} onChange={experience => factual({ experience })} />
     <Field label="현재 활동·확인한 기능" value={member.activity} onChange={activity => factual({ activity })} />
     <EquipmentEditor member={member} onChange={factual} />
-    <p className="muted">장비별로 이번에 쓸 설정 하나를 입력하세요. 설정은 회원용 출력에 표시됩니다. {rehab || member.goal === 'rehab' ? '재활 운동은 아래 허용표에 담당자가 확인한 설정을 따로 기록하세요.' : '스텝박스·메디슨볼·바벨은 아래에서 수행을 확인한 동작을 선택하고 기본 정보·환경을 확인하면 해당 동작을 구성할 때 우선합니다.'}</p>
+    <p className="muted">회차에서 사용할 장비 설정을 확인하세요. 설정은 회원용 출력에 표시됩니다. {rehab || member.goal === 'rehab' ? '재활 운동은 아래 허용표에 담당자가 확인한 설정을 따로 기록하세요.' : '스텝박스·메디슨볼·바벨은 아래에서 수행을 확인한 동작을 선택하고 기본 정보·환경을 확인하면 해당 동작을 구성할 때 우선합니다.'}</p>
     {!rehab && member.goal !== 'rehab' && <details className="fact-field">
       <summary>확인한 동작과 시작 분량 (선택)</summary>
       <p className="muted">확인한 항목만 고르세요. 기본 정보·환경에 출처와 확인일을 기록해 확인하면 일반 계획에 반영됩니다. 자유 문장과 연령만으로 수행량을 추정하지 않습니다.</p>
@@ -126,6 +119,11 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
         <Field label="담당자가 허용한 주당 세션 상한" type="number" min={1} max={7} value={rehab.maxSessionsPerWeek ?? null} onChange={v => changeRehab({ maxSessionsPerWeek: v === '' ? null : Number(v) })} />
         {rehab.allowed.map((row, i) => <fieldset key={i}><legend>허용 운동 {i + 1}</legend>
           <label className="studio-field"><span>운동 {i + 1}</span><select aria-label={`운동 ${i + 1}`} value={row.exerciseId} onChange={e => selectAllowed(i, e.target.value)}>{CARDS.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          {member.inventory && CARDS.find(c=>c.id===row.exerciseId)?.equipment==='덤벨' && <div className="tool-setup">
+            <strong>담당자가 허용한 덤벨 설정</strong>
+            {(['unitKg','units'] as const).map(k=><Field key={k} type="number" label={(k==='unitKg'?'허용 개당 무게 (kg) ':'허용 사용 수량 ')+(i+1)}
+              value={row[k]??null} step={k==='unitKg'?'any':1} onChange={v=>changeRehab({status:'unknown',allowed:rehab.allowed.map((r,n)=>n===i?{...r,[k]:v===''?null:Number(v)}:r)})}/>)}
+          </div>}
           {toolKeys(CARDS.find(c => c.id === row.exerciseId)?.equipment ?? '').length > 0 && <div className="tool-setup">
             <strong>담당자가 허용한 설정</strong>
             <ToolFields equipment={CARDS.find(c => c.id === row.exerciseId)!.equipment} tools={row.tools} prefix={`허용 ${i + 1} · `}

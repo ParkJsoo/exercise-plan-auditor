@@ -6,7 +6,6 @@ const fields:Condition[]=['load','adjustment'];
 const captions={load:'부하 결정',adjustment:'조절·중단'};
 const columns=[38,302,449,W];
 const headerHeight=28;
-const rowPadding=8;
 const detailLeading=18;
 
 export function sessionConditions(rows:ExerciseRow[]){
@@ -42,6 +41,8 @@ type RowLine = {
 };
 
 function layoutRow(s:Sheet,r:ExerciseRow,i:number,local:Set<Condition>,showSettings:boolean){
+  // Leave room for the shared load note when equipment adds a second line.
+  const rowPadding=showSettings?6:8;
   const number=String(i+1).padStart(2,'0');
   const primary=[r.name,r.dose,r.rest].map((value,col)=>
     s.wrap(value,columns[col+1]-columns[col]-11,15));

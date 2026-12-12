@@ -1,0 +1,19 @@
+import { TOOL_LABELS, toolKeys, setupLabel, isNumericToolKey, type ToolKey, type ToolSettings } from './tools';
+export function Field({ label, value, onChange, type = 'text', min, max, step, inputId }: {
+  label: string; value: string | number | null; onChange: (v: string) => void; type?: string; min?: number; max?: number; step?: number | 'any'; inputId?: string;
+}) {
+  return <label className="studio-field"><span>{label}</span><input id={inputId} type={type} inputMode={type === 'number' ? 'decimal' : undefined} value={value ?? ''} min={min} max={max} step={step} onChange={e => onChange(e.target.value)} /></label>;
+}
+export function ToolFields({ equipment, tools, onChange, prefix = '', idFor }: {
+  equipment: string; tools?: ToolSettings; onChange: (value: ToolSettings) => void;
+  prefix?: string; idFor?: (key: ToolKey) => string;
+}) {
+  const keys = toolKeys(equipment);
+  if (!keys.length) return null;
+  return <div className="tool-fields">{keys.map(key => {
+    const numeric = isNumericToolKey(key);
+    return <Field key={key} label={prefix + TOOL_LABELS[key]} inputId={idFor?.(key)}
+      value={tools?.[key] ?? null} type={numeric ? 'number' : 'text'} step={numeric ? 'any' : undefined}
+      onChange={v => onChange({ ...tools, [key]: numeric ? (v === '' ? null : Number(v)) : v })} />;
+  })}</div>;
+}

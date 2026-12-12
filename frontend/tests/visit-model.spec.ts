@@ -213,3 +213,72 @@ test('소도구 이름으로 직접 작성해도 장비 점검을 유지하고 �
   expect(edited.actions[0]).toMatchObject({ status: 'candidate', fieldCheck: '' });
   expect(d.actions[0].status).toBe('selected');
 });
+
+test('대여품의 마지막 실천일과 확정 시점을 검사하고 관련 행동만 재합의한다',async()=>{
+  const {stock,requirement}=await import('../src/studio/inventory');
+  const {projectVisit}=await import('../src/studio/handoutDocument');
+  const d=adult(), today=new Date('2026-12-12T08:00:00Z');
+  const item={...stock('자전거'),access:'received' as const,start:date,end:'2026-12-14'};
+  d.member.inventory={weekly:[],places:[{id:'home',name:'집',items:[item],complete:true},
+    {id:'extra',name:'비공개 장소',items:[stock('의자')],complete:true}]};
+  const a=walk(d);
+  d.actions=[{...a,backup:null,placeId:'home'},{...walk(d),backup:null,cardId:'cycle',title:'고정식 자전거',equipment:'자전거',placeId:'home',
+    useFrom:date,useUntil:item.end,allocation:{primary:requirement(item)}}];
+  const review=reviewVisit(d,today);
+  const final=finalizeVisit(d,review,today);
+  const out=JSON.stringify(projectVisit(final,1));
+  expect(out).toContain('2026-12-14까지만');expect(out).not.toContain('비공개 장소');
+  expect(()=>finalizeVisit(d,review,new Date('2026-12-15T03:00:00Z'))).toThrow();
+  const other=editVisit(d,v=>{v.member.inventory!.places[1].items=[];});
+  expect(other.actions.map(a=>a.status)).toEqual(['selected','selected']);
+  const changed=editVisit(d,v=>{v.member.inventory!.places[0].items[0].end=date;});
+  expect(changed.actions.map(a=>a.status)).toEqual(['selected','candidate']);
+  expect(changed.actions[1].fieldCheck).toBe('');
+  changed.actions[1].status='selected';
+  expect(reviewVisit(changed,today).findings.some(f=>f.detail.includes('사용 가능 기간'))).toBeTruthy();
+  changed.actions[1].status='held';changed.actions[1].holdReason='기한 확인';
+  expect(reviewVisit(changed,today).findings.some(f=>f.blocking)).toBeFalsy();
+});
+
+test('집과 센터를 섞지 않고 수기 카드 위장과 대안용 장비의 만료를 처리한다',async()=>{
+  const {stock,requirement}=await import('../src/studio/inventory');
+  const d=adult();d.place='집';
+  const band=stock('밴드',{bandGrade:'약',bandAnchor:'가슴 높이 고리'});
+  d.member.inventory={weekly:[],places:[{id:'gym',name:'센터',items:[stock('자전거')],complete:true},
+    {id:'home',name:'집',items:[band],complete:true}]};
+  expect(suggestVisitActions(d).some(a=>a.cardId==='cycle')).toBe(false);
+  const a={...walk(d),backup:requirement(band)};
+  expect(a.placeId).toBe('home');
+  d.actions=[a];
+  expect(blocking(d)).toEqual([]);
+  const changed=editVisit(d,v=>{v.member.inventory!.places[1].items[0].access='absent';});
+  expect(changed.actions[0].status).toBe('candidate');
+  changed.actions[0].status='selected';
+  expect(blocking(changed).some(f=>f.detail.includes('여건별 대안'))).toBe(true);
+  d.member.inventory.places.push({id:'unused',name:'',items:[],complete:false});
+  a.where='   ';
+  expect(blocking(d)).toEqual([]);
+  const {projectVisit}=await import('../src/studio/handoutDocument');
+  expect(projectVisit(finalizeVisit(d,reviewVisit(d)),1).guide?.actions[0].where).toBe('집');
+  d.place='';
+  expect(suggestVisitActions(d).find(x=>x.cardId==='walk')?.placeId).toBe('');
+  a.where='센터';
+  expect(blocking(d).some(f=>f.detail.includes('장소가 다릅니다'))).toBe(true);
+  a.where='집';a.cardId='';a.title='고정식 자전거';
+  expect(blocking(d).some(f=>f.detail.includes('운동 카드'))).toBe(true);
+});
+test('장비 대안 조회에서 대여 기간을 직접 지정하고 마지막 날까지 대조한다',async()=>{
+  const {stock}=await import('../src/studio/inventory');
+  const {seoulDate,addDays}=await import('../src/studio/model');
+  const d=adult(),start=seoulDate(),end=addDays(start,3);
+  d.member.inventory={weekly:[],places:[{id:'a',name:'집',complete:true,items:[{...stock('자전거'),access:'received',start,end}]}]};
+  expect(suggestVisitActions(d).some(a=>a.cardId==='cycle')).toBe(false);
+  d.place='집';
+  const old=walk(d);d.actions=[old];
+  const request={objective:'equipment' as const,equipment:'자전거',useFrom:start,useUntil:end};
+  const [offer]=proposeVisitAlternatives(d,old.id,request);
+  expect(offer.action.useUntil).toBe(end);
+  expect(offer.action.when).toBe('');
+  expect(offer.changed).toContain('실천 기간 변경');
+  expect(proposeVisitAlternatives(d,old.id,{...request,useUntil:addDays(end,1)})).toEqual([]);
+});
