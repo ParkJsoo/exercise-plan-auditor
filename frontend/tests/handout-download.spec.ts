@@ -35,6 +35,7 @@ async function downloadSample(page: Page, fileName: string, minimumPages: number
   expect(await download.failure()).toBeNull();
   const pdf = await PDFDocument.load(await readFile(path));
   expect(pdf.getPageCount()).toBeGreaterThanOrEqual(minimumPages);
+  if (minimumPages === 1) expect(pdf.getPageCount()).toBe(1);
   await expect(page.locator('html')).toHaveAttribute('data-print-calls', '0');
 }
 

@@ -1,3 +1,5 @@
+import { Sheet } from './pdfSheet';
+import { drawGuide } from './pdfGuide';
 import fontkit from '@pdf-lib/fontkit';
 import { PDFDocument, PageSizes, rgb, type PDFPage } from 'pdf-lib';
 import type { Handout } from './handoutDocument';
@@ -6,12 +8,19 @@ const ink = rgb(.09, .11, .13), muted = rgb(.26, .28, .30);
 const [width, height] = PageSizes.A4, margin = 43, top = height - 57, bottom = 59;
 const maxWidth = width - margin * 2;
 
-export async function renderHandout(handout: Handout, fontData: Uint8Array, signal?: AbortSignal): Promise<Uint8Array> {
+export async function renderHandout(handout: Handout, fontData: Uint8Array, signal?: AbortSignal, boldData?: Uint8Array): Promise<Uint8Array> {
   signal?.throwIfAborted();
   const doc = await PDFDocument.create();
   doc.setTitle(handout.title); doc.setProducer('Exercise Plan Studio'); doc.setCreator('Exercise Plan Studio');
   doc.setLanguage('ko-KR'); doc.registerFontkit(fontkit);
   const font = await doc.embedFont(fontData, { subset: true });
+  if (handout.guide) {
+    const sheet = new Sheet(doc,font,boldData ? await doc.embedFont(boldData,{subset:true}) : font,handout.edition || '',signal);
+    drawGuide(sheet,handout,handout.guide);
+    sheet.finish();
+    signal?.throwIfAborted();
+    return doc.save();
+  }
   const chars = new Set(font.getCharacterSet());
   const widths = new Map<string, number>();
   function advance(char: string, size: number) {

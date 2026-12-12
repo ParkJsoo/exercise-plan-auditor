@@ -2,9 +2,10 @@ import { test, expect } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { PDFDocument, PageSizes } from 'pdf-lib';
 import { projectVisit, projectPlan } from '../src/studio/handoutDocument';
+import { guideDose } from '../src/studio/pdfGuide';
 import { renderHandout } from '../src/studio/handoutRender';
 import { blankMember, finalizePlan, generatePlan, reviewPlan, type Fact } from '../src/studio/model';
-import { finalizeVisit, newVisit, reviewVisit, createVisitAction, type VisitAction } from '../src/studio/visitModel';
+import { finalizeVisit, newVisit, reviewVisit, createVisitAction, setVisitCheckType, type VisitAction } from '../src/studio/visitModel';
 
 const date = '2026-12-12';
 const noFact = { status: 'not_applicable', value: '', source: '합성 확인', confirmedAt: date } satisfies Fact;
@@ -58,4 +59,34 @@ test('중단된 생성과 미지원 글리프는 불완전한 PDF를 전달하�
   const controller=new AbortController(); controller.abort();
   await expect(renderHandout(h,await font(),controller.signal)).rejects.toThrow();
   await expect(renderHandout(h,await font())).rejects.toThrow('지원하지 않는 문자');
+});
+
+test('보류한 운동은 설명에서만 구분하고 복수 합의의 측정 표에는 선택한 값만 남긴다', async ({}, info) => {
+  const draft=newVisit(date);
+  Object.assign(draft,{reason:'측정 결과 확인',question:'어느 날 측정했나요?',summary:'같은 조건인지 먼저 비교합니다.',
+    nextCheck:'측정한 기기와 시간을 확인하세요.',teachBack:secret,professional:'합성 담당자'});
+  draft.actions=[{...createVisitAction('exercise'),status:'held',title:'걷기',holdReason:'가능한 장소 확인 전 보류',method:secret}];
+  draft.body={measuredOn:date,conditions:'측정 전 휴식',device:'합성 기기',source:'manual',confirmedAt:date,confirmedBy:secret,
+    values:[{metric:'weight',unit:'kg',value:64.2,region:secret,page:null},{metric:'fatPercent',unit:'%',value:25.5,region:secret,page:null},
+      {metric:'height',unit:'cm',value:171,region:secret,page:null}]};
+  draft.selectedMetrics=['weight','fatPercent'];
+  for(const multi of [false,true]){
+    if(multi)for(const type of ['question','measurement'] as const)
+      draft.actions.push({...setVisitCheckType(createVisitAction('check'),type),status:'selected'});
+    const h=projectVisit(finalizeVisit(draft,reviewVisit(draft)),1);
+    expect(h.guide?.actions).toHaveLength(multi?2:0);
+    expect(h.guide?.held).toEqual(['걷기 — 가능한 장소 확인 전 보류']);
+    expect(h.guide?.measurement?.rows.map(v=>v.value)).toEqual(['64.2 kg','25.5 %']);
+    expect(JSON.stringify(h)).not.toContain(secret);
+    const pdf=await renderHandout(h,await font());
+    expect((await pdfDoc(pdf)).getPageCount()).toBe(multi?3:1);
+    await writeFile(info.outputPath(multi?'multi.pdf':'explain.pdf'),pdf);
+  }
+});
+
+test('상한과 별도 소요 시간을 운동 실행량으로 바꿔 표시하지 않는다',()=>{
+  for(const amount of ['휴식 포함 최대 8분','8분 미만','2세트 × 6회']){
+    expect(guideDose({amount,minutes:8})).toMatchObject({timed:false,dose:amount,minutes:'8분'});
+  }
+  expect(guideDose({amount:'총 8분 이내 (휴식 포함)',minutes:8})).toMatchObject({timed:true,limit:true});
 });

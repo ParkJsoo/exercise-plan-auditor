@@ -1,22 +1,20 @@
 /// <reference types="vite/client" />
 import fontDataUrl from './fonts/D2Coding.ttf?inline';
+import boldUrl from './fonts/D2CodingBold.ttf?inline';
 import { renderHandout } from './handoutRender';
 import { projectPlan, projectVisit, type Handout } from './handoutDocument';
 import type { VisitFinal } from './visitModel';
 import type { FinalizedPlan } from './model';
 import type { BodyMeasurement } from './BodyInput';
 
-let fontBytes: Uint8Array | undefined;
-function bundledFont(): Uint8Array {
-  if (!fontBytes) {
-    const encoded = fontDataUrl.slice(fontDataUrl.indexOf(',') + 1);
-    fontBytes = Uint8Array.from(atob(encoded), ch => ch.charCodeAt(0));
-  }
-  return fontBytes;
+function decode(url: string) {
+  return Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), ch => ch.charCodeAt(0));
 }
+let fonts: { regular: Uint8Array; bold: Uint8Array } | undefined;
 async function download(handout: Handout, filename: string, signal?: AbortSignal) {
   signal?.throwIfAborted();
-  const data = await renderHandout(handout, bundledFont(), signal);
+  fonts ??= { regular: decode(fontDataUrl), bold: decode(boldUrl) };
+  const data = await renderHandout(handout, fonts.regular, signal, fonts.bold);
   signal?.throwIfAborted();
   const url = URL.createObjectURL(new Blob([new Uint8Array(data).buffer], {type:'application/pdf'}));
   const anchor = document.createElement('a');

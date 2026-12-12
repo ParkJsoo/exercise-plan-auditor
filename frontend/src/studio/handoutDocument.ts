@@ -1,11 +1,22 @@
 import { GOAL_LABELS, addDays, sessionMinutes, type FinalizedPlan } from './model';
-import type { VisitFinal } from './visitModel';
+import type { VisitAction, VisitFinal } from './visitModel';
 import type { BodyMeasurement } from './BodyInput';
 
 export type HandoutSection = { title: string; lines: string[]; newPage?: boolean; pageLabel?: string; role?: 'action' | 'session' | 'exercise' };
-export type Handout = { title: string; meta: string; edition?: string; sections: HandoutSection[] };
+export type MeasurementTable = { date: string; context: string; rows: { name: string; value: string }[] };
+export type GuideAction = Pick<VisitAction, 'title'|'recurrence'|'when'|'where'|'method'|'intensity'|'rest'|'minutes'|'equipment'|'amount'|'alternative'|'adjustment'>;
+export type Guide = {
+  date: string; actions: GuideAction[]; summary: string; question: string; facts?: string;
+  next: string; held: string[]; measurement?: MeasurementTable;
+};
+export type Handout = { guide?: Guide; title: string; meta: string; edition?: string; sections: HandoutSection[] };
 const metricLabels: Record<string, string> = { height: '키', weight: '체중', skeletalMuscle: '골격근량', fatMass: '체지방량', fatPercent: '체지방률' };
 const dateTime = (stamp: string) => new Date(stamp).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', hour12: false }) + ' (한국시간)';
+function measurementTable(body: BodyMeasurement): MeasurementTable {
+  return { date: body.measuredOn, context: measured(body)[1], rows: body.values.map(v => ({
+    name: metricLabels[v.metric] ?? v.metric, value: v.value + ' ' + v.unit
+  })) };
+}
 function measured(body: BodyMeasurement): string[] {
   return [`${body.measuredOn} 측정 · ${body.values.map(v => `${metricLabels[v.metric] ?? v.metric} ${v.value} ${v.unit}`).join(' · ')}`,
     `측정 조건: ${body.conditions || '미확인 — 비교 전 확인 필요'}${body.device ? ' · ' + body.device : ''}`];
@@ -30,7 +41,14 @@ export function projectVisit(final: Pick<VisitFinal, 'draft' | 'selected' | 'hel
   }
   if (!selected.length) sections.push({ title: '실행 행동', lines: ['오늘 합의한 실행 행동은 없습니다. 이 안내는 구체 운동을 시작해도 된다는 승인이 아닙니다.'] });
   if (draft.nextCheck || held.length) sections.push({ title: '먼저 확인할 내용', lines: [draft.nextCheck, ...held.map(a => `실행 보류 · ${a.title} — ${a.holdReason}`)].filter(Boolean) });
-  return { edition: `상담 안내문 ${version}판`, title: final.kind === 'practice' ? '함께 정한 실천 안내' : '설명·추가 확인 안내',
+  const guide: Guide = {
+    date: draft.date, summary: draft.summary, question: sections[0].lines[0], facts: draft.publicFacts,
+    next: draft.nextCheck, held: held.map(a => a.title + ' — ' + a.holdReason),
+    measurement: body ? measurementTable(body) : undefined,
+    actions: selected.map(({title, recurrence, when, where, method, intensity, rest, minutes, equipment, amount, alternative, adjustment}) =>
+      ({title, recurrence, when, where, method, intensity, rest, minutes, equipment, amount, alternative, adjustment})),
+  };
+  return { guide, edition: `상담 안내문 ${version}판`, title: final.kind === 'practice' ? '함께 정한 실천 안내' : '설명·추가 확인 안내',
     meta: [`상담일 ${draft.date}`, `상담자 ${draft.professional}`, draft.organization, final.confirmedAt ? `확정 ${dateTime(final.confirmedAt)}` : '검토 미리보기', `안내문 ${version}판`].filter(Boolean).join(' · '), sections: sections.concat(details) };
 }
 
