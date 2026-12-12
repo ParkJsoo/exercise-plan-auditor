@@ -75,3 +75,10 @@
 .tool-setup { background: #f2f6f0; border-radius: 8px; padding: 12px; margin-top: 8px; font-size: 14px; }
 .tool-setup small { display: block; color: #735221; line-height: 1.6; }
 .tool-fields { display: grid; gap: 0 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+
+.compare-jump { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,225px),1fr)); gap:6px; }
+.compare-jump button { display:grid; gap:4px; text-align:left; white-space:normal; }
+.compare-jump span { font-weight:400; font-variant-numeric:tabular-nums; }
+.alternative-card, .alternative-panel, .alternative-results { scroll-margin-top: 86px; overflow-wrap: anywhere; }
+.alternative-results h4 { margin: 16px 0 6px; font-size: 15px; }
+.alternative-panel:focus, .alternative-results:focus { outline-offset: 3px; }

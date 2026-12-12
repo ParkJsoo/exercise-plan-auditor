@@ -1,0 +1,46 @@
+import { test, expect } from '@playwright/test';
+
+for (const width of [390,768,1440]) test(width+'px 단축 비교 · 주간 손익과 유지 조건을 보고 적용·복구한다',async({page},info)=>{
+  await page.setViewportSize({width,height:900});page.setDefaultTimeout(5000);
+  const field=(name:string)=>page.getByLabel(name,{exact:true});
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  await page.goto('/');await page.getByRole('button',{name:/케이스로 계획 만들기/}).click();
+  await field('실제 나이').fill('36');await field('우선 목표 / 케이스').selectOption('body_composition');
+  await field('주당 가능 횟수').fill('3');await field('회당 가능 시간 (분)').fill('45');
+  for(const name of ['레그 프레스 머신','힙 쓰러스트 머신','체스트 프레스 머신','시티드 로우 머신'])
+    await page.getByRole('checkbox',{name,exact:true}).check();
+  if(await page.getByRole('navigation',{name:'정보 입력 이동'}).isVisible())await click('계획 준비');
+  await field('계획 시작일').fill('2026-12-14');await click('초안 구성하기');await click('기간');
+  const row=page.locator('.schedule-list li button').first();
+  await click('세션 대안');await field('바꾸려는 이유').fill('30분 수업');await field('단축 후 목표 시간 (분 이하)').fill('30');
+  await click('대안 찾기');
+  const cards=page.locator('.alternative-card');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText('저항운동 세트 유지');
+  await expect(cards.first().locator('.alternative-impact')).toContainText('17.1');
+  const impact=cards.last().locator('.alternative-impact');
+  for(const value of ['32.9','28.7','머신 레그 프레스','머신 체스트 프레스','머신 시티드 로우'])await expect(impact).toContainText(value);
+  await expect(impact).toContainText(/18\s*→\s*15/);
+  await expect(impact).toContainText(/6\s*→\s*3/);
+  await page.getByRole('navigation',{name:'단축 방식별 결과로 이동'}).getByRole('button',{name:/유산소 시간 유지/}).click();
+  await expect(cards.last()).toBeFocused();
+  await page.screenshot({path:info.outputPath('visible.png')});
+  await cards.last().screenshot({path:info.outputPath('compare.png')});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  const keep=field('단축할 때 유지할 분량');
+  await keep.selectOption('sets');await expect(cards).toHaveCount(0);
+  await field('유지할 유산소 시간 (분 이상, 선택)').fill('20');await click('대안 찾기');
+  await expect(page.locator('.alternative-results')).toContainText('후보가 없습니다');
+  await keep.selectOption('aerobic');await click('대안 찾기');await expect(cards).toHaveCount(1);
+  await click('이 대안 적용·재검토');await expect(row).toContainText('약 29분');
+  await click('주간 대안');await field('바꾸려는 이유').fill('복원 전 비교');await click('대안 찾기');
+  await expect(cards.first()).toBeVisible();
+  await click('대안 적용 전으로 되돌리고 재검토');await expect(row).toContainText('약 33분');
+  await expect(cards).toHaveCount(0);
+  await click('세션 대안');await field('바꾸려는 이유').fill('편집 전 비교');await click('대안 찾기');
+  await expect(cards.first()).toBeVisible();
+  await field('세션 이름').fill('변경된 회차');await expect(cards).toHaveCount(0);
+  await click('기간');await click('세션 대안');await field('바꾸려는 이유').fill('다른 날 보기');await click('대안 찾기');
+  await expect(cards.first()).toBeVisible();
+  await click('일');await field('보기 기준일').fill('2026-12-16');await expect(cards).toHaveCount(0);
+});

@@ -1,0 +1,39 @@
+.alternative-impact {
+  margin: 12px 0;
+  font-size: 14px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.impact-heading { font-size: 13px; font-weight: 600; margin-bottom: 6px; color: #3d6053; }
+.impact-scopes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 221px), 1fr));
+  gap: 6px;
+}
+.impact-scope { background: #f1f6ef; border-radius: 7px; padding: 10px 12px; }
+.impact-scope dl {
+  margin: 5px 0 0;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 8px;
+}
+.impact-scope dd { margin: 0; text-align: right; }
+.impact-scope dt, .impact-exercise span { color: #465e55; }
+.impact-scope dd strong { color: #154d3e; }
+.impact-exercise { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; white-space: pre-line; }
+.impact-exercise > strong { display: block; margin-bottom: 3px; }
+.impact-exercise span { display: inline-block; min-width: 3.1em; margin-right: 4px; }
+.alternative-impact summary { cursor: pointer; font-weight: 600; color: #225849; }
+.impact-exercise details > div { padding: 4px 0; }
+.impact-exercises { container-type: inline-size; }
+@container (min-width: 560px) {
+  .impact-exercise {
+    display: grid;
+    grid-template-columns: minmax(10em, 1fr) 2fr;
+    column-gap: 1em;
+  }
+  .impact-exercise > strong { grid-row: span 2; }
+  .impact-exercise details { grid-column: 1 / -1; }
+}

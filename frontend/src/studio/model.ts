@@ -86,6 +86,7 @@ export type AlternativeObjective = "replace_exercise" | "shorten_session" | "ext
 export type AlternativeRequest = {
   scope: "exercise" | "session" | "week"; sessionId?: string; exerciseId?: string; week?: number;
   reason: string; goal: string; objective?: AlternativeObjective; targetMinutes?: number;
+  keepVolume?: "sets" | "aerobic";
   targetEquipment?: string; targetFirstDate?: string; minAerobicMinutes?: number; maxAddedAerobicMinutes?: number;
 };
 export type Alternative = {
@@ -794,6 +795,79 @@ export function filterSessions(plan: Plan, view: "day" | "week" | "month" | "per
   if (view === "week") { const weekday = new Date(`${anchor}T00:00:00Z`).getUTCDay(); start = addDays(anchor, -((weekday + 6) % 7)); end = addDays(start, 6); }
   return plan.sessions.filter((session) => view === "period" || view === "month" ? view === "period" || session.date.slice(0, 7) === anchor.slice(0, 7) : session.date >= start && session.date <= end).sort((a, b) => a.date.localeCompare(b.date));
 }
+// Narrative instructions cannot be rewritten safely when the numeric dose changes.
+function writtenDose(ex: Exercise) {
+  const text = [ex.name,ex.purpose,ex.instructions,ex.load,ex.intensity,ex.adjustment].join(' ');
+  return ex.kind === 'aerobic' ? /\d\s*(?:시간|분|초|hours?|mins?|seconds?)/i.test(text)
+    : /\d\s*(?:세트|sets?|[x×*]\s*\d)|(?:세트|sets?)\s*[:：]?\s*\d/i.test(text);
+}
+
+// Work on a fresh session per strategy. Directly timed blocks and directional work
+// keep their own duration and dose. A mixed option minimizes set loss first.
+function shortenSession(session: Session, member: Member, limit: number, floor: number,
+                        keep: AlternativeRequest["keepVolume"]) {
+  const rehab = member.rehab;
+  const profile = !rehab && factReady(member.information) ? member.trainingProfile : undefined;
+  const maxAerobic = profile?.maxAerobicMinutes ?? Infinity;
+  const discrete = session.exercises.some(sideOf);
+  const eligible = session.exercises.filter(ex => !writtenDose(ex) && !ex.sideDose && !sideOf(ex) && !everyday(ex.cardId, ex.name) && ex.blockMinutes == null);
+  const reduceAerobic = () => {
+    for (const ex of eligible) {
+      if (ex.kind !== "aerobic" || !finitePositive(ex.minutes)) continue;
+      const allowed = rehab && orderFor(rehab, ex);
+      if (rehab && !allowed) continue;
+      const minimum = allowed ? allowed.minMinutes ?? allowed.minutes ?? ex.minutes : 1;
+      if (!finitePositive(minimum) || ex.minutes <= minimum) continue;
+      const aerobic = totals([session]).aerobicMinutes;
+      const excess = Math.max(sessionMinutes(session) - limit, aerobic - maxAerobic);
+      if (excess <= 0) break;
+      const spare = Math.min(ex.minutes - minimum, aerobic - floor);
+      if (spare <= 0) continue;
+      const reduction = discrete ? Math.min(Math.ceil(excess - 1e-9), Math.floor(spare + 1e-9)) : Math.min(excess, spare);
+      if (reduction > 0) ex.minutes = Math.max(minimum, Number((ex.minutes - reduction).toFixed(9)));
+    }
+  };
+  const original = eligible.map(ex => ex.minutes);
+  if (keep !== "aerobic") reduceAerobic();
+  if (keep === "sets") return;
+
+  // Each extra set costs the same time for one movement. Removing the largest
+  // eligible increments first minimizes the number of lost sets.
+  const rows = eligible.flatMap(ex => {
+    if (ex.kind !== "resistance" || !wholePositive(ex.sets) || !wholePositive(ex.reps) || ex.restSeconds == null) return [];
+    const allowed = rehab && orderFor(rehab, ex);
+    if (rehab && !allowed) return [];
+    const minimum = allowed ? allowed.minSets ?? allowed.sets ?? ex.sets : 1;
+    if (!wholePositive(minimum) || ex.sets <= minimum) return [];
+    return [{ ex, minimum, cost: (ex.reps * 3 + ex.restSeconds) / 60 }];
+  }).sort((a, b) => b.cost - a.cost);
+  if (profile?.maxResistanceSets != null) {
+    // The same movement may be split across several entries, including fixed blocks.
+    const allowance = profile.maxResistanceSets;
+    const counts = new Map<string,number>();
+    for (const ex of session.exercises.filter(e => e.kind === "resistance")) {
+      const key = exerciseIdentity(ex);
+      counts.set(key, (counts.get(key) ?? 0) + (executionSets(ex) ?? 0));
+    }
+    for (const { ex, minimum } of rows) {
+      const key = exerciseIdentity(ex);
+      const count = counts.get(key)!;
+      const lost = Math.min(ex.sets! - minimum, Math.max(0, count - allowance));
+      ex.sets! -= lost;
+      counts.set(key, count - lost);
+    }
+  }
+  for (const { ex, minimum, cost } of rows) {
+    const excess = sessionMinutes(session) - limit;
+    if (excess <= 0) break;
+    ex.sets = Math.max(minimum, ex.sets! - Math.max(1, Math.ceil((excess - 1e-9) / cost)));
+  }
+  // Whole sets may save more than required. Keep any recoverable aerobic time.
+  if (!keep) {
+    eligible.forEach((ex, i) => { ex.minutes = original[i]; });
+    reduceAerobic();
+  }
+}
 export function proposeAlternatives(member: Member, plan: Plan, request: AlternativeRequest, bodyRevision = 0): Alternative[] {
   if (!request.reason.trim() || !request.goal.trim()) return [];
   const expectedObjective: Record<AlternativeRequest["scope"], AlternativeObjective> = { exercise: "replace_exercise", session: "shorten_session", week: "reschedule_week" };
@@ -803,6 +877,7 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
   const { targetEquipment, targetFirstDate, minAerobicMinutes, maxAddedAerobicMinutes, targetMinutes: requestedMinutes } = request;
   if (requestedMinutes !== undefined && (request.scope !== "session" || !finitePositive(requestedMinutes))) return [];
   if (!extending && maxAddedAerobicMinutes !== undefined) return [];
+  if (request.keepVolume !== undefined && (objective !== "shorten_session" || !["sets", "aerobic"].includes(request.keepVolume))) return [];
   if (minAerobicMinutes !== undefined && (objective !== "shorten_session" || !finitePositive(minAerobicMinutes))) return [];
   if (targetEquipment !== undefined && (objective !== "replace_exercise" || (!member.inventory && !equipmentAvailable(member, targetEquipment)))) return [];
   if (targetFirstDate !== undefined && (objective !== "reschedule_week" || !validDate(targetFirstDate))) return [];
@@ -821,11 +896,12 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
     const signature = (finding: Finding) => JSON.stringify([finding.title, finding.detail, finding.memberField, finding.sessionId, finding.exerciseId]);
     const before = new Set(reviewPlan(member, plan, bodyRevision).findings.filter((finding) => finding.status === "conflict").map(signature));
     const conflicts = reviewPlan(member, candidate, bodyRevision).findings.filter((finding) => finding.status === "conflict");
-    if (conflicts.some((finding) => !before.has(signature(finding)))) return;
+    if (conflicts.some((finding) => !before.has(signature(finding)) ||
+      (objective === "shorten_session" && finding.sessionId === request.sessionId))) return;
     if (conflicts.length) tradeoff += ` 대상 밖 기존 충돌 ${conflicts.length}건이 남아 있으며 확정 전에 해결해야 합니다.`;
     const preserved = extending ? "운동 종류·순서, 저항운동의 세트·횟수, 강도·휴식, 다른 회차"
       : request.scope === "exercise" ? "선택 운동의 움직임 목적과 대상 밖 세션"
-      : request.scope === "session" ? "운동 종류·순서·휴식과 대상 밖 세션" + (minAerobicMinutes === undefined ? "" : ` · 유산소 최소 ${minAerobicMinutes}분`)
+      : request.scope === "session" ? "운동 종류·순서, 세트 사이 휴식 간격, 다른 회차" + (minAerobicMinutes === undefined ? "" : ` · 유산소 최소 ${minAerobicMinutes}분`)
       : "운동 종류·실행량·이동한 주 안의 간격과 다른 주 일정";
     proposals.push({ id: createEntryId(), baseKey, scope: request.scope, title, reason: request.reason, objective, ...(request.targetMinutes === undefined ? {} : { targetMinutes: request.targetMinutes }), requestedGoal: request.goal, preserved, changed, tradeoff, plan: candidate });
   };
@@ -935,44 +1011,39 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
         "추가 시간은 비교용입니다. 현재 활동·건강 조건과 늘린 분량을 실제로 수행할 수 있는지 확인하세요.", next);
     }
   } else if (request.scope === "session" && session) {
-    if (!sessionTimingReady(session,member.rehab)) return [];
-    const estimateTolerance = 1e-9;
-    const beforeMinutes = sessionMinutes(session);
-    const precise=session.exercises.some(sideOf);
-    const targetMinutes = request.targetMinutes ?? Math.min(beforeMinutes * 0.75, member.minutes ?? beforeMinutes);
-    const aerobicBefore = totals([session]).aerobicMinutes;
-    const aerobicFloor = minAerobicMinutes ?? 0;
-    if (!finitePositive(targetMinutes) || targetMinutes >= beforeMinutes || aerobicFloor > aerobicBefore + estimateTolerance) return [];
-    const next = editPlan(plan, (draft) => {
-      const target = draft.sessions.find((item) => item.id === session.id)!;
-      // Keep the movement choices and recovery. Only explicitly permitted draft amounts can shrink.
-      for (const ex of [...target.exercises.filter((item) => item.kind === "aerobic"), ...target.exercises.filter((item) => item.kind === "resistance")]) {
-        const remaining = sessionMinutes(target) - targetMinutes;
-        if (remaining <= estimateTolerance) break;
-        const allowed = member.rehab && orderFor(member.rehab,ex);
-        if (restricted && !allowed) continue;
-        if (ex.kind === "aerobic" && finitePositive(ex.minutes)) {
-          const minimum = restricted ? allowed!.minMinutes ?? allowed!.minutes ?? ex.minutes : 1;
-          if (!finitePositive(minimum) || ex.minutes <= minimum) continue;
-          const unusedAerobic = Math.max(0, totals([target]).aerobicMinutes - aerobicFloor);
-          const reduction=precise ? Math.min(Math.ceil(remaining-estimateTolerance),Math.floor(unusedAerobic+estimateTolerance)) :
-            Math.min(remaining, unusedAerobic);
-          ex.minutes = Math.max(minimum, ex.minutes - reduction);
-        } else if (!everyday(ex.cardId,ex.name) && ex.kind === "resistance" && wholePositive(ex.sets) && wholePositive(ex.reps) && ex.restSeconds !== null && ex.restSeconds >= 0) {
-          const minimum = restricted ? allowed!.minSets ?? allowed!.sets ?? ex.sets : 1;
-          if (!wholePositive(minimum) || ex.sets <= minimum) continue;
-          const minutesPerSet = ex.reps * 3 / 60 + ex.restSeconds / 60;
-          ex.sets -= Math.min(ex.sets - minimum, Math.ceil((remaining - estimateTolerance) / minutesPerSet));
-        }
-      }
-    });
-    const after = next.sessions.find((item) => item.id === session.id)!;
-    if (sessionMinutes(after) < beforeMinutes && sessionMinutes(after) <= targetMinutes + estimateTolerance &&
-        totals([after]).aerobicMinutes + estimateTolerance >= aerobicFloor) {
-      const aerobicChange = minAerobicMinutes === undefined ? "" : ` 유산소 ${aerobicBefore.toFixed(1)} → ${totals([after]).aerobicMinutes.toFixed(1)}분.`;
-      const change=precise ? sessionTimeText(session)+" → "+sessionTimeText(after)
-        : beforeMinutes.toFixed(1)+" → "+sessionMinutes(after).toFixed(1)+"분";
-      push("세션 분량 줄이기", `동작과 휴식 유지, 예상 ${change}. 목표 ${targetMinutes.toFixed(1)}분 이하.` + aerobicChange, "세트 또는 유산소 시간이 줄어듭니다. 같은 운동 효과를 보장하지 않습니다. 자유롭게 적은 추가 요청의 이행 여부는 별도로 확인하세요.", next);
+    if (!sessionTimingReady(session, member.rehab) || !plan.sourceConfirmed) return [];
+    if (!restricted && member.trainingProfile && factReady(member.information) && trainingProfileIssues(member.trainingProfile).length) return [];
+    const before = totals([session]);
+    const limit = Math.min(requestedMinutes ?? Number((before.minutes * 0.75).toFixed(9)), member.minutes ?? before.minutes);
+    const floor = minAerobicMinutes ?? 0;
+    if (!finitePositive(limit) || limit >= before.minutes || floor > before.aerobicMinutes + 1e-9) return [];
+    const compare = (keep: AlternativeRequest["keepVolume"]) => {
+      const next = editPlan(plan, draft => {
+        const target = draft.sessions.find(s => s.id === session.id)!;
+        shortenSession(target, member, limit, floor, keep);
+        if (draft.origin === "imported") draft.sourceConfirmed = false;
+      });
+      const target = next.sessions.find(s => s.id === session.id)!;
+      const after = totals([target]);
+      if (after.minutes > limit || after.aerobicMinutes + 1e-9 < floor) return;
+      const setsLost = before.sets - after.sets;
+      const aerobicLost = before.aerobicMinutes - after.aerobicMinutes;
+      if (!keep && (!setsLost || !aerobicLost)) return;
+      const title = keep === "sets" ? (before.sets ? "저항운동 세트 유지" : "유산소 시간 줄이기")
+        : keep === "aerobic" ? (before.aerobicMinutes ? "유산소 시간 유지" : "저항운동 세트 줄이기")
+        : "세트와 유산소 함께 조절";
+      const change = session.exercises.some(sideOf) ? sessionTimeText(session) + " → " + sessionTimeText(target)
+        : before.minutes.toFixed(1) + " → " + after.minutes.toFixed(1) + "분";
+      const losses = [setsLost ? "저항운동 " + setsLost + "세트 감소" : "",
+        aerobicLost ? "유산소 시간이 줄어듭니다" : ""].filter(Boolean).join(" · ");
+      push(title, `회차 예상 ${change} · 목표 ${limit}분 이하`, losses +
+        ". 운동 효과와 추가 요청은 별도로 확인하세요." + (!next.sourceConfirmed ? " 적용 후 원문을 다시 대조하세요." : ""), next);
+    };
+    if (request.keepVolume) compare(request.keepVolume);
+    else {
+      compare("sets");
+      compare("aerobic");
+      if (!proposals.length) compare(undefined);
     }
   } else if (request.scope === "week" && Number.isInteger(request.week) && validDate(plan.startDate)) {
     const week = request.week!;
