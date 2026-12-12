@@ -1,3 +1,4 @@
+import { TOOL_LABELS, toolKeys } from './tools';
 import { useEffect, useRef, useState } from 'react';
 import { EXERCISE_FIELD_LABELS, blankMember, emptyPlan, generatePlan, editPlan, reviewPlan, reviewIsCurrent, proposeAlternatives, applyAlternative, restorePlan, finalizePlan, seoulDate, daysBetween, sessionMinutes, sessionTimingReady, type Finding, type Member, type Plan, type Review, type Alternative, type AlternativeRequest, type FinalizedPlan, type Session, type Exercise, type ExerciseField } from './model';
 import { MemberEditor, Field, goals } from './MemberEditor';
@@ -103,7 +104,7 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
       setSelectedId(finding.sessionId);
       setWorkPanel('plan');
       setFocusTarget({ sessionId: finding.sessionId, exerciseId: finding.exerciseId, field });
-    } else if (finding.memberField) movePanel('work', 'member');
+    } else if (finding.memberField) movePanel('work', 'member', finding.memberField === 'equipment' ? '#work-member .equipment-editor' : undefined);
     else if (finding.planField === 'setup') { setStep('setup'); movePanel('setup', 'prepare'); }
     else movePanel('work', 'plan', finding.planField === 'source' ? '.source-review' : finding.planField === 'period' ? '.period-notes' : '.plan-editor');
   }
@@ -174,7 +175,7 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
       {step === 'work' && <PanelNavigation kind="work" active={workPanel} onChange={next => movePanel('work', next)} items={[["member", "회원 정보"], ["plan", "계획·대안"], ["review", "검토·확정"]]} />}
       {plan && <div hidden={step !== 'work'} className="studio-workspace"><aside id="work-member" tabIndex={-1} data-active={workPanel === 'member'} className="member-sidebar work-task"><span className="eyebrow">CASE CONTEXT</span><h3>{goals[member.goal]}</h3><dl className="member-summary"><div><dt>가능 횟수</dt><dd>주 {member.daysPerWeek ?? '?'}회</dd></div><div><dt>회당 시간</dt><dd>{member.minutes ?? '?'}분</dd></div></dl><p className="muted">{member.equipment.join(' · ') || '장비 확인 필요'}</p><details style={{ marginTop: 20 }}><summary>회원 정보 확인·수정</summary>{step === 'work' && <MemberEditor member={member} onChange={modifyMember} />}</details><details style={{ marginTop: 20 }}><summary>체성분 확인값 {body ? '있음' : '없음'}</summary>{body ? <p className="muted">{body.measuredOn} · {body.values.map(v => `${v.metric} ${v.value}${v.unit}`).join(', ')}. 기기: {body.device || '미확인'} · 측정 조건·다음 비교 참고: {body.conditions || '미확인 — 비교 전 확인 필요'}. 근력·통증·재활 단계 판단에는 사용하지 않습니다.</p> : <p className="muted">선택 입력 없이 계속 진행할 수 있습니다.</p>}<button onClick={() => { setStep('setup'); setSetupPanel('body'); }}>자료 확인·수정</button></details><p className="scope-note">정보나 계획을 바꾸면 다시 검토해야 합니다. 확정본은 당시 상태로 보존됩니다.</p></aside>
         <div id="work-plan" tabIndex={-1} data-active={workPanel === 'plan'} className="work-task">{plan.origin === 'imported' && <section className="source-review" tabIndex={-1}><h3>이렇게 읽었어요</h3><pre>{plan.sourceText}</pre>{notices.map((text, i) => <p key={i} className="muted">{text}</p>)}<label className="check-line"><input type="checkbox" checked={plan.sourceConfirmed} onChange={e => changePlan(p => { p.sourceConfirmed = e.target.checked; })} />원문과 일정·항목·수치·단위를 대조하고 누락을 수정했습니다</label></section>}
-          <PlanEditor key={`${plan.id}-${workspaceEpoch}`} plan={plan} rehab={member.rehab !== null || member.goal === 'rehab' || plan.goal === 'rehab'} selectedId={selectedId} focusTarget={focusTarget} onFocusHandled={() => setFocusTarget(null)} onSelect={setSelectedId} onEdit={changePlan} onAlternative={startAlternative} />
+          <PlanEditor key={`${plan.id}-${workspaceEpoch}`} plan={plan} tools={member.tools} rehab={member.rehab !== null || member.goal === 'rehab' || plan.goal === 'rehab'} selectedId={selectedId} focusTarget={focusTarget} onFocusHandled={() => setFocusTarget(null)} onSelect={setSelectedId} onEdit={changePlan} onAlternative={startAlternative} />
           {alternativeRequest && <section className="alternative-panel" aria-label="대안 비교">
             <div className="section-top">
               <h3>{({ exercise: '운동', session: '세션', week: '주간 구성' })[alternativeRequest.scope]} 대안 비교</h3>
@@ -259,6 +260,7 @@ function ReviewFindings({ findings, plan, onNavigate }: {
     const name = exercise?.name.trim() || '이름 미확인 운동';
     const date = session?.date || '날짜 미확인';
     const fields = exercise ? (finding.exerciseFields ?? []).filter(field => {
+      if (Object.hasOwn(TOOL_LABELS, field)) return toolKeys(exercise.equipment).some(k => k === field);
       if (field === 'sets' || field === 'reps') return exercise.kind === 'resistance';
       return field !== 'minutes' || exercise.kind !== 'resistance';
     }) : [];

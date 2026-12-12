@@ -1,3 +1,4 @@
+import { TOOL_LABELS, toolKeys, setupLabel, isNumericToolKey, type ToolKey, type ToolSettings } from './tools';
 import type { Fact, Member, Rehab, TrainingProfile } from './model';
 import { CARDS, MACHINE_EQUIPMENT } from './model';
 
@@ -9,6 +10,46 @@ export function Field({ label, value, onChange, type = 'text', min, max, step, i
   label: string; value: string | number | null; onChange: (v: string) => void; type?: string; min?: number; max?: number; step?: number | 'any'; inputId?: string;
 }) {
   return <label className="studio-field"><span>{label}</span><input id={inputId} type={type} inputMode={type === 'number' ? 'decimal' : undefined} value={value ?? ''} min={min} max={max} step={step} onChange={e => onChange(e.target.value)} /></label>;
+}
+export function ToolFields({ equipment, tools, onChange, prefix = '', idFor }: {
+  equipment: string; tools?: ToolSettings; onChange: (value: ToolSettings) => void;
+  prefix?: string; idFor?: (key: ToolKey) => string;
+}) {
+  const keys = toolKeys(equipment);
+  if (!keys.length) return null;
+  return <div className="tool-fields">{keys.map(key => {
+    const numeric = isNumericToolKey(key);
+    return <Field key={key} label={prefix + TOOL_LABELS[key]} inputId={idFor?.(key)}
+      value={tools?.[key] ?? null} type={numeric ? 'number' : 'text'} step={numeric ? 'any' : undefined}
+      onChange={v => onChange({ ...tools, [key]: numeric ? (v === '' ? null : Number(v)) : v })} />;
+  })}</div>;
+}
+
+const groups = [
+  ['기본 환경·유산소', '맨몸', '의자', '매트', '자전거'],
+  ['소도구', '밴드', '스텝박스', '메디슨볼'],
+  ['프리웨이트', '덤벨', '바벨'],
+  ['사용 가능한 저항운동 머신', ...MACHINE_EQUIPMENT, '머신'],
+];
+export function EquipmentEditor({ member, onChange }: { member: Member; onChange: (patch: Partial<Member>) => void }) {
+  function toggle(item: string, checked: boolean) {
+    const tools = { ...member.tools };
+    if (!checked) for (const key of toolKeys(item)) delete tools[key];
+    onChange({ tools, equipment: checked ? [...member.equipment, item] : member.equipment.filter(v => v !== item) });
+  }
+  return <div className="equipment-editor">{groups.map(([title, ...items]) =>
+    <fieldset key={title}><legend>{title}</legend>
+      <div className="equipment-options">{items.map(item => <label key={item}>
+        <input type="checkbox" checked={member.equipment.includes(item)} onChange={e => toggle(item, e.target.checked)} />
+        {item === '머신' ? '머신 (종류 미확인)' : item}
+      </label>)}</div>
+      {items.filter(item => member.equipment.includes(item) && toolKeys(item).length).map(item =>
+        <div className="tool-setup" key={item}>
+          <strong>{item} · 이번에 사용할 설정</strong>
+          <ToolFields equipment={item} tools={member.tools} prefix="사용 가능 · " onChange={tools => onChange({ tools })} />
+          {!setupLabel(item, member.tools) && <small>설정을 확인하면 대안에 반영됩니다. 높이·중량은 0보다 크게 입력하세요.</small>}
+        </div>)}
+    </fieldset>)}</div>;
 }
 export function FactEditor({ label, fact, onChange }: { label: string; fact: Fact; onChange: (f: Fact) => void }) {
   return <fieldset className="fact-field"><legend>{label}</legend>
@@ -26,11 +67,14 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
   const profile = member.trainingProfile ?? { familiarResistanceIds: [], aerobicCardId: null, maxAerobicMinutes: null, maxResistanceSets: null };
   const changeProfile = (patch: Partial<TrainingProfile>) => factual({ trainingProfile: { ...profile, ...patch } });
   const changeRehab = (patch: Partial<Rehab>) => change({ rehab: { ...rehab!, ...patch } });
-  const equipmentOption = (item: string, label = item) => <label key={item}>
-    <input type="checkbox" checked={member.equipment.includes(item)}
-      onChange={event => factual({ equipment: event.target.checked ? [...member.equipment, item] : member.equipment.filter(value => value !== item) })} />
-    {label}
-  </label>;
+  function selectAllowed(index: number, exerciseId: string) {
+    const current = rehab!.allowed[index];
+    if (current.exerciseId === exerciseId) return;
+    const populated = Object.entries(current).some(([k,v]) => k !== 'exerciseId' && v != null && v !== '');
+    if (populated && !window.confirm('다른 운동으로 바꾸면 이 항목의 기존 허용 조건이 지워집니다. 새 지시를 입력하시겠습니까?')) return;
+    changeRehab({ ...(populated ? { status: 'unknown' } : {}),
+      allowed: rehab!.allowed.map((r,n) => n === index ? { exerciseId, intensity: '', instructions: '' } : r) });
+  }
   return <div className="member-editor">
     <p className="muted">케이스는 질문의 출발점입니다. 회원의 실제 값을 입력하고 출처를 확인하세요. 이름·전화번호는 필요하지 않습니다.</p>
     <label className="studio-field"><span>우선 목표 / 케이스</span><select aria-label="우선 목표 / 케이스" value={member.goal} onChange={e => factual({ goal: e.target.value as Member['goal'] })}>{Object.entries(goals).map(([v, title]) => <option key={v} value={v}>{title}</option>)}</select></label>
@@ -39,16 +83,8 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
     <Field label="회당 가능 시간 (분)" type="number" min={1} max={240} value={member.minutes} onChange={v => factual({ minutes: v === '' ? null : Number(v) })} />
     <Field label="운동 경험·수행 가능한 동작" value={member.experience} onChange={experience => factual({ experience })} />
     <Field label="현재 활동·확인한 기능" value={member.activity} onChange={activity => factual({ activity })} />
-    <fieldset className="equipment-options">
-      <legend>사용 가능한 도구와 유산소 장비</legend>
-      {['맨몸', '의자', '매트', '밴드', '덤벨', '자전거'].map(item => equipmentOption(item))}
-    </fieldset>
-    <fieldset className="equipment-options">
-      <legend>사용 가능한 저항운동 머신</legend>
-      {MACHINE_EQUIPMENT.map(item => equipmentOption(item))}
-      {equipmentOption('머신', '머신 (종류 미확인)')}
-    </fieldset>
-    <p className="muted">일반 초안에는 선택한 기종만 반영합니다. 기종을 모르면 확인한 다른 장비로 초안을 만들 수 있습니다.</p>
+    <EquipmentEditor member={member} onChange={factual} />
+    <p className="muted">장비별로 이번에 쓸 설정 하나를 입력하세요. 설정은 회원용 출력에 표시됩니다. {rehab || member.goal === 'rehab' ? '재활 운동은 아래 허용표에 담당자가 확인한 설정을 따로 기록하세요.' : '스텝박스·메디슨볼·바벨은 아래에서 수행을 확인한 동작을 선택하고 기본 정보·환경을 확인하면 해당 동작을 구성할 때 우선합니다.'}</p>
     {!rehab && member.goal !== 'rehab' && <details className="fact-field">
       <summary>확인한 동작과 시작 분량 (선택)</summary>
       <p className="muted">확인한 항목만 고르세요. 기본 정보·환경에 출처와 확인일을 기록해 확인하면 일반 계획에 반영됩니다. 자유 문장과 연령만으로 수행량을 추정하지 않습니다.</p>
@@ -89,7 +125,15 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
         {([['protocol', '프로토콜·수술/상태'], ['version', '프로토콜 버전'], ['source', '담당자 지시 출처'], ['stage', '확인한 현재 단계'], ['functionalStatus', '확인한 기능·동반 처치'], ['restrictions', '금지·허용 범위와 중단 조건'], ['progression', '다음 검토·진행 조건'], ['confirmedBy', '허용 범위 확인자'], ['confirmedAt', '허용 범위 확인일']] as const).map(([key, label]) => <Field key={key} label={label} type={key === 'confirmedAt' ? 'date' : 'text'} value={rehab[key]} onChange={v => changeRehab({ [key]: v })} />)}
         <Field label="담당자가 허용한 주당 세션 상한" type="number" min={1} max={7} value={rehab.maxSessionsPerWeek ?? null} onChange={v => changeRehab({ maxSessionsPerWeek: v === '' ? null : Number(v) })} />
         {rehab.allowed.map((row, i) => <fieldset key={i}><legend>허용 운동 {i + 1}</legend>
-          <label className="studio-field"><span>운동 {i + 1}</span><select aria-label={`운동 ${i + 1}`} value={row.exerciseId} onChange={e => changeRehab({ allowed: rehab.allowed.map((r, n) => n === i ? { ...r, exerciseId: e.target.value } : r) })}>{CARDS.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          <label className="studio-field"><span>운동 {i + 1}</span><select aria-label={`운동 ${i + 1}`} value={row.exerciseId} onChange={e => selectAllowed(i, e.target.value)}>{CARDS.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          {toolKeys(CARDS.find(c => c.id === row.exerciseId)?.equipment ?? '').length > 0 && <div className="tool-setup">
+            <strong>담당자가 허용한 설정</strong>
+            <ToolFields equipment={CARDS.find(c => c.id === row.exerciseId)!.equipment} tools={row.tools} prefix={`허용 ${i + 1} · `}
+              onChange={tools => changeRehab({ status: 'unknown', allowed: rehab.allowed.map((r,n) => n === i ? { ...r, tools } : r) })} />
+            <p>실제 허용표의 부하·중단 조건까지 입력하고 프로토콜 확인 상태를 다시 지정하세요.</p>
+            {row.exerciseId === 'step-up' && <p>수행 지시에 방향·디딜 발·횟수 기준을, 부하에 체중부하 조건을 적으세요.</p>}
+            {row.exerciseId === 'ball-squat' && <p>공을 가슴 앞에 들고 하는 동작만 다룹니다. 던지기는 포함하지 않습니다.</p>}
+          </div>}
           {([['sets', '확인 세트'], ['reps', '확인 반복'], ['minutes', '확인 시간 (분)'], ['restSeconds', '확인 휴식 (초)'], ['maxSets', '허용 세트 상한 (선택)'], ['maxReps', '허용 반복 상한 (선택)'], ['maxMinutes', '허용 시간 상한 (선택)'], ['intensity', '허용 강도·척도'], ['instructions', '허용 범위·수행 지시'], ['load', '확인 부하·결정 방법'], ['adjustment', '확인 조절·중단 조건']] as const).map(([key, label]) => { const numeric = ['sets', 'reps', 'minutes', 'restSeconds', 'maxSets', 'maxReps', 'maxMinutes'].includes(key); return <Field key={key} label={`${label} ${i + 1}`} type={numeric ? 'number' : 'text'} value={row[key] ?? null} onChange={v => changeRehab({ allowed: rehab.allowed.map((r, n) => n === i ? { ...r, [key]: numeric ? (v === '' ? null : Number(v)) : v } : r) })} />; })}
           <button onClick={() => changeRehab({ allowed: rehab.allowed.filter((_, n) => n !== i) })}>허용 운동 {i + 1} 삭제</button>
         </fieldset>)}

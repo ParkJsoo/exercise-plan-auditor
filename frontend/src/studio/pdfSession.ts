@@ -41,18 +41,23 @@ type RowLine = {
   draw: (s:Sheet,y:number,firstOnPage:boolean)=>void;
 };
 
-function layoutRow(s:Sheet,r:ExerciseRow,i:number,local:Set<Condition>){
+function layoutRow(s:Sheet,r:ExerciseRow,i:number,local:Set<Condition>,showSettings:boolean){
   const number=String(i+1).padStart(2,'0');
   const primary=[r.name,r.dose,r.rest].map((value,col)=>
     s.wrap(value,columns[col+1]-columns[col]-11,15));
+  const context=[r.purpose===r.phase?'':r.purpose,r.equipment && '장비 '+r.equipment,r.setup].filter(Boolean).join('  ·  ');
+  const contextLines=s.wrap(context,W-columns[0]-12,11);
+  const contextX=columns[0]+s.bold.widthOfTextAtSize(primary[0][0] ?? '',15)+12;
+  const inline=showSettings && primary[0].length===1 && contextLines.length===1 &&
+    contextX+s.regular.widthOfTextAtSize(contextLines[0],11)<=columns[1]-12;
   const lines:RowLine[]=Array.from({length:Math.max(...primary.map(cell=>cell.length))},(_,line)=>({
     height:21,
     draw:(sheet,y)=>primary.forEach((cell,col)=>{
+      if(inline && col===0 && line===0)sheet.text(contextLines[0],contextX,y+3,11,muted);
       if(cell[line])sheet.text(cell[line],columns[col],y,15,ink,true);
     }),
   }));
-  const context=[r.purpose===r.phase?'':r.purpose,r.equipment && '장비 '+r.equipment].filter(Boolean).join('  ·  ');
-  for(const line of s.wrap(context,W-columns[0]-12,11)){
+  if(!inline)for(const line of contextLines){
     if(line)lines.push({height:16,draw:(sheet,y)=>sheet.text(line,columns[0],y,11,muted)});
   }
   const details=[
@@ -124,7 +129,8 @@ export function drawSession(s:Sheet,session:SessionSheet,num:number,weekday:stri
     s.y+=Math.max(45,title.length*26+14);
   }else s.paragraph(name,20,27,ink,true);
   const {common,local}=sessionConditions(session.rows);
-  const rows=session.rows.map((r,i)=>layoutRow(s,r,i,local[i]));
+  const showSettings=session.rows.some(r=>r.setup);
+  const rows=session.rows.map((r,i)=>layoutRow(s,r,i,local[i],showSettings));
   const phaseHeight=20;
   const max=bottom-66-headerHeight;
   const changesPhase=(i:number)=>rows[i].phase!==rows[i-1]?.phase;

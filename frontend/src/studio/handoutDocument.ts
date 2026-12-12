@@ -1,3 +1,4 @@
+import { setupLabel } from './tools';
 import { GOAL_LABELS, addDays, defaultExerciseLoad, sessionMinutes, type FinalizedPlan } from './model';
 import type { VisitAction, VisitFinal } from './visitModel';
 import type { BodyMeasurement } from './BodyInput';
@@ -10,7 +11,7 @@ export type Guide = {
   next: string; held: string[]; measurement?: MeasurementTable;
 };
 export type ExerciseRow = {
-  name:string; phase:string; dose:string; rest:string; equipment:string; intensity:string;
+  name:string; phase:string; dose:string; rest:string; equipment:string; setup?:string; intensity:string;
   purpose:string; instructions:string; load:string; adjustment:string;
 };
 export type SessionSheet = { date:string; title:string; minutes:number; rows:ExerciseRow[] };
@@ -33,7 +34,11 @@ function measured(body: BodyMeasurement): string[] {
 
 // Explicit visitor-facing fields only. No draft/source payloads or model findings are serialized.
 export function projectVisit(final: Pick<VisitFinal, 'draft' | 'selected' | 'held' | 'body' | 'kind'> & { confirmedAt?: string }, version: number): Handout {
-  const { draft, selected, held, body } = final;
+  const { draft, held, body } = final;
+  const selected = final.selected.map(action => {
+    const setup = action.kind === 'exercise' && setupLabel(action.equipment, draft.member.tools);
+    return setup ? { ...action, method: setup + '\n' + action.method } : action;
+  });
   const sections: HandoutSection[] = [{ title: '오늘의 요점', lines: [draft.reason + ' · ' + draft.question, draft.summary] }];
   if (draft.publicFacts) sections.push({ title: '오늘 확인한 내용', lines: [draft.publicFacts] });
   if (body) sections.push({ title: '함께 확인한 측정값', lines: measured(body) });
@@ -94,10 +99,11 @@ export function projectPlan(snapshot: FinalizedPlan, body: BodyMeasurement | nul
       const phase=['준비','본운동','정리'].includes(purpose) ? purpose :
         e.cardId==='warm-up' ? '준비' : e.cardId==='cool-down' ? '정리' : '본운동';
       const load = e.kind !== 'resistance' && e.load === defaultExerciseLoad(e.kind) && e.load === e.intensity ? '' : e.load;
+      const setup = setupLabel(e.equipment, e.tools);
       rows.push({phase,name:e.name,dose,rest:e.restSeconds==null?'미확인':e.restSeconds+'초',equipment:e.equipment,
-        intensity:e.intensity,purpose:e.purpose,instructions:e.instructions,load,adjustment:e.adjustment});
+        intensity:e.intensity,purpose:e.purpose,setup,instructions:e.instructions,load,adjustment:e.adjustment});
       sections.push({ title: `${order + 1}. ${e.name}`, role: 'exercise', lines: [`실행량: ${dose} · 휴식: ${e.restSeconds ?? '미확인'}초 · 장비: ${e.equipment}`,
-        '목적: ' + e.purpose, '강도: ' + e.intensity, '방법: ' + e.instructions, ...(load ? ['부하 결정: ' + load] : []), '조절·중단: ' + e.adjustment] });
+        '목적: ' + e.purpose, '강도: ' + e.intensity, ...(setup ? ['장비 설정: ' + setup] : []), '방법: ' + e.instructions, ...(load ? ['부하 결정: ' + load] : []), '조절·중단: ' + e.adjustment] });
     }
   }
   return { plan, edition: `기간 계획서 ${version}판`, title: GOAL_LABELS[p.goal] + ' 운동계획', meta: `전문가 확정 · 확인자 ${snapshot.confirmedBy} · 확정 ${dateTime(snapshot.confirmedAt)} · 계획서 ${version}판 · 계획 v${p.revision}`, sections };

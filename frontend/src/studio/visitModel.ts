@@ -1,8 +1,9 @@
+import { differentSettings, missingSettings, setupLabel, toolKeys, unresolved } from './tools';
 import { createEntryId } from './entryId';
 import { ambiguousIntensity, blankMember, CARDS, seoulDate, validDate, type Fact, type Member } from './model';
 import type { BodyMeasurement } from './BodyInput';
 
-export const VISIT_POLICY = 'single-visit-2026-12-12.2';
+export const VISIT_POLICY = 'single-visit-2026-12-12.3';
 export type VisitCheckType = 'question' | 'measurement' | 'environment';
 export type VisitAction = {
   checkType?: VisitCheckType;
@@ -47,7 +48,16 @@ export function setVisitCheckType(action: VisitAction, type: VisitCheckType): Vi
   return { ...createVisitAction('check'), ...template, id: action.id, checkType: type, rationale:action.rationale };
 }
 export function editVisit(draft: VisitDraft, update: (next: VisitDraft) => void): VisitDraft {
-  const next = copy(draft); update(next); next.id = draft.id; next.revision = draft.revision + 1; return next;
+  const next = copy(draft); update(next); next.id = draft.id; next.revision = draft.revision + 1;
+  for (const action of next.actions) {
+    if (action.kind !== 'exercise') continue;
+    if (differentSettings(action.equipment, draft.member.tools, next.member.tools).length ||
+        (draft.member.equipment.includes(action.equipment) && !next.member.equipment.includes(action.equipment))) {
+      action.fieldCheck = '';
+      if (action.status === 'selected') action.status = 'candidate';
+    }
+  }
+  return next;
 }
 export const visitKey = (draft: VisitDraft) => JSON.stringify({ policy: VISIT_POLICY, draft });
 export const visitReviewCurrent = (review: VisitReview | null, draft: VisitDraft) => review !== null && review.policyVersion === VISIT_POLICY && review.key === visitKey(draft);
@@ -98,12 +108,6 @@ function selectedBodyValid(body: BodyMeasurement | null, metrics: string[]): boo
     return rows.length === 1 && !!units[metric]?.includes(rows[0].unit) && Number.isFinite(rows[0].value) && rows[0].value > 0 && (metric !== 'fatPercent' || rows[0].value <= 100);
   });
 }
-// Recognize explicit unanswered/deferred values only. This is not free-text medical interpretation.
-function unresolved(value: string): boolean {
-  const text = value.trim().replace(/[.。!]+$/, '').trim();
-  return !text || /^(?:아직\s*)?(?:미정|미확인|미결정|모름|알\s*수\s*없음|불명|보류|확인\s*필요|해당\s*없음|TBD|unknown|pending|-|\?)$/i.test(text) ||
-    /^(?:(?:추후|차후|이후|나중에|다음에)\s*)?(?:(?:전문가|담당자|상담자)(?:가|와|에게|께서)?\s*)?(?:정함|정한다|결정|결정함|확인\s*예정|확인할\s*예정|결정\s*예정|정할\s*예정|확인\s*필요)$/.test(text);
-}
 function statedMinutes(text: string): number | null {
   // A single, explicit total only; multiple segments/ranges/other time units need field confirmation.
   if (/(?:\d\s*(?:~|–|—|-|초|시간)|\d\s*(?:에서|부터)\s*\d)/.test(text)) return null;
@@ -114,10 +118,12 @@ function exerciseIssues(draft: VisitDraft, action: VisitAction): Issue[] {
   const issues: Issue[] = [], gate = exerciseGate(draft); if (gate) issues.push(gate);
   if (!action.equipment.trim()) issues.push(issue('unknown', '사용할 장비를 확인하세요.'));
   else if (action.equipment !== '맨몸' && !draft.member.equipment.includes(action.equipment)) issues.push(issue('conflict', '필요 장비가 방문자의 확인된 사용 가능 장비에 없습니다.'));
+  if (missingSettings(action.equipment, draft.member.tools).length) issues.push(issue('unknown', '정보·측정에서 ' + action.equipment + ' 설정을 확인하세요.'));
   if (unresolved(action.fieldCheck)) issues.push(issue('unknown', '현장에서 실제 확인한 동작·반응과 부하 결정 결과를 기록하세요.'));
   if ([action.amount,action.intensity,action.rest,action.adjustment,action.method,action.when,action.where,action.alternative].some(unresolved)) issues.push(issue('unknown', '실행량·강도와 척도·휴식·조절/중단 방법을 확인하세요.'));
   if (ambiguousIntensity(action.intensity)) issues.push(issue('unknown', 'RPE는 사용한 척도 범위, 백분율은 적용 기준을 명시하세요.'));
-  const card = CARDS.find(c => c.id === action.cardId);
+  const card = CARDS.find(c => c.id === action.cardId) ??
+    CARDS.find(c => c.name === action.title.trim() && (toolKeys(c.equipment).length || toolKeys(action.equipment).length));
   if (card && (action.equipment !== card.equipment || action.title !== card.name)) issues.push(issue('conflict', '연결한 운동 카드의 이름·필요 장비와 행동이 다릅니다. 다른 카드를 선택하거나 직접 작성한 변형으로 분리해 다시 확인하세요.'));
   if (card?.kind === 'aerobic' || (action.cardId === '' && /\d\s*분/.test(action.amount))) {
     const stated = statedMinutes(action.amount);
@@ -195,11 +201,11 @@ export function proposeVisitAlternatives(draft: VisitDraft, actionId: string, re
     add(next, `휴식 포함 ${old.minutes}분 → ${time}분 이내로 변경합니다. 기존 강도·휴식은 재확인합니다.`, `같은 운동·목적·장비·장소: ${old.title}, ${old.purpose}`);
   } else if (request.objective === 'equipment' || request.objective === 'preference') {
     for (const card of CARDS) {
-      if (card.id === old.cardId || card.purpose !== old.purpose || card.equipment !== '맨몸' && !draft.member.equipment.includes(card.equipment)) continue;
+      if (missingSettings(card.equipment, draft.member.tools).length || card.id === old.cardId || card.purpose !== old.purpose || card.equipment !== '맨몸' && !draft.member.equipment.includes(card.equipment)) continue;
       if (request.objective === 'equipment' && (!request.equipment || card.equipment !== request.equipment)) continue;
       if (request.objective === 'preference' && (!request.cardId || card.id !== request.cardId)) continue;
       const next = cardSuggestion(draft, card.id); next.id = old.id; next.when = old.when; next.where = old.where; next.recurrence = old.recurrence;
-      add(next, `${old.title} (${old.equipment}) → ${card.name} (${card.equipment}). 실행량·부하를 새로 확인합니다.`, `같은 움직임 목적: ${old.purpose}. 시작 시점·장소 유지.`);
+      add(next, `${old.title} (${old.equipment}) → ${card.name} (${[card.equipment, setupLabel(card.equipment, draft.member.tools)].filter(Boolean).join(' · ')}). 실행량·부하를 새로 확인합니다.`, `같은 움직임 목적: ${old.purpose}. 시작 시점·장소 유지.`);
     }
   }
   return candidates;

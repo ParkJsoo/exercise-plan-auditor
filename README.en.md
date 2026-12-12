@@ -39,6 +39,10 @@ npm --prefix frontend run dev
 
 For general drafts, select the actual machines available from leg press, chest press, seated row, and hip thrust. Selected machines inform draft exercises and substitutions for the corresponding movement purpose. **Machine (type unknown)** leaves the specific equipment unselected.
 
+Record one setup per tool for the current environment. Enter the resistance and anchor for a band row, height (cm) and support for a step-up, ball mass (kg) for a medicine ball squat, or total weight including the bar (kg) for a barbell Romanian deadlift. To prioritize the step, ball, or barbell when the corresponding movement is scheduled, select the movement under **Observed movements and starting dose** and confirm the member information and environment. After a general-plan substitution involving any of these tools, including a band, enter sets, repetitions, and rest again.
+
+For rehabilitation, separately record the authorized setup, load, instructions and stop conditions in the professional’s protocol. The setup must match the member’s environment. Step-ups are separate from squats. Changing equipment settings during a single visit requires a new observation and agreement for that action. The settings appear on the handout for the relevant exercise.
+
 For a general draft, optionally record **Observed movements and starting dose**. Once the source and date under member information are confirmed, the draft prioritizes familiar resistance movements for the same purpose when equipment is available and uses documented aerobic choices and dose limits. Rehabilitation plans follow the confirmed rehabilitation instructions.
 
 Changing member information, confirmed measurements, or the plan invalidates earlier reviews for finalization. Earlier finalized snapshots retain their original information and plans. Session duration estimates include three seconds per repetition, between-set rest, and 30 seconds between exercises; actual duration may differ. Unknown doses are not displayed as zero.

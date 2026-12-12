@@ -8,7 +8,7 @@ import {
 const confirmed = (value: string): Fact => ({ status: "confirmed", value, source: "합성 확인 기록", confirmedAt: "2026-12-11" });
 function member(): Member {
   return { ...blankMember(), age: 32, goal: "hypertrophy", experience: "입문", activity: "주 2회 걷기",
-    equipment: ["의자", "밴드", "덤벨"], daysPerWeek: 3, minutes: 35, information: confirmed("본인과 확인"),
+    equipment: ["의자", "밴드", "덤벨"], tools: { bandGrade: "A 약", bandAnchor: "가슴 높이 고리" }, daysPerWeek: 3, minutes: 35, information: confirmed("본인과 확인"),
     health: { ...confirmed(""), status: "not_applicable" }, restrictions: { ...confirmed(""), status: "not_applicable" } };
 }
 function rehabMember(): Member {
@@ -602,4 +602,86 @@ test("확인한 활동량 상한으로 최신 평가를 요구하며 수기 및 
   const rehabPlan = generatePlan(rehab, "2026-12-21", 1);
   expect(rehabPlan.sessions[0].exercises[0].sets).toBe(2);
   expect(blockers(rehab, rehabPlan)).toEqual([]);
+});
+
+test("관찰한 동작과 실제 사용 설정이 있는 목적별로 소도구를 순환한다", () => {
+  const user: Member = { ...member(), equipment: ["밴드", "스텝박스", "메디슨볼", "바벨"],
+    tools: { ...member().tools, stepCm: 10, stepSupport: "오른쪽 난간", ballKg: 1.5, barKg: 15 } };
+  const ids = () => generatePlan(user, "2026-12-14", 1).sessions.map(s => s.exercises[1].cardId);
+  expect(ids()).toEqual(["squat", "bridge", "squat"]);
+  user.trainingProfile = { familiarResistanceIds: ["step-up", "ball-squat", "barbell-rdl"], aerobicCardId: null, maxAerobicMinutes: null, maxResistanceSets: 1 };
+  expect(ids()).toEqual(["step-up", "barbell-rdl", "ball-squat"]);
+  const plan = generatePlan(user, "2026-12-14", 1);
+  expect(plan.sessions[0].exercises[1].tools).toEqual({ stepCm: 10, stepSupport: "오른쪽 난간" });
+  expect(plan.sessions[0].exercises[3].tools).toEqual(member().tools);
+  expect(blockers(user, plan)).toEqual([]);
+  const final = finalizePlan(user, plan, reviewPlan(user, plan), "합성");
+  user.tools!.stepCm = 15;
+  expect(final.plan.sessions[0].exercises[1].tools?.stepCm).toBe(10);
+  expect(blockers(user, plan)).toContainEqual(expect.objectContaining({ status: "conflict", exerciseFields: ["stepCm"] }));
+  user.tools = { barKg: -1, ballKg: 0, stepCm: 10 };
+  expect(ids()).toEqual(["squat", "bridge", "squat"]);
+  expect(generatePlan(user, "2026-12-14", 1).sessions[0].exercises[3].cardId).not.toBe("band-row");
+});
+
+test("소도구 교체는 다른 운동의 처방량을 이월하지 않고 누락된 칸을 다시 검토한다", () => {
+  const user = member(), plan = generatePlan(user, "2026-12-14", 1);
+  const s = plan.sessions[0], ex = s.exercises[1];
+  const request = { scope: "exercise" as const, sessionId: s.id, exerciseId: ex.id, reason: "환경", goal: ex.purpose, targetEquipment: "스텝박스" };
+  user.equipment.push("스텝박스");
+  expect(proposeAlternatives(user, plan, request)).toEqual([]);
+  user.tools = { ...user.tools, stepCm: 10, stepSupport: "왼쪽 난간" };
+  const [option] = proposeAlternatives(user, plan, request);
+  expect(option.changed).toContain("높이 10 cm");
+  const changed = applyAlternative(user, plan, option);
+  const row = changed.sessions[0].exercises[1];
+  expect(row).toMatchObject({ cardId: "step-up", sets: null, reps: null, restSeconds: null });
+  expect(blockers(user, changed).flatMap(f => f.exerciseFields)).toEqual(["sets", "reps", "restSeconds"]);
+  Object.assign(row, { sets: 1, reps: 4, restSeconds: 0 });
+  expect(blockers(user, changed)).toEqual([]);
+  row.equipment = "맨몸";
+  expect(blockers(user, changed).some(f => f.status === "conflict")).toBe(true);
+  user.equipment = ["덤벨"];
+  expect(proposeAlternatives(user, plan, request)).toEqual([]);
+  expect(() => applyAlternative(user, plan, option)).toThrow();
+});
+
+test("재활에서 스텝업은 독립 과제이며 높이·지지·담당자 허용을 별도로 대조한다", () => {
+  const user = rehabMember(); user.goal = "fitness";
+  user.equipment = ["스텝박스", "메디슨볼"];
+  const tools = { stepCm: 10, stepSupport: "왼쪽 난간" };
+  const allowed = user.rehab!.allowed;
+  allowed[1] = { ...allowed[0], exerciseId: "step-up", tools, instructions: "앞으로 왼발부터, 전체 6회" };
+  user.tools = { ...tools, stepCm: 15, ballKg: 2 };
+  const generate = () => generatePlan(user, "2026-12-14", 1);
+  expect(generate).toThrow("계단 오르기");
+  user.tools.stepCm = 10;
+  const plan = generate();
+  expect(plan.sessions[0].exercises.map(e => e.cardId)).toEqual(["squat", "step-up"]);
+  expect(blockers(user, plan)).toEqual([]);
+  expect(proposeAlternatives(user, plan, { scope: "exercise", sessionId: plan.sessions[0].id,
+    exerciseId: plan.sessions[0].exercises[0].id, reason: "교체", goal: "하체 밀기" })).toEqual([]);
+  user.tools.stepSupport = "무지지";
+  plan.sessions[0].exercises[1].tools!.stepSupport = "무지지";
+  expect(blockers(user, plan).some(f => f.title.includes("허용 용량"))).toBe(true);
+  expect(allowed[1].tools?.stepSupport).toBe("왼쪽 난간");
+  allowed[1].load = "";
+  expect(generate).toThrow("부하");
+});
+
+test("재활 소도구에서 미확인 문구와 장비 우회는 차단하고 회차별 설정을 분리한다", () => {
+  const user = rehabMember();
+  const allowed = { ...user.rehab!.allowed[0], exerciseId: "band-row", tools: { ...user.tools } };
+  user.rehab!.allowed = [allowed];
+  const plan = generatePlan(user, "2026-12-14", 1);
+  const changed = editPlan(plan, p => { p.sessions[0].exercises[0].tools!.bandGrade = "다른 등급"; });
+  expect(changed.sessions[1].exercises[0].tools).toEqual(user.tools);
+  for (const key of ["load", "intensity", "instructions", "adjustment"] as const) {
+    user.rehab!.allowed[0] = { ...allowed, [key]: "미확인" };
+    expect(() => generatePlan(user, "2026-12-14", 1)).toThrow();
+    expect(blockers(user, plan)).toContainEqual(expect.objectContaining({ memberField: "rehab" }));
+  }
+  const ordinary = member(), draft = generatePlan(ordinary, "2026-12-14", 1);
+  draft.sessions[0].exercises[1] = { ...makeExercise("squat"), equipment: "밴드", tools: ordinary.tools };
+  expect(blockers(ordinary, draft)).toContainEqual(expect.objectContaining({ exerciseFields: ["equipment"] }));
 });

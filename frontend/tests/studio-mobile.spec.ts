@@ -220,3 +220,45 @@ test('같은 날짜와 운동 이름을 가진 검토 항목도 회차가 맞는
   await expect(page.getByLabel('세트', { exact: true })).toHaveValue('3');
   await expect(page.getByLabel('세트당 반복', { exact: true })).toBeFocused();
 });
+
+for (const width of [390, 768]) test(`${width}px 소도구 교체 후 누락 위치를 찾아 재검토·확정`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  await member(page, 'new');
+  const field = (label: string) => page.getByLabel(label, { exact: true });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await panel(page, 'setup', '회원 정보');
+  await field('메디슨볼').check();
+  await field('사용 가능 · 메디슨볼 무게 (kg)').fill('1.5');
+  await field('확인 상태 · 기본 정보·환경').selectOption('confirmed');
+  await noOverflow(page);
+  await panel(page, 'setup', '계획 준비');
+  await button('초안 구성하기').click();
+  const squat = page.locator('.exercise-card').filter({ hasText: '의자 앉았다 일어나기' });
+  await squat.locator('summary').click();
+  await squat.getByRole('button', { name: '운동 대안 비교' }).click();
+  await field('바꾸려는 이유').fill('공을 드는 동작으로 비교');
+  await field('바꿀 장비 (선택)').selectOption('메디슨볼');
+  await button('대안 찾기').click();
+  await expect(page.locator('.alternative-card')).toContainText('공 1.5 kg');
+  await button('이 대안 적용·재검토').click();
+  await panel(page, 'work', '검토·확정');
+  await page.getByRole('button', { name: /메디슨볼 스쿼트 세트 수정/ }).click();
+  const card = page.locator('.exercise-card').filter({ hasText: '메디슨볼 스쿼트' });
+  await expect(card.getByLabel('세트', { exact: true })).toBeFocused();
+  for (const [label,value] of [['세트','1'], ['세트당 반복','4'], ['세트 사이 휴식 (초)','0']])
+    await card.getByLabel(label, { exact: true }).fill(value);
+  await card.getByLabel('메디슨볼 무게 (kg)').fill('2');
+  await panel(page, 'work', '검토·확정');
+  await button('현재 계획 재검토').click();
+  await page.getByRole('button', { name: /메디슨볼 스쿼트 메디슨볼 무게/ }).click();
+  const weight = card.getByLabel('메디슨볼 무게 (kg)');
+  await expect(weight).toBeFocused();
+  await weight.fill('1.5');
+  await panel(page, 'work', '검토·확정');
+  await button('현재 계획 재검토').click();
+  await field('계획 확인자').fill('합성 담당자');
+  await page.getByRole('checkbox', { name: /실행량·제한·부하/ }).check();
+  await button('회원용 계획 확정').click();
+  await expect(page.locator('.member-output')).toContainText('공 1.5 kg');
+  await noOverflow(page);
+});

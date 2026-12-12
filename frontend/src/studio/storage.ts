@@ -75,7 +75,12 @@ const status = enumeration("confirmed", "unknown", "not_applicable", "conflict")
 const goal = enumeration("fitness", "body_composition", "strength", "hypertrophy", "rehab");
 const kind = enumeration("resistance", "aerobic", "mobility");
 const fact = object({ status, value: text, source: text, confirmedAt: short });
+const toolSettings = optional(object({
+  bandGrade: optional(short), bandAnchor: optional(short), stepCm: optional(amount),
+  stepSupport: optional(short), ballKg: optional(amount), barKg: optional(amount),
+}));
 const allowed = object({
+  tools: toolSettings,
   exerciseId: short, name: optional(short), kind: optional(kind), purpose: optional(text), equipment: optional(short),
   sets: optional(amount), reps: optional(amount), minutes: optional(amount), restSeconds: optional(amount),
   minSets: optional(amount), minReps: optional(amount), minMinutes: optional(amount),
@@ -94,10 +99,12 @@ const trainingProfile = object({
   maxResistanceSets: amount,
 });
 const member = object({
+  tools: toolSettings,
   revision: counter, age: amount, goal, experience: text, activity: text, equipment: array(short, 100),
   daysPerWeek: amount, minutes: amount, health: fact, restrictions: fact, information: fact, rehab: nullable(rehab), trainingProfile: optional(trainingProfile),
 });
 const exercise = object({
+  tools: toolSettings,
   id: short, cardId: short, name: short, purpose: text, kind, equipment: short,
   sets: amount, reps: amount, minutes: amount, restSeconds: amount,
   intensity: text, load: text, instructions: text, adjustment: text, sourceQuote: text,

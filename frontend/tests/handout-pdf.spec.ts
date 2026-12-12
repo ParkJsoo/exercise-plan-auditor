@@ -165,3 +165,19 @@ test('긴 회차 제목 뒤에도 운동 이름·실행량·휴식과 표 머리
   expect(rest.x).toBeGreaterThan(dose.x);
   expect(placed.indexOf(printed(first.adjustment)!)).toBeLessThan(placed.indexOf(header));
 });
+
+test('장비 설정이 있는 근력 회차는 사용한 조건만 해당 운동에 붙이고 한 장씩 출력한다', async () => {
+  const m = { ...member(), goal: 'strength' as const, daysPerWeek: 3, equipment: ['스텝박스','메디슨볼','밴드','바벨'],
+    tools: { stepCm: 10, stepSupport: '오른쪽 난간', ballKg: 1.5, barKg: 15, bandGrade: 'A형 약', bandAnchor: '가슴 높이 전용 고리' },
+    trainingProfile: { familiarResistanceIds: ['step-up','barbell-rdl','ball-squat'], aerobicCardId: null, maxAerobicMinutes: null, maxResistanceSets: null } };
+  const p = generatePlan(m, '2026-12-14', 1);
+  const h = projectPlan(finalizePlan(m,p,reviewPlan(m,p),'합성 확인자'),null,1);
+  const sessions = h.plan!.sessions;
+  expect(sessions.map(s => s.rows[1].setup)).toEqual(['높이 10 cm · 지지 방법 오른쪽 난간','바 포함 15 kg','공 1.5 kg']);
+  expect(sessions[0].rows[3].setup).toContain('가슴 높이 전용 고리');
+  expect(JSON.stringify(sessions[0])).not.toContain('15 kg');
+  const pdf = await renderHandout(h, await font());
+  expect((await pdfDoc(pdf)).getPageCount()).toBe(4);
+  sessions[0].rows[0].setup = '🧬';
+  await expect(renderHandout(h, await font())).rejects.toThrow('지원하지 않는 문자');
+});

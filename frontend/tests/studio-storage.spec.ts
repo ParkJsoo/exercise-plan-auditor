@@ -229,3 +229,17 @@ test("원본을 수기로 대조한 확인값에서 모르는 쪽을 빈 값으�
     expect(loadWorkspace(storage)!.finals[0].body).toEqual(body);
   }
 });
+
+test("이전 판을 보존하며 소도구별 설정을 복원하고 잘못된 자료형은 거부한다", () => {
+  const storage = new MemoryStorage(), value = complete();
+  value.member.equipment = ["스텝박스"];
+  value.member.tools = { stepCm: 12.5, stepSupport: "난간" };
+  value.plan!.sessions[0].exercises.push(makeExercise("step-up", value.member.tools));
+  saveWorkspace(storage, value);
+  const loaded = loadWorkspace(storage)!;
+  expect(loaded).toEqual(value);
+  expect(loaded.finals[0].snapshot.member.tools).toBeUndefined();
+  Object.assign(value.member.tools!, { stepCm: "12cm" });
+  expect(() => saveWorkspace(storage, value)).toThrow();
+  expect(loadWorkspace(storage)).toEqual(loaded);
+});

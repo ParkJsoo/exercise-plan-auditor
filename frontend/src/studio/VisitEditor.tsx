@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { BodyInput, type BodyMeasurement } from './BodyInput';
-import { Field, FactEditor } from './MemberEditor';
-import { CARDS, MACHINE_EQUIPMENT, type Member } from './model';
+import { Field, FactEditor, EquipmentEditor } from './MemberEditor';
+import { setupLabel, toolKeys } from './tools';
+import { CARDS, type Member } from './model';
 import {
   applyVisitAlternative, createVisitAction, editVisit, proposeVisitAlternatives, suggestVisitActions,
   setVisitCheckType, VISIT_CHECK_TEMPLATES, type VisitAction, type VisitCheckType, type VisitDraft,
@@ -13,7 +14,7 @@ const panes: Array<[Pane, string]> = [['question', '오늘 질문'], ['facts', '
 const statusNames: Record<VisitAction['status'], string> = { candidate: '논의할 후보', selected: '함께 선택', held: '보류', declined: '미선택' };
 const metricNames: Record<string, string> = { height: '키', weight: '체중', skeletalMuscle: '골격근량', fatMass: '체지방량', fatPercent: '체지방률' };
 const statuses = { confirmed: '확인됨', not_applicable: '해당 없음', unknown: '미확인', conflict: '자료 간 상충' };
-const equipment = ['맨몸', '의자', '매트', '밴드', '덤벨', '자전거', ...MACHINE_EQUIPMENT, '머신'];
+
 type Change = (next: (draft: VisitDraft) => void) => void;
 
 function Note({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
@@ -71,6 +72,7 @@ function ActionForm({ action, index, onChange: commit, draft, onApply }: {
       <p className="visit-hint">운동 카드는 논의할 동작을 식별합니다. 기입한 운동량·강도·방법을 현장에서 확인하세요.</p>
       <label className="studio-field"><span>비교할 운동 카드</span><select aria-label="비교할 운동 카드" value={action.cardId} onChange={e => { const card = CARDS.find(c => c.id === e.target.value); onChange({ cardId: card?.id ?? '', title: card?.name ?? action.title, purpose: card?.purpose ?? action.purpose, equipment: card?.equipment ?? '', amount: '', minutes: null, intensity: '', rest: '', method: '', fieldCheck: '', status: 'candidate' }); }}><option value="">직접 작성 / 카드 미지정</option>{CARDS.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
       <div className="visit-pair"><Field label="필요 장비" value={action.equipment} onChange={equipment => onChange({ equipment })} /><Field label="행동에 드는 시간 (분)" type="number" min={1} value={action.minutes} onChange={v => onChange({ minutes: v === '' ? null : Number(v), ...(timedCard ? { amount: v === '' ? '' : `휴식 포함 총 ${v}분` } : {}) })} /></div>
+      {toolKeys(action.equipment).length > 0 && <p className="visit-hint">{setupLabel(action.equipment, draft.member.tools) || '정보·측정에서 장비 설정을 확인하세요.'}</p>}
       {timedCard ? <p className="visit-hint" aria-live="polite">확인한 실행량: {action.amount || '소요 시간 확인 필요'}. 유산소 카드에는 직접 입력한 분량을 휴식 포함 총시간으로 기록합니다.</p> : <Field label="확인한 실행량" value={action.amount} onChange={amount => onChange({ amount })} />}
       <Field label="강도와 척도" value={action.intensity} onChange={intensity => onChange({ intensity })} />
       <Field label="휴식 방법" value={action.rest} onChange={rest => onChange({ rest })} />
@@ -136,7 +138,8 @@ export function VisitEditor({ draft, onChange, onBodyDraftChange, onReview }: {
           <Field label="현재 활동" value={draft.member.activity} onChange={activity => member({ activity }, true)} />
           <Field label="운동 경험·확인한 기능" value={draft.member.experience} onChange={experience => member({ experience }, true)} />
           <Field label="가능한 장소" value={draft.place} onChange={v => field('place', v)} /><Field label="선호·실천이 어려운 점" value={draft.preference} onChange={v => field('preference', v)} />
-          <fieldset className="visit-equipment"><legend>사용 가능한 장비</legend>{equipment.map(eq => <label key={eq}><input type="checkbox" checked={draft.member.equipment.includes(eq)} onChange={e => member({ equipment: e.target.checked ? [...draft.member.equipment, eq] : draft.member.equipment.filter(x => x !== eq) }, true)} />{eq === '머신' ? '머신 (종류 미확인)' : eq}</label>)}</fieldset>
+          <p className="visit-hint">장비 설정은 선택한 운동의 안내문에 표시됩니다. 설정을 바꾸면 해당 운동의 현장 확인과 선택을 다시 진행하세요.</p>
+          <EquipmentEditor member={draft.member} onChange={patch => member(patch, true)} />
           <FactEditor label="활동·실천 여건" fact={draft.member.information} onChange={information => member({ information })} />
         </details>
         <details><summary>불편·건강 상태와 운동 제한</summary>

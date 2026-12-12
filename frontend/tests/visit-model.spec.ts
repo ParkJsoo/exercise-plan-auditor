@@ -182,3 +182,34 @@ test('카드 이름·장비를 직접 바꿔 실제 장비가 없는 행동을 �
   const changed={...d,actions:[forged]};expect(blocking(changed).some(f=>f.status==='conflict'&&f.detail.includes('연결한 운동 카드'))).toBe(true);
   expect(()=>finalizeVisit(changed,reviewVisit(changed))).toThrow();expect(proposeVisitAlternatives(changed,forged.id,{objective:'equipment',equipment:'맨몸'})).toEqual([]);
 });
+
+test('상담 대안은 사용할 설정을 확인하며 재활 운동을 자동 허용하지 않는다', () => {
+  const d = adult();
+  d.member.goal = 'strength';
+  d.member.equipment.push('메디슨볼');
+  const squat = suggestVisitActions(d).find(a => a.cardId === 'squat')!;
+  d.actions = [squat];
+  const compare = () => proposeVisitAlternatives(d, squat.id, { objective: 'equipment', equipment: '메디슨볼' });
+  expect(compare()).toEqual([]);
+  d.member.tools = { ballKg: 1.5 };
+  const [candidate] = compare();
+  expect(candidate.changed).toContain('1.5 kg');
+  expect(candidate.action).toMatchObject({ cardId: 'ball-squat', status: 'candidate', fieldCheck: '', amount: '' });
+  d.actions = [{ ...candidate.action, status: 'selected' }];
+  d.member.tools = {};
+  expect(blocking(d).some(f => f.detail.includes('메디슨볼 설정'))).toBe(true);
+  d.actions = [squat]; d.member.tools = { ballKg: 1.5 }; d.member.goal = 'rehab';
+  expect(compare()).toEqual([]);
+});
+
+test('소도구 이름으로 직접 작성해도 장비 점검을 유지하고 설정이 바뀌면 다시 합의한다', () => {
+  const d = adult();
+  d.actions = [{ ...walk(d), cardId: '', title: '스텝박스 스텝업', amount: '4회' }];
+  expect(blocking(d).some(f => f.detail.includes('필요 장비'))).toBe(true);
+  d.member.equipment.push('스텝박스');
+  d.member.tools = { stepCm: 10, stepSupport: '오른쪽 난간' };
+  d.actions[0].equipment = '스텝박스';
+  const edited = editVisit(d, next => { next.member.tools!.stepCm = 15; });
+  expect(edited.actions[0]).toMatchObject({ status: 'candidate', fieldCheck: '' });
+  expect(d.actions[0].status).toBe('selected');
+});

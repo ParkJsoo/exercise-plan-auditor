@@ -293,3 +293,61 @@ test('확인한 동작과 활동량을 반영해 일반 초안을 만들고 저�
   await page.getByRole('button', { name: '확정본 1', exact: true }).click();
   await expect(page.locator('.member-output')).toContainText('고정식 자전거');
 });
+
+test('허용 운동 변경 취소는 원래 입력을 유지하고 확인한 변경은 처방 조건을 재사용하지 않는다', async ({ page }) => {
+  await fillMember(page);
+  const field = (label: string) => page.getByLabel(label, { exact: true });
+  await page.getByRole('button', { name: '재활 허용 범위 입력', exact: true }).click();
+  await page.getByRole('button', { name: '허용 운동 추가', exact: true }).click();
+  await field('운동 1').selectOption('step-up');
+  await field('허용 1 · 스텝박스 높이 (cm)').fill('10');
+  await field('확인 세트 1').fill('2');
+  await field('허용 범위·수행 지시 1').fill('왼발부터');
+  await field('프로토콜 확인 상태').selectOption('confirmed');
+  page.once('dialog', dialog => dialog.dismiss());
+  await field('운동 1').selectOption('ball-squat');
+  await expect(field('운동 1')).toHaveValue('step-up');
+  await expect(field('확인 세트 1')).toHaveValue('2');
+  page.once('dialog', dialog => dialog.accept());
+  await field('운동 1').selectOption('ball-squat');
+  for (const label of ['확인 세트 1', '허용 범위·수행 지시 1', '허용 1 · 메디슨볼 무게 (kg)']) await expect(field(label)).toHaveValue('');
+  await expect(field('프로토콜 확인 상태')).toHaveValue('unknown');
+});
+
+test('운동명은 조절·수행 문구와 구분하고 가져온 소도구 설정을 임의로 채우지 않는다', () => {
+  const m = { ...blankMember(), tools: { stepCm: 10, stepSupport: '난간' } };
+  const result = readPlanText('걷기 10분; 조절: 스텝박스 스텝업 금지\n스텝박스 스텝업 1세트 6회; 수행: 메디슨볼 스쿼트 생략', m, '2026-12-14', 1);
+  const [walk, step] = result.plan.sessions[0].exercises;
+  expect(walk).toMatchObject({ cardId: 'walk', adjustment: '스텝박스 스텝업 금지' });
+  expect(step.cardId).toBe('step-up');
+  expect(step.tools).toBeUndefined();
+});
+
+test('허용표의 스텝박스 높이와 회원 환경 차이를 바로잡아 재활 계획을 확정한다', async ({ page }) => {
+  await fillMember(page);
+  const field = (label: string) => page.getByLabel(label, { exact: true });
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await field('스텝박스').check();
+  await field('사용 가능 · 스텝박스 높이 (cm)').fill('15');
+  await field('사용 가능 · 지지 방법 (없으면 무지지)').fill('오른쪽 난간');
+  await click('재활 허용 범위 입력');
+  for (const label of ['프로토콜·수술/상태', '프로토콜 버전', '담당자 지시 출처', '확인한 현재 단계', '확인한 기능·동반 처치', '금지·허용 범위와 중단 조건', '다음 검토·진행 조건', '허용 범위 확인자'])
+    await field(label).fill('합성 허용표');
+  await field('허용 범위 확인일').fill('2026-12-12');
+  await field('담당자가 허용한 주당 세션 상한').fill('1');
+  await click('허용 운동 추가');
+  await field('운동 1').selectOption('step-up');
+  await field('허용 1 · 스텝박스 높이 (cm)').fill('10');
+  await field('허용 1 · 지지 방법 (없으면 무지지)').fill('오른쪽 난간');
+  for (const [label, value] of Object.entries({ '확인 세트': '1', '확인 반복': '4', '확인 휴식 (초)': '0', '허용 강도·척도': '담당자 확인 노력 0~10 중 3', '허용 범위·수행 지시': '앞으로 왼발부터 총 4회', '확인 부하·결정 방법': '허용표의 체중부하만', '확인 조절·중단 조건': '불편하면 중단 후 담당자 확인' }))
+    await field(label + ' 1').fill(value);
+  await field('프로토콜 확인 상태').selectOption('confirmed');
+  await click('초안 구성하기');
+  await expect(page.getByRole('alert')).toContainText(/높이 10 cm.*높이 15 cm/);
+  await field('사용 가능 · 스텝박스 높이 (cm)').fill('10');
+  await confirmMember(page);
+  await click('초안 구성하기');
+  await finish(page);
+  await expect(page.locator('.member-output')).toContainText('높이 10 cm · 지지 방법 오른쪽 난간');
+  await expect(page.locator('.member-output')).not.toContainText('높이 15 cm');
+});

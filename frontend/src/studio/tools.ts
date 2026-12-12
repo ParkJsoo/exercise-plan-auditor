@@ -1,0 +1,54 @@
+// One setup per tool for the current environment. Never infer resistance from a colour.
+export type ToolSettings = {
+  bandGrade?: string; bandAnchor?: string;
+  stepCm?: number | null; stepSupport?: string;
+  ballKg?: number | null; barKg?: number | null;
+};
+export const TOOL_LABELS = {
+  bandGrade: '밴드 저항·제품 등급', bandAnchor: '밴드 고정 위치·방법',
+  stepCm: '스텝박스 높이 (cm)', stepSupport: '지지 방법 (없으면 무지지)',
+  ballKg: '메디슨볼 무게 (kg)', barKg: '바 포함 총중량 (kg)',
+} satisfies Record<keyof ToolSettings, string>;
+export type ToolKey = keyof ToolSettings;
+export function toolKeys(equipment: string): ToolKey[] {
+  switch (equipment) {
+    case '밴드': return ['bandGrade', 'bandAnchor'];
+    case '스텝박스': return ['stepCm', 'stepSupport'];
+    case '메디슨볼': return ['ballKg'];
+    case '바벨': return ['barKg'];
+    default: return [];
+  }
+}
+export const isNumericToolKey = (key: ToolKey) => key === 'stepCm' || key === 'ballKg' || key === 'barKg';
+export function missingSettings(equipment: string, settings?: ToolSettings) {
+  return toolKeys(equipment).filter(key => {
+    const value = settings?.[key];
+    return isNumericToolKey(key) ? typeof value !== 'number' || !Number.isFinite(value) || value <= 0
+      : typeof value !== 'string' || unresolved(value);
+  });
+}
+export function settingsFor(equipment: string, settings?: ToolSettings): ToolSettings | undefined {
+  const keys = toolKeys(equipment);
+  if (!keys.length || !settings) return undefined;
+  return Object.fromEntries(keys.filter(k => settings[k] != null).map(k => [k, settings[k]]));
+}
+export function differentSettings(equipment: string, planned?: ToolSettings, available?: ToolSettings) {
+  return toolKeys(equipment).filter(key => planned?.[key] !== available?.[key]);
+}
+export function setupLabel(equipment: string, settings?: ToolSettings): string {
+  if (!settings || missingSettings(equipment, settings).length) return '';
+  switch (equipment) {
+    case '밴드': return `저항 ${settings.bandGrade} · 고정 ${settings.bandAnchor}`;
+    case '스텝박스': return `높이 ${settings.stepCm} cm · 지지 방법 ${settings.stepSupport}`;
+    case '메디슨볼': return `공 ${settings.ballKg} kg`;
+    case '바벨': return `바 포함 ${settings.barKg} kg`;
+    default: return '';
+  }
+}
+
+// Recognize explicit unanswered/deferred values only. This is not free-text medical interpretation.
+export function unresolved(value: string): boolean {
+  const text = value.trim().replace(/[.。!]+$/, '').trim();
+  return !text || /^(?:아직\s*)?(?:미정|미확인|미결정|모름|알\s*수\s*없음|불명|보류|확인\s*필요|해당\s*없음|TBD|unknown|pending|-|\?)$/i.test(text) ||
+    /^(?:(?:추후|차후|이후|나중에|다음에)\s*)?(?:(?:전문가|담당자|상담자)(?:가|와|에게|께서)?\s*)?(?:정함|정한다|결정|결정함|확인\s*예정|확인할\s*예정|결정\s*예정|정할\s*예정|확인\s*필요)$/.test(text);
+}

@@ -15,7 +15,9 @@ export function readPlanText(text: string, member: Member, startDate: string, we
     const line = raw.trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(line)) { date = line; session = null; continue; }
     if (!session) { session = { id: createEntryId(), date, title: '가져온 세션', exercises: [] }; plan.sessions.push(session); }
-    const card = [...CARDS].sort((a, b) => b.name.length - a.name.length).find(c => line.includes(c.name));
+    // Names in a restriction or instruction are not additional exercise prescriptions.
+    const heading = line.split(/[;|]|(?:수행|강도|척도|조절|부하|휴식)\s*[:：]/, 1)[0];
+    const card = [...CARDS].sort((a, b) => b.name.length - a.name.length).find(c => heading.includes(c.name));
     const exercise = makeExercise(card?.id);
     const number = (unit: string, scoped = line) => {
       // A range, negative number, or multiple values is a question, not an upper-bound prescription.
