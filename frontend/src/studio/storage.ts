@@ -116,6 +116,7 @@ const rehab = object({
   sessionsPerWeek:optional(amount), maxSessionsPerWeek: optional(amount), allowed: array(allowed, 200),
 });
 const trainingProfile = object({
+  startAerobicMinutes: optional(amount),
   familiarOnly: optional(boolean),
   familiarResistanceIds: array(short, 30),
   aerobicCardId: nullable(enumeration("walk", "cycle")),
@@ -141,6 +142,7 @@ const member = object({
   inventory: optional(inventory),
   tools: toolSettings,
   revision: counter, age: amount, goal, experience: text, activity: text, equipment: array(short, 100),
+  preferredDaysPerWeek: optional(amount), preferredMinutes: optional(amount),
   daysPerWeek: amount, minutes: amount, health: fact, restrictions: fact, information: fact, rehab: nullable(rehab), trainingProfile: optional(trainingProfile),
 });
 const exercise = object({

@@ -82,3 +82,7 @@
 .alternative-card, .alternative-panel, .alternative-results { scroll-margin-top: 86px; overflow-wrap: anywhere; }
 .alternative-results h4 { margin: 16px 0 6px; font-size: 15px; }
 .alternative-panel:focus, .alternative-results:focus { outline-offset: 3px; }
+.plan-basis summary { cursor:pointer; font-weight:700; }
+.plan-basis dl { display:grid; grid-template-columns:max-content 1fr; align-items:baseline; gap:6px 12px; font-size:14px; font-variant-numeric:tabular-nums; margin:10px 0; padding:10px 0; border-block:1px solid #c4dcd5; }
+.plan-basis dt { font-weight:700; }
+.plan-basis dd { margin:0; word-break:keep-all; overflow-wrap:anywhere; }

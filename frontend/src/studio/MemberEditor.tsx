@@ -82,6 +82,16 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
     <div className="field-pair"><Field label="실제 나이" type="number" min={0} max={120} value={member.age} onChange={v => factual({ age: v === '' ? null : Number(v) })} />
       <Field label="주당 가능 횟수" type="number" min={1} max={7} value={member.daysPerWeek} onChange={v => factual({ daysPerWeek: v === '' ? null : Number(v) })} /></div>
     <Field label="회당 가능 시간 (분)" type="number" min={1} max={240} value={member.minutes} onChange={v => factual({ minutes: v === '' ? null : Number(v) })} />
+    {!rehab && member.goal !== 'rehab' && <details className="fact-field">
+      <summary>희망 횟수와 회당 시간 (선택)</summary>
+      <p className="muted">앞에서 적은 가능 횟수와 시간은 상한입니다. 비우면 가능한 횟수로 구성합니다. 남는 시간을 채우려고 자동으로 운동량을 늘리지는 않습니다.</p>
+      <div className="field-pair">
+        <Field label="희망 횟수 (주당)" type="number" min={1} max={member.daysPerWeek ?? 7} value={member.preferredDaysPerWeek ?? null}
+          onChange={v=>change({preferredDaysPerWeek:v===''?null:Number(v)})}/>
+        <Field label="희망 시간 이내 (회당 분)" type="number" min={1} max={member.minutes ?? 240} value={member.preferredMinutes ?? null}
+          onChange={v=>change({preferredMinutes:v===''?null:Number(v)})}/>
+      </div>
+    </details>}
     <Field label="운동 경험·수행 가능한 동작" value={member.experience} onChange={experience => factual({ experience })} />
     <Field label="현재 활동·확인한 기능" value={member.activity} onChange={activity => factual({ activity })} />
     <AssessmentEditor value={member.assessments} onChange={assessments=>change({assessments})}/>
@@ -106,13 +116,18 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
       </fieldset>
       <label className="studio-field">
         <span>현재 수행을 확인한 유산소 운동 (선택)</span>
-        <select aria-label="현재 수행을 확인한 유산소 운동 (선택)" value={profile.aerobicCardId ?? ''} onChange={e => changeProfile({ aerobicCardId: e.target.value === 'walk' ? 'walk' : e.target.value === 'cycle' ? 'cycle' : null })}>
+        <select aria-label="현재 수행을 확인한 유산소 운동 (선택)" value={profile.aerobicCardId ?? ''} onChange={e => changeProfile({ startAerobicMinutes:null, aerobicCardId: e.target.value === 'walk' ? 'walk' : e.target.value === 'cycle' ? 'cycle' : null })}>
           <option value="">선택 없음</option>
           <option value="walk">걷기</option>
           <option value="cycle">고정식 자전거</option>
         </select>
       </label>
-      <p className="muted">체력·체성분 초안은 선택한 유산소 운동을 사용합니다. 근력·근비대 초안에는 유산소를 새로 추가하지 않습니다.</p>
+      <p className="muted">체력·체성분 초안은 선택한 유산소 운동을 사용합니다. 근력·근비대 초안은 시작 시간을 정했을 때만 유산소를 포함합니다.</p>
+      {profile.aerobicCardId && <>
+        <Field label="합의한 회당 유산소 시작 시간 (분)" type="number" min={0.1} max={profile.maxAerobicMinutes ?? 240} step="any"
+          value={profile.startAerobicMinutes ?? null} onChange={v=>changeProfile({startAerobicMinutes:v===''?null:Number(v)})}/>
+        <p className="muted">초안에 넣을 실제 분량입니다. 운동을 바꾸면 새로 정하세요. 시간 상한은 아래에서 따로 확인합니다.</p>
+      </>}
       <div className="field-pair">
         <Field label="확인한 회당 유산소 시간 상한 (분, 선택)" type="number" min={0.1} max={240} step="any" value={profile.maxAerobicMinutes}
           onChange={value => changeProfile({ maxAerobicMinutes: value === '' ? null : Number(value) })} />

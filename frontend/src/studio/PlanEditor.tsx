@@ -1,3 +1,4 @@
+import { PlanBasis } from './PlanBasis';
 import { CircuitEditor } from './CircuitEditor';
 import { facility, facilityLimit } from './facility';
 import { OrderComparison, orderName } from './OrderComparison';
@@ -139,6 +140,7 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
       <div className="field-pair"><Field label="세션 날짜" type="date" value={selected.date} onChange={date => changeSession({ date })} /><Field label="세션 이름" value={selected.title} onChange={title => changeSession({ title })} /></div>
       {book && <PlaceSelect book={book} label="회차 운동 장소" value={selected.placeId} onChange={placeId=>changeSession({placeId})} />}
       <p className="muted">{timeLabel(selected)} · {protocol && pendingComparison(protocol,selected) ? '가져온 운동과 지시를 먼저 대조하세요.' : selected.exercises.some(sideOf) ? sideTimingHint : selected.exercises.some(e=>everyday(e.cardId,e.name)) ? timingHint : '저항운동은 반복당 3초 가정, 세트 사이 휴식과 운동 간 전환 30초를 포함합니다.'} 실제 속도는 현장에서 확인하세요.</p>
+      <PlanBasis member={member} plan={plan} session={selected}/>
       {selection && <section className="order-note" aria-label="저항운동 선택 기준">
         <strong>확인한 저항운동만 사용</strong>
         {selection.problem ? <p>{selection.problem}</p> : <>

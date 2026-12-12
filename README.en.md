@@ -72,6 +72,8 @@ For simple single-location entry, you can still record one setup per tool using 
 
 For rehabilitation, separately record the authorized setup, load, instructions and stop conditions in the professional’s protocol. The setup must match the member’s environment. Step-ups are separate from squats. Changing equipment settings during a single visit requires a new observation and agreement for that action. The settings appear on the handout for the relevant exercise.
 
+General drafts can use a preferred frequency and a shorter time budget within availability. Confirming an aerobic movement and its starting duration also includes that dose in strength and hypertrophy drafts. Revisit the constraints if the dose cannot fit. Open **회차 구성과 입력 대조** in the editor to compare current session values with these inputs after edits.
+
 For a general draft, optionally record **Observed movements and starting dose**. Once the source and date under member information are confirmed, the draft prioritizes familiar resistance movements for the same purpose when equipment is available and uses documented aerobic choices and dose limits. Rehabilitation plans follow the confirmed rehabilitation instructions.
 
 Enable **확인한 저항운동만 사용** (observed resistance movements only) to rotate up to three distinct movement purposes per session in a general plan, using one observed exercise per purpose with available equipment at that location. Generation stops and identifies the session if none are available. The list also limits replacements and applies to manual and imported plan reviews. Reconfirm member information after changing the list.
