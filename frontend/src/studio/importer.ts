@@ -27,6 +27,64 @@ function siteQuestion(heading:string, fields:string[]) {
   }
 }
 
+function singleNumber(unit: string, scoped: string) {
+  // A range, negative number, or multiple values is a question, not an upper-bound prescription.
+  const hits = [...scoped.matchAll(new RegExp(`(?:^|[\\s;|])([+-]?\\d[\\d.,/eE+~～–—-]*(?:\\s*[~～–—-]\\s*\\d[\\d.,/]*)?)\\s*${unit}(?![\\d.])`, 'g'))];
+  if (hits.length !== 1 || [...scoped.matchAll(new RegExp(unit, 'g'))].length !== 1 || !/^\d+(?:\.\d+)?$/.test(hits[0][1])) return null;
+  const value = Number(hits[0][1]);
+  return Number.isFinite(value) ? value : null;
+}
+
+// Read only exercise quantities. Other fields can contain examples, ceilings or stop criteria.
+const contextual = /주의|제한|금지|중단|통증|불가|초과|이상|이하|이내|미만|최대|최소|상한|하한|넘지|피하|보류|미확인|미정|제외|하지\s*않|까지/;
+const frequency = /(?:매주|일주일|주간?|매일|하루|일일|매월|월)(?:에|당)?\s*\d+(?:\s*[~～–—-]\s*\d+)?\s*회|\d+\s*회\s*\/\s*(?:주|일|월)|빈도\s*[:：]?\s*\d+\s*회/g;
+// A session qualifier such as "1회 20분" is distinct from "2세트 1회".
+const perSession = /(?<!\d)1\s*회(?:\s*(?:당|에)|(?=\s*\d+\s*(?:시간|분|초)))/g;
+function readDose(line: string) {
+  const active: string[] = [];
+  const rests: string[] = [];
+  let hasLimit = false;
+  let hasFrequency = false;
+  let ambiguous = false;
+  for (const [index, field] of line.split(/[;|]/).entries()) {
+    let text = field.trim().replace(frequency, () => { hasFrequency = true; return ' '; })
+      .replace(perSession, ' ').trim();
+    // Keep a preceding prescription, but never inspect the contents of a note for a dose.
+    const note = text.search(/(?:주의|제한|조절|수행|방법|도구|기구|장비|강도|척도|부하|빈도|비고|메모)\s*[:：]/);
+    if (note >= 0) {
+      hasLimit ||= contextual.test(text.slice(note));
+      hasFrequency ||= text.slice(note).startsWith('빈도');
+      text = text.slice(0, note).trim();
+    }
+    if (contextual.test(text)) { hasLimit = true; continue; }
+    const rest = text.match(/(?:세트\s*(?:간|사이)\s*)?(?:휴식|쉬기|쉬고|쉬었다|쉰\s*뒤|휴게)\s*[:：]?\s*/);
+    if (rest) {
+      const before = text.slice(0, rest.index).trim();
+      const after = text.slice(rest.index! + rest[0].length).trim();
+      if (!/쉬고|쉬었다|쉰\s*뒤/.test(rest[0]) && /^\d+\s*(?:분|초)/.test(after)) {
+        rests.push(after);
+        text = before;
+      } else {
+        // A trailing '5분 휴식' has no reliable boundary between active and rest times.
+        ambiguous = true;
+        continue;
+      }
+    }
+    text = text.replace(/^(?:운동(?:량|시간)?|실행량)\s*[:：]?\s*/, '');
+    if (index && text && !/^\d/.test(text)) { ambiguous = true; continue; }
+    active.push(text);
+  }
+  const dose = active.join(' ');
+  const sets = singleNumber('세트', dose);
+  const reps = singleNumber('회', dose);
+  const minutes = /\d\s*(?:시간|초)/.test(dose) ? null : singleNumber('분', dose);
+  const rest = rests.length === 1 && rests[0].match(/^(\d+)\s*(초|분)$/);
+  const restSeconds = rest ? Number(rest[1]) * (rest[2] === '분' ? 60 : 1) : null;
+  ambiguous ||= (dose.includes('세트') && sets === null) || (dose.includes('회') && reps === null) ||
+    (/\d\s*(?:시간|분|초)/.test(dose) && minutes === null) || (rests.length > 0 && restSeconds === null);
+  return { dose: { sets, reps, minutes, restSeconds }, hasLimit, hasFrequency, ambiguous };
+}
+
 export type ImportResult = { plan: Plan; notices: string[] };
 /** Deliberately bounded notation reader. Never fills absent doses from card defaults. */
 export function readPlanText(text: string, member: Member, startDate: string, weeks: number): ImportResult {
@@ -41,6 +99,8 @@ export function readPlanText(text: string, member: Member, startDate: string, we
     const line = raw.trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(line)) { date = line; session = null; continue; }
     if(tugSourceMention(line)) throw new Error(tugNotice+' 원문 입력은 유지됩니다. 검사 기록을 분리하세요. 금지 사항은 해당 운동 줄 끝에 ‘; 주의: TUG 검사 금지’처럼 남겨 주세요.');
+    if (/^(?:주의|제한|휴식|빈도|조절|금지)\s*[:：]/.test(line))
+      throw new Error('운동명 없이 시작한 조건이 있습니다. 원문은 유지됩니다. 해당 운동 줄 끝에 ‘; 주의: …’처럼 붙여 다시 읽으세요.');
     if (!session) { session = { id: createEntryId(), date, title: '가져온 세션', exercises: [] }; plan.sessions.push(session); }
     // Names in a restriction or instruction are not additional exercise prescriptions.
     const [heading,...fields] = line.split(fieldBoundary);
@@ -54,21 +114,13 @@ export function readPlanText(text: string, member: Member, startDate: string, we
     const card = site || kneeVariant ? undefined : [...CARDS].sort((a, b) => b.name.length - a.name.length).find(c =>
       everyday(c.id)?.sideType ? normalized.includes(movementName(c.name)) : !(oneArm && c.id==='dumbbell-row') && heading.includes(c.name));
     const exercise = makeExercise(card?.id);
-    const number = (unit: string, scoped = line) => {
-      // A range, negative number, or multiple values is a question, not an upper-bound prescription.
-      const hits = [...scoped.matchAll(new RegExp(`(?:^|[\\s;|])([+-]?\\d[\\d.,/eE+~～–—-]*(?:\\s*[~～–—-]\\s*\\d[\\d.,/]*)?)\\s*${unit}(?![\\d.])`, 'g'))];
-      if (hits.length !== 1 || [...scoped.matchAll(new RegExp(unit, 'g'))].length !== 1 || !/^\d+(?:\.\d+)?$/.test(hits[0][1])) return null;
-      return Number(hits[0][1]);
-    };
     exercise.cardId = card?.id ?? 'custom';
     exercise.name = site ? questions[site] : kneeVariant ? kneeVariantQuestion : card?.name ?? line.split(/\s+\d|[,;|]/)[0].replace(/^[-•]\s*/, '');
-    exercise.sets = number('세트');
-    exercise.reps = number('회(?!\\s*\\/\\s*주)');
-    const activeText = line.replace(/휴식\s*-?\d+(?:\.\d+)?(?:\s*[~～–—-]\s*\d+(?:\.\d+)?)?\s*분/g, '').replace(/-?\d+(?:\.\d+)?(?:\s*[~～–—-]\s*\d+(?:\.\d+)?)?\s*분\s*휴식/g, '');
-    exercise.minutes = /\d+\s*분\s*\d+\s*초/.test(activeText) ? null : number('분', activeText);
-    const restText = line.match(/휴식\s*([^;|]+)/)?.[1] ?? '';
-    exercise.restSeconds = restText.includes('분') ? null : number('초', restText);
-    if ((line.includes('세트') && exercise.sets === null) || (line.includes('분') && exercise.minutes === null) || /\d\s*[~～–—-]\s*\d/.test(line)) notices.push(`“${line}”: 범위·복수 수치·휴식 표현은 단일 실행량으로 확정하지 않았습니다. 해당 항목을 직접 확인하세요.`);
+    const { dose, hasLimit, hasFrequency, ambiguous } = readDose(line);
+    Object.assign(exercise, dose);
+    if (hasLimit) notices.push(`“${exercise.name}” 주의·제한의 수치는 운동량에 넣지 않았습니다. 원문과 대조해 실행량과 조절·중단 조건을 확인하세요.`);
+    if (hasFrequency) notices.push(`“${exercise.name}” 운동 빈도는 세트당 반복에 넣지 않았습니다. 실제 날짜별로 일정을 확인하세요.`);
+    if (ambiguous) notices.push(`“${exercise.name}” 의미나 단위가 불명확한 항목은 비웠습니다. 원문과 대조해 운동량과 휴식을 입력하세요.`);
     exercise.kind = exercise.sets !== null || exercise.reps !== null ? 'resistance' : card?.kind ?? 'aerobic';
     // Card cues are suggestions only; all execution details below come from the source.
     exercise.equipment = card?.equipment ?? '';

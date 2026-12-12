@@ -30,6 +30,8 @@ npm --prefix frontend run dev
 
 ## Compose a plan
 
+When importing a plan, check frequency and caution notes separately from exercise volume. A single rest duration is converted to seconds. Check the source and complete any blank fields for ranges or mixed durations.
+
 Week moves show changes to the calendar gaps on either side. Review timing and recovery when adjacent sessions on the same or successive dates share movements or purposes.
 
 1. Choose **Create from a case** or **Review an existing plan**.

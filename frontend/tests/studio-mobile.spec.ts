@@ -1000,3 +1000,19 @@ for (const width of [390,768,1440]) test(width+'px 확인 목록 · 확인 전 �
   await expect(basis).toContainText('확인한 저항운동만 사용');
   await noOverflow(page);
 });
+
+for (const width of [390,768,1440]) test(width+'px 원문 수치 · 금지 시간과 휴식은 운동 시간으로 제시하지 않는다',async({page},info)=>{
+  await page.setViewportSize({width,height:900});page.setDefaultTimeout(5000);
+  await member(page,'import');
+  const field=(name:string)=>page.getByLabel(name,{exact:true});
+  await field('기존 계획 원문').fill('2026-12-30\n걷기; 휴식: 3분; 주 3회; 주의: 10분 이상 금지');
+  await page.getByRole('button',{name:'원문 읽고 확인하기',exact:true}).click();
+  await expect(field('운동 시간 (분)')).toHaveValue('');
+  await expect(field('세트 사이 휴식 (초)')).toHaveValue('180');
+  await field('운동 시간 (분)').evaluate(e=>e.scrollIntoView({block:'center'}));
+  await page.screenshot({path:info.outputPath('import.png')});
+  await field('운동 시간 (분)').fill('8');
+  for (const label of ['운동 목적','강도·척도','부하 또는 현장 부하 결정 방법','수행 설명','조절·중단·재확인 조건']) await field(label).fill('합성 직접 확인');
+  await page.getByRole('checkbox',{name:/원문과 일정/}).check();
+  await noOverflow(page);
+});
