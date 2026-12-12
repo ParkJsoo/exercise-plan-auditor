@@ -80,3 +80,36 @@ for (const action of ['인쇄','PDF 파일 받기']) test(`이전 방문자의 P
   await expect(page.locator('iframe[title="확정본 PDF 인쇄"]')).toHaveCount(0);
   expect(await newFile.failure()).toBeNull();expect(downloads).toEqual(['상담안내문_2026-12-13_1판.pdf']);
 });
+
+for (const appleMobile of [
+  {name:'iPhone',userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)',platform:'iPhone',maxTouchPoints:5},
+  {name:'iPad 데스크톱 모드',userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',platform:'MacIntel',maxTouchPoints:5},
+]) test(`${appleMobile.name} 저장·인쇄 요청은 원래 화면을 유지하고 같은 PDF를 별도 탭으로 연다`,async({page})=>{
+  await page.addInitScript(({userAgent,platform,maxTouchPoints})=>{
+    Object.defineProperties(navigator,{
+      userAgent:{value:userAgent}, platform:{value:platform}, maxTouchPoints:{value:maxTouchPoints},
+    });
+  },appleMobile);
+  await begin(page);await intro(page);await notes(page);await finish(page);
+  const before=page.url();
+  const downloads:string[]=[];
+  page.on('download',download=>downloads.push(download.suggestedFilename()));
+  await by(page,'PDF 파일 받기').click();
+  const open=page.getByRole('link',{name:'새 탭에서 PDF 열기',exact:true});
+  await expect(open).toHaveAttribute('target','_blank');
+  await expect(open).toHaveAttribute('href',/^blob:/);
+  const pdfUrl=(await open.getAttribute('href'))!;
+  const pdfHeader=await page.evaluate(async url=>(await (await fetch(url)).text()).slice(0,5),pdfUrl);
+  expect(pdfHeader).toBe('%PDF-');
+  await by(page,'인쇄').click();
+  await expect(page.getByRole('status')).toContainText('공유 메뉴에서 프린트');
+  await expect(open).toHaveAttribute('href',pdfUrl);
+  await expect(page.locator('iframe[title="확정본 PDF 인쇄"]')).toHaveCount(0);
+  const popupEvent=page.waitForEvent('popup');
+  await open.click();
+  const popup=await popupEvent;
+  expect(page.url()).toBe(before);
+  await expect(by(page,'안내문 1판 · 미전달')).toBeVisible();
+  expect(downloads).toEqual([]);
+  await popup.close();
+});

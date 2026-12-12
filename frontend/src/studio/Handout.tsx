@@ -8,6 +8,11 @@ export function HandoutContent({document, caption}:{document:Handout; caption:st
 type PdfFile = {blob:Blob; filename:string};
 type Action = 'download' | 'print';
 
+function needsTopLevelPdfViewer(browser: Navigator) {
+  return /iPhone|iPad|iPod/.test(browser.userAgent) ||
+    (browser.platform === 'MacIntel' && browser.maxTouchPoints > 1);
+}
+
 function saveFile(file:PdfFile) {
   const anchor = document.createElement('a');
   const url = URL.createObjectURL(file.blob);
@@ -84,7 +89,14 @@ export function HandoutActions({prepare}:{prepare:(signal:AbortSignal)=>Promise<
       const pdf = file.current ?? await prepare(job.signal);
       if (job.signal.aborted) return;
       file.current = pdf;
-      if (action === 'download') {
+      if (needsTopLevelPdfViewer(navigator)) {
+        // iOS Safari can replace the current tab on download and print only the first
+        // page of an embedded PDF. A tapped link opens the full document separately.
+        url.current ||= URL.createObjectURL(pdf.blob);
+        setMessage(action === 'print'
+          ? 'PDF를 새 탭에서 열고 공유 메뉴에서 프린트를 선택하세요.'
+          : 'PDF를 새 탭에서 열고 공유 메뉴에서 파일에 저장을 선택하세요.');
+      } else if (action === 'download') {
         saveFile(pdf);
         setMessage('브라우저에 PDF 파일 다운로드를 요청했습니다.');
       } else if (navigator.pdfViewerEnabled === false) {
