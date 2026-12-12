@@ -1,3 +1,4 @@
+import { createEntryId } from './entryId';
 import type { Exercise, Plan, Session } from './model';
 import { CARDS, makeExercise, sessionMinutes, filterSessions, totals, validDate, sessionTimingReady } from './model';
 import { Field } from './MemberEditor';
@@ -37,7 +38,7 @@ export function PlanEditor({ plan, selectedId, onSelect, onEdit, onAlternative, 
     onFocusHandled?.();
   }, [focusTarget, selected?.id, anchor]);
   return <div ref={editor} className="plan-editor" tabIndex={-1}>
-    <div className="section-top"><div><span className="eyebrow">ONE PLAN · v{plan.revision}</span><h2>계획 작업실</h2></div><button onClick={() => onEdit(p => { const s = { id: crypto.randomUUID(), date: anchor, title: '새 세션', exercises: [] }; p.sessions.push(s); onSelect(s.id); })}>+ 세션 추가</button></div>
+    <div className="section-top"><div><span className="eyebrow">ONE PLAN · v{plan.revision}</span><h2>계획 작업실</h2></div><button onClick={() => onEdit(p => { const s = { id: createEntryId(), date: anchor, title: '새 세션', exercises: [] }; p.sessions.push(s); onSelect(s.id); })}>+ 세션 추가</button></div>
     <div className="view-controls"><div className="segmented" aria-label="계획 기간 보기">{([['day', '일'], ['week', '주'], ['month', '월'], ['period', '기간']] as const).map(([key, text]) => <button key={key} aria-pressed={view === key} onClick={() => { onSelect(''); setView(key); }}>{text}</button>)}</div><Field label="보기 기준일" type="date" value={anchor} onChange={value => { onSelect(''); setAnchor(value); }} /></div>
     <p className="muted">{plan.startDate} 시작 · {plan.weeks}주 · {plan.timezone}. 주 보기는 월~일, 월 보기는 달력 기준입니다. 횟수 제한과 주간 대안은 시작일부터 7일 구간을 사용합니다.</p>
     <div className="plan-metrics"><span><strong>{sessions.length}</strong> 세션</span>{sessions.every(sessionTimingReady) ? <><span>예상 <strong>{Math.ceil(summary.minutes)}</strong>분</span><span>저항 <strong>{summary.sets}</strong>세트</span><span>유산소 <strong>{summary.aerobicMinutes}</strong>분</span></> : <span>실행량·휴식 미확인 · 합계 계산 대기</span>}</div>

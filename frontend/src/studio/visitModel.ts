@@ -1,3 +1,4 @@
+import { createEntryId } from './entryId';
 import { ambiguousIntensity, blankMember, CARDS, validDate, type Fact, type Member } from './model';
 import type { BodyMeasurement } from './BodyInput';
 
@@ -22,17 +23,16 @@ export type VisitFinal = {
 };
 export type VisitAlternativeRequest = { objective: 'time' | 'equipment' | 'preference'; targetMinutes?: number; cardId?: string; equipment?: string };
 export type VisitAlternative = { baseKey: string; actionId: string; title: string; changed: string; preserved: string; check: string; action: VisitAction };
-const id = () => crypto.randomUUID();
 const copy = <T>(value: T): T => structuredClone(value);
 const now = () => new Date().toISOString();
 const nonblank = (value: string) => !!value.trim();
 export function newVisit(date: string, context?: { member?: Member; body?: BodyMeasurement | null; bodyRevision?: number }): VisitDraft {
-  return { id: id(), revision: 1, date, reason: '', question: '', summary: '', nextCheck: '', teachBack: '', professional: '', organization: '',
+  return { id: createEntryId(), revision: 1, date, reason: '', question: '', summary: '', nextCheck: '', teachBack: '', professional: '', organization: '',
     member: copy(context?.member ?? blankMember()), body: copy(context?.body ?? null), bodyRevision: context?.bodyRevision ?? 0,
     publicFacts: '', selectedMetrics: [], place: '', preference: '', actions: [], handoff: { active: false, procedure: '', record: '' } };
 }
 export function createVisitAction(kind: VisitAction['kind']): VisitAction {
-  return { id: id(), kind, status: 'candidate', recurrence: kind === 'check' ? 'once' : 'repeat', purpose: '', title: '', rationale: '',
+  return { id: createEntryId(), kind, status: 'candidate', recurrence: kind === 'check' ? 'once' : 'repeat', purpose: '', title: '', rationale: '',
     when: '', where: '', method: '', amount: '', intensity: '', rest: '', alternative: '', adjustment: '', fieldCheck: '', holdReason: '', equipment: '', minutes: null, cardId: '' };
 }
 type CheckText = Pick<VisitAction, 'title' | 'purpose' | 'when' | 'where' | 'method' | 'alternative' | 'adjustment'>;
@@ -167,7 +167,7 @@ export function finalizeVisit(draft: VisitDraft, review: VisitReview | null): Vi
   const verified = reviewVisit(draft);
   if (verified.findings.some(f => f.blocking)) throw new Error('미확인 또는 인계 상태를 검토하세요. 해결하지 못한 운동은 보류하고 설명 안내로 진행할 수 있습니다.');
   const selected = copy(draft.actions.filter(a => a.status === 'selected'));
-  return freeze({ id: id(), visitId: draft.id, revision: draft.revision, kind: selected.length ? 'practice' : 'explanation',
+  return freeze({ id: createEntryId(), visitId: draft.id, revision: draft.revision, kind: selected.length ? 'practice' : 'explanation',
     confirmedAt: now(), policyVersion: VISIT_POLICY, draft: copy(draft), review: verified, selected, held: copy(draft.actions.filter(a => a.status === 'held')), body: selectedBody(draft) });
 }
 export function proposeVisitAlternatives(draft: VisitDraft, actionId: string, request: VisitAlternativeRequest): VisitAlternative[] {

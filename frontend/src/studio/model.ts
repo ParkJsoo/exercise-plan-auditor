@@ -1,3 +1,4 @@
+import { createEntryId } from './entryId';
 /** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
 export const POLICY_VERSION = "studio-2026-12-12.4";
 export type FactStatus = "confirmed" | "unknown" | "not_applicable" | "conflict";
@@ -77,7 +78,6 @@ export const CARDS: Card[] = [
   { id: "warm-up", name: "준비 움직임", purpose: "준비", kind: "mobility", equipment: "맨몸", instructions: "본운동 동작을 편안한 범위와 낮은 노력으로 연습합니다." },
   { id: "cool-down", name: "정리 움직임", purpose: "정리", kind: "mobility", equipment: "맨몸", instructions: "활동 속도를 낮추고 호흡과 불편 여부를 확인합니다." },
 ];
-const id = () => globalThis.crypto.randomUUID();
 const clone = <T>(value: T): T => structuredClone(value);
 export const blankFact = (): Fact => ({ status: "unknown", value: "", source: "", confirmedAt: "" });
 export function blankMember(): Member {
@@ -99,14 +99,14 @@ export function daysBetween(start: string, end: string): number {
 }
 export function emptyPlan(member: Member, startDate: string, weeks = 4): Plan {
   if (!validDate(startDate) || !Number.isInteger(weeks) || weeks < 1 || weeks > 8) throw new Error("시작일과 1~8주 기간을 확인하세요.");
-  return { id: id(), revision: 1, startDate, weeks, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Seoul",
+  return { id: createEntryId(), revision: 1, startDate, weeks, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Seoul",
     goal: member.goal, sessions: [], checkpoint: addDays(startDate, 6),
     progression: "첫 주가 끝나기 전 수행 가능 여부·노력도·회복·불편과 환경 변화를 확인합니다. 이후 주차의 부하는 자동으로 증가하지 않습니다.",
     sourceText: "", sourceConfirmed: true, origin: "manual" };
 }
 export function makeExercise(cardId = "squat"): Exercise {
   const card = CARDS.find((candidate) => candidate.id === cardId);
-  return { id: id(), cardId, name: card?.name ?? "직접 입력 운동", purpose: card?.purpose ?? "", kind: card?.kind ?? "resistance",
+  return { id: createEntryId(), cardId, name: card?.name ?? "직접 입력 운동", purpose: card?.purpose ?? "", kind: card?.kind ?? "resistance",
     equipment: card?.equipment ?? "맨몸", sets: card?.kind === "resistance" || !card ? 2 : null,
     reps: card?.kind === "resistance" || !card ? 8 : null, minutes: card?.kind === "resistance" || !card ? null : 5,
     restSeconds: card?.kind === "resistance" || !card ? 60 : 0,
@@ -203,7 +203,7 @@ export function generatePlan(member: Member, startDate: string, weeks = 4): Plan
   const frequency = rehab ? Math.min(member.daysPerWeek!, member.rehab!.maxSessionsPerWeek!) : member.daysPerWeek!;
   for (let week = 0; week < weeks; week++) {
     for (let day = 0; day < frequency; day++) {
-      const session: Session = { id: id(), date: addDays(startDate, week * 7 + Math.floor(day * 7 / frequency)), title: `${week + 1}주 · ${day + 1}회`, exercises: [] };
+      const session: Session = { id: createEntryId(), date: addDays(startDate, week * 7 + Math.floor(day * 7 / frequency)), title: `${week + 1}주 · ${day + 1}회`, exercises: [] };
       if (rehabGroups) {
         // Keep every confirmed purpose and select one complete allowed option for it.
         session.exercises = rehabGroups.map(options => options[day % options.length]);
@@ -214,7 +214,7 @@ export function generatePlan(member: Member, startDate: string, weeks = 4): Plan
         if (sessionMinutes(session) > member.minutes!) {
           throw new Error("회당 가능 시간 안에 확인된 재활 운동의 실행량과 휴식을 담을 수 없습니다. 담당자와 허용 구성 또는 시간을 재확인하세요.");
         }
-        session.exercises = session.exercises.map(exercise => ({ ...exercise, id: id() }));
+        session.exercises = session.exercises.map(exercise => ({ ...exercise, id: createEntryId() }));
       } else {
         const main = [day % 2 ? "bridge" : member.equipment.includes("덤벨") ? "goblet-squat" : member.equipment.includes("의자") ? "chair-squat" : "squat", "wall-push",
           member.equipment.includes("밴드") ? "band-row" : member.equipment.includes("덤벨") ? "dumbbell-row" : "bird-dog"];
@@ -435,7 +435,7 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
     const preserved = request.scope === "exercise" ? "선택 운동의 움직임 목적과 대상 밖 세션"
       : request.scope === "session" ? "운동 종류·순서·휴식과 대상 밖 세션" + (minAerobicMinutes === undefined ? "" : ` · 유산소 최소 ${minAerobicMinutes}분`)
       : "운동 종류·실행량·세션 간격과 대상 밖 주차";
-    proposals.push({ id: id(), baseKey, scope: request.scope, title, reason: request.reason, objective, ...(request.targetMinutes === undefined ? {} : { targetMinutes: request.targetMinutes }), requestedGoal: request.goal, preserved, changed, tradeoff, plan: candidate });
+    proposals.push({ id: createEntryId(), baseKey, scope: request.scope, title, reason: request.reason, objective, ...(request.targetMinutes === undefined ? {} : { targetMinutes: request.targetMinutes }), requestedGoal: request.goal, preserved, changed, tradeoff, plan: candidate });
   };
   const session = plan.sessions.find((item) => item.id === request.sessionId);
   if (request.scope === "exercise" && session) {
@@ -535,5 +535,5 @@ export function finalizePlan(member: Member, plan: Plan, review: Review | null, 
   // Recompute blockers so callers cannot remove a finding to bypass finalization.
   const verified = reviewPlan(member, plan, bodyRevision);
   if (verified.findings.some((finding) => finding.blocking)) throw new Error("충돌·필수 정보 부족·지원 밖 항목을 해결한 뒤 확정하세요.");
-  return freeze({ id: id(), confirmedAt: new Date().toISOString(), confirmedBy: confirmedBy.trim(), member: clone(member), plan: clone(plan), review: clone(verified), bodyRevision });
+  return freeze({ id: createEntryId(), confirmedAt: new Date().toISOString(), confirmedBy: confirmedBy.trim(), member: clone(member), plan: clone(plan), review: clone(verified), bodyRevision });
 }

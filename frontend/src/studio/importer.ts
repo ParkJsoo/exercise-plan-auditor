@@ -1,3 +1,4 @@
+import { createEntryId } from './entryId';
 import { CARDS, emptyPlan, makeExercise, type Member, type Plan, type Session } from './model';
 
 export type ImportResult = { plan: Plan; notices: string[] };
@@ -13,7 +14,7 @@ export function readPlanText(text: string, member: Member, startDate: string, we
   for (const raw of text.split(/\n/).filter(line => line.trim())) {
     const line = raw.trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(line)) { date = line; session = null; continue; }
-    if (!session) { session = { id: crypto.randomUUID(), date, title: '가져온 세션', exercises: [] }; plan.sessions.push(session); }
+    if (!session) { session = { id: createEntryId(), date, title: '가져온 세션', exercises: [] }; plan.sessions.push(session); }
     const card = [...CARDS].sort((a, b) => b.name.length - a.name.length).find(c => line.includes(c.name));
     const exercise = makeExercise(card?.id);
     const number = (unit: string, scoped = line) => {
