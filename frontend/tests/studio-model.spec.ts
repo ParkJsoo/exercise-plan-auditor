@@ -319,3 +319,37 @@ test("세션 목표시간도 목표와 무관하게 남아 있는 재활 고정 
   expect(sessionMinutes(permitted[0].plan.sessions[0])).toBeLessThanOrEqual(1);
   expect(blockers(user, permitted[0].plan)).toEqual([]);
 });
+
+test("재활과 근력 목표가 함께 있어도 가능한 승인 장비·회당 시간·고정 값을 지킨다", () => {
+  const user = { ...rehabMember(), goal: "strength" as const, equipment: ["자전거"], daysPerWeek: 1, minutes: 10 };
+  const walk = { exerciseId: "walk", minutes: 7, restSeconds: 2, intensity: "합성 확인 값",
+    instructions: "합성 확인 지시", load: "합성 확인 부하", adjustment: "합성 중단 기준" };
+  const cycle = { ...walk, exerciseId: "cycle", minutes: 14 };
+  const strength = user.rehab!.allowed[0];
+  user.rehab!.allowed = [cycle, walk, strength];
+  const start = "2026-12-28";
+  for (const equipment of [["자전거"], []]) {
+    const current = { ...user, equipment };
+    const plan = generatePlan(current, start, 2);
+    expect(blockers(current, plan)).toEqual([]);
+    expect(plan.sessions.map(session => session.exercises.map(exercise => exercise.cardId))).toEqual([["walk", "squat"], ["walk", "squat"]]);
+    expect(plan.sessions.map(session => session.exercises[0].minutes)).toEqual([7, 7]);
+    expect(plan.sessions.map(session => session.exercises[0].restSeconds)).toEqual([2, 2]);
+    expect(plan.sessions.every(session => session.exercises[0].intensity === walk.intensity)).toBe(true);
+  }
+  expect(() => generatePlan({ ...user, minutes: 6 }, start, 1)).toThrow("실행량과 휴식을 담을 수 없습니다");
+  user.rehab!.allowed = [cycle, strength];
+  expect(() => generatePlan({ ...user, equipment: [] }, start, 1)).toThrow(/유산소 활동.*허용 운동이 없습니다/);
+});
+
+test("재활 초안이 이전과 같은 합산 순서로 소수 시간 상한을 평가한다", () => {
+  const user = { ...rehabMember(), minutes: 1.2, daysPerWeek: 1 };
+  const base = { intensity: "확인", instructions: "합성 지시", adjustment: "합성 중단 지시" };
+  user.rehab!.allowed = [
+    { ...base, exerciseId: "warm-up", minutes: 0.1, restSeconds: 0 },
+    { ...base, exerciseId: "walk", minutes: 0.4, restSeconds: 12 },
+  ];
+  const plan = generatePlan(user, "2026-12-28", 1);
+  expect(sessionMinutes(plan.sessions[0])).toBe(1.2);
+  expect(blockers(user, plan)).toEqual([]);
+});

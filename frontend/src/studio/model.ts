@@ -107,7 +107,10 @@ export function makeExercise(cardId = "squat"): Exercise {
     load: "가벼운 부하로 동작을 확인한 뒤 목표 반복을 정확한 형태로 수행할 부하를 전문가가 선택합니다. 첫 세션 반응을 보고 조정합니다.",
     instructions: card?.instructions ?? "", adjustment: "새롭거나 악화되는 불편, 예상과 다른 반응이 있으면 해당 운동을 중단하고 담당자와 수행 범위를 재확인합니다.", sourceQuote: "" };
 }
-function available(member: Member, card: Card): boolean { return card.equipment === "맨몸" || member.equipment.includes(card.equipment); }
+function equipmentAvailable(member: Member, equipment: string): boolean {
+  return equipment === "맨몸" || member.equipment.includes(equipment);
+}
+function available(member: Member, card: Card): boolean { return equipmentAvailable(member, card.equipment); }
 function allowedExercise(allowed: AllowedExercise): Exercise {
   const exercise = makeExercise(allowed.exerciseId);
   return { ...exercise, name: allowed.name || exercise.name, purpose: allowed.purpose || exercise.purpose, kind: allowed.kind || exercise.kind,
@@ -116,10 +119,31 @@ function allowedExercise(allowed: AllowedExercise): Exercise {
     load: allowed.load ?? "담당자가 확인한 부하 범위를 그대로 따릅니다. 새로운 중량은 임의로 결정하지 않습니다.",
     adjustment: allowed.adjustment ?? "허용 조건을 벗어나거나 반응이 달라지면 진행을 멈추고 담당자에게 재확인합니다." };
 }
+function prepareRehabGroups(member: Member, rehab: Rehab): Exercise[][] {
+  const groups = new Map<string, Exercise[]>();
+  for (const row of rehab.allowed) {
+    const exercise = allowedExercise(row);
+    const options = groups.get(exercise.purpose) ?? [];
+    if (equipmentAvailable(member, exercise.equipment)) options.push(exercise);
+    groups.set(exercise.purpose, options);
+  }
+  for (const [purpose, options] of groups) {
+    if (!options.length) throw new Error(`“${purpose}”에 확인한 장비로 수행할 수 있는 허용 운동이 없습니다. 필요한 장비나 담당자가 허용한 대안을 확인하세요.`);
+  }
+  return [...groups.values()];
+}
+function exerciseTiming(ex: Exercise): { active: number; rest: number } {
+  const active = ex.kind === "resistance" ? ((ex.sets ?? 0) * (ex.reps ?? 0) * 3 / 60) : (ex.minutes ?? 0);
+  const rest = ex.kind === "resistance" ? Math.max(0, (ex.sets ?? 0) - 1) * (ex.restSeconds ?? 0) / 60 : (ex.restSeconds ?? 0) / 60;
+  return { active, rest };
+}
+function exerciseMinutes(exercise: Exercise): number {
+  const { active, rest } = exerciseTiming(exercise);
+  return active + rest;
+}
 export function sessionMinutes(session: Session): number {
-  return session.exercises.reduce((total, ex, index) => {
-    const active = ex.kind === "resistance" ? ((ex.sets ?? 0) * (ex.reps ?? 0) * 3 / 60) : (ex.minutes ?? 0);
-    const rest = ex.kind === "resistance" ? Math.max(0, (ex.sets ?? 0) - 1) * (ex.restSeconds ?? 0) / 60 : (ex.restSeconds ?? 0) / 60;
+  return session.exercises.reduce((total, exercise, index) => {
+    const { active, rest } = exerciseTiming(exercise);
     return total + active + rest + (index ? 0.5 : 0);
   }, 0);
 }
@@ -136,15 +160,22 @@ export function generatePlan(member: Member, startDate: string, weeks = 4): Plan
   if (member.age === null || member.age < 18) throw new Error("현재 자동 초안은 성인 범위입니다. 나이를 확인하거나 직접 계획을 구성하세요.");
   const rehab = member.rehab !== null || member.goal === "rehab";
   if (rehab && (!member.rehab || rehabIssues(member.rehab).length)) throw new Error("프로토콜의 출처·현재 단계·기능·허용 운동과 실행량을 확인한 뒤 구성하세요.");
+  const rehabGroups = rehab ? prepareRehabGroups(member, member.rehab!) : null;
   const frequency = rehab ? Math.min(member.daysPerWeek!, member.rehab!.maxSessionsPerWeek!) : member.daysPerWeek!;
   for (let week = 0; week < weeks; week++) {
     for (let day = 0; day < frequency; day++) {
       const session: Session = { id: id(), date: addDays(startDate, week * 7 + Math.floor(day * 7 / frequency)), title: `${week + 1}주 · ${day + 1}회`, exercises: [] };
-      if (rehab) {
-        // Allowed rows are alternatives, not a requirement to perform every listed variant.
-        const groups = new Map<string, AllowedExercise[]>();
-        for (const row of member.rehab!.allowed) { const purpose = allowedExercise(row).purpose; groups.set(purpose, [...(groups.get(purpose) ?? []), row]); }
-        session.exercises = [...groups.values()].map((rows) => allowedExercise(rows[day % rows.length]));
+      if (rehabGroups) {
+        // Keep every confirmed purpose and select one complete allowed option for it.
+        session.exercises = rehabGroups.map(options => options[day % options.length]);
+        if (sessionMinutes(session) > member.minutes!) {
+          session.exercises = rehabGroups.map(options => options.reduce((fastest, option) =>
+            exerciseMinutes(option) < exerciseMinutes(fastest) ? option : fastest));
+        }
+        if (sessionMinutes(session) > member.minutes!) {
+          throw new Error("회당 가능 시간 안에 확인된 재활 운동의 실행량과 휴식을 담을 수 없습니다. 담당자와 허용 구성 또는 시간을 재확인하세요.");
+        }
+        session.exercises = session.exercises.map(exercise => ({ ...exercise, id: id() }));
       } else {
         const strength = member.goal === "strength" || member.goal === "hypertrophy";
         const main = [day % 2 ? "bridge" : member.equipment.includes("덤벨") ? "goblet-squat" : member.equipment.includes("의자") ? "chair-squat" : "squat", "wall-push",
@@ -261,7 +292,7 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
       if (ex.kind === "resistance" ? !wholePositive(ex.sets) || !wholePositive(ex.reps) : !finitePositive(ex.minutes)) add("unknown", true, "실행량 확인 필요", "저항운동은 양의 정수 세트·반복, 시간 운동은 양의 시간을 입력하세요.", exLoc);
       if (ex.restSeconds === null || !Number.isFinite(ex.restSeconds) || ex.restSeconds < 0) add("unknown", true, "휴식 시간 확인 필요", "휴식이 없으면 0, 미확인이면 빈 값으로 구분하세요.", exLoc);
       if (!ex.equipment.trim()) add("unknown", true, "장비 확인 필요", "필요한 장비를 입력하세요.", exLoc);
-      else if (ex.equipment !== "맨몸" && !member.equipment.includes(ex.equipment)) add("conflict", true, "확인한 장비와 불일치", `${ex.name}에 필요한 ${ex.equipment} 장비를 확인하거나 대체하세요.`, exLoc);
+      else if (!equipmentAvailable(member, ex.equipment)) add("conflict", true, "확인한 장비와 불일치", `${ex.name}에 필요한 ${ex.equipment} 장비를 확인하거나 대체하세요.`, exLoc);
       if (names.has(ex.cardId || ex.name)) add(rehab ? "conflict" : "option", !!rehab, "세션 안 같은 운동 반복", rehab ? "허용 운동을 여러 항목으로 나누면 확인한 세션 용량을 초과할 수 있습니다. 하나의 항목으로 합쳐 확인한 범위에서 구성하세요." : "의도한 구성인지 확인하세요. 중복 자체를 위험이나 오류로 단정하지 않습니다.", exLoc); names.add(ex.cardId || ex.name);
       if (rehab) {
         const allowed = rehab.allowed.find((row) => row.exerciseId === ex.cardId);
