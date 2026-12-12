@@ -1050,6 +1050,12 @@ for (const width of [390,768,1440]) test(width+'px 개인화 초안 · 가능 �
   if(compact)await panel(page,'work','계획·대안');
   await basis.locator('summary').click();await expect(basis).toContainText('유산소 시작 합의 · 걷기 10분');
   await click('세션 대안');await f('바꾸려는 이유').fill('단축 비교');
+  await f('단축 후 목표 시간 (분 이하)').fill('10');await f('유지할 유산소 시간 (분 이상, 선택)').fill('10');
+  await click('대안 찾기');
+  await expect(page.locator('.alternative-results')).toContainText('유산소만 10분을 유지하면 목표 상한 10분');
+  await noOverflow(page);await expect(page.locator('.alternative-results')).toBeFocused();
+  await f('유지할 유산소 시간 (분 이상, 선택)').fill('');
+  await expect(f('유지할 유산소 시간 (분 이상, 선택)')).toHaveValue('');
   await f('단축 후 목표 시간 (분 이하)').fill('20');await f('단축할 때 유지할 분량').selectOption('sets');
   await click('대안 찾기');await click('이 대안 적용·재검토');
   await expect(basis).not.toContainText('현재 유산소 · 걷기 10분');
@@ -1081,7 +1087,11 @@ for(const width of [390,768,1440])test(width+'px 가능 요일 · 연말 일정 
   await click('초안 구성하기');await click('기간');
   const list=page.locator('.schedule-list li button');
   await expect(list.first()).toContainText('2026-12-31 (목)');await expect(list.nth(1)).toContainText('2027-01-04 (월)');
-  await click('주간 대안');await field('바꾸려는 이유').fill('새해 일정');await click('대안 찾기');
+  await click('주간 대안');await field('바꾸려는 이유').fill('새해 일정');
+  await field('옮길 첫 운동일').fill('2027-01-04');await click('대안 찾기');
+  await expect(page.locator('.alternative-results')).toContainText('첫 운동일 후보는 2027‑01‑01');
+  await page.locator('.alternative-results').screenshot({path:info.outputPath('blocked.png')});
+  await noOverflow(page);await field('옮길 첫 운동일').fill('');await click('대안 찾기');
   await expect(page.locator('.alternative-card')).toHaveCount(1);
   await click('이 대안 적용·재검토');
   await expect(list.first()).toContainText('2027-01-01 (금)');
@@ -1092,6 +1102,9 @@ for(const width of [390,768,1440])test(width+'px 가능 요일 · 연말 일정 
   await period.screenshot({path:info.outputPath('period.png')});await noOverflow(page);
   await period.locator('.period-week').last().getByRole('button').first().click();
   await expect(field('세션 날짜')).toHaveValue('2027-01-07');
+  await field('세션 날짜').fill('');
+  await click('주간 대안');await field('바꾸려는 이유').fill('날짜 확인');await click('대안 찾기');
+  await expect(page.locator('.alternative-results')).toContainText('세션 날짜를 계획 기간 안으로');
   await field('세션 날짜').fill('2027-01-06');
   if(compact)await panel(page,'work','검토·확정');
   await click('현재 계획 재검토');

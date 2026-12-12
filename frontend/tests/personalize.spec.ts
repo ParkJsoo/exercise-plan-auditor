@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import {
-  blankMember, generatePlan, reviewPlan, totals, proposeAlternatives, reviewIsCurrent,
+  blankMember, generatePlan, reviewPlan, alternativeObstacle, totals, proposeAlternatives, reviewIsCurrent,
   type Member, type TrainingProfile,
 } from '../src/studio/model';
 
@@ -110,4 +110,15 @@ test('개인화 · 일반 회원도 미래 확인일이나 미확인 출처·내
     }
   }
   expect(reviewPlan(m,plan).findings.filter(f=>f.blocking)).toEqual([]);
+});
+
+test('주간 대안 · 주 양 끝이나 가능 요일로 이동할 수 없으면 같은 날을 다시 권하지 않는다',()=>{
+  const m={...example(),daysPerWeek:2};
+  const p=generatePlan(m,day,1);
+  const request={scope:'week' as const,objective:'reschedule_week' as const,week:0,reason:'일정',goal:'유지'};
+  for (const targetFirstDate of [day,'2026-12-15',undefined]) {
+    expect(alternativeObstacle({...m,availableWeekdays:[1,4]},p,{...request,targetFirstDate})).toContain('직접 조정');
+  }
+  p.sessions[1].date='2026-12-20';
+  expect(alternativeObstacle(m,p,request)).toContain('직접 조정');
 });

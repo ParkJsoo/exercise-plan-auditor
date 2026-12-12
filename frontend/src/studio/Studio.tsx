@@ -6,7 +6,7 @@ import { impact, pauseLabel, ranges, timeLabel } from './sideDose';
 import { sessionEnvironment } from './sessionEquipment';
 import { TOOL_LABELS, toolKeys } from './tools';
 import { useEffect, useRef, useState } from 'react';
-import { EXERCISE_FIELD_LABELS, blankMember, emptyPlan, generatePlan, editPlan, reviewPlan, reviewIsCurrent, proposeAlternatives, applyAlternative, restorePlan, finalizePlan, seoulDate, daysBetween, totals, sessionMinutes, sessionTimingReady, type Finding, type Member, type Plan, type Review, type Alternative, type AlternativeRequest, type FinalizedPlan, type Session, type Exercise, type ExerciseField } from './model';
+import { EXERCISE_FIELD_LABELS, blankMember, emptyPlan, generatePlan, editPlan, reviewPlan, reviewIsCurrent, alternativeObstacle, proposeAlternatives, applyAlternative, restorePlan, finalizePlan, seoulDate, daysBetween, totals, sessionMinutes, sessionTimingReady, type Finding, type Member, type Plan, type Review, type Alternative, type AlternativeRequest, type FinalizedPlan, type Session, type Exercise, type ExerciseField } from './model';
 import { MemberEditor, Field, goals } from './MemberEditor';
 import { PlanEditor, type PlanFocusTarget } from './PlanEditor';
 import { BodyInput, type BodyMeasurement } from './BodyInput';
@@ -275,8 +275,8 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
                   </button>;
                 })}
               </nav>}
-            {alternatives.length === 0 && <p className="studio-notice">현재 조건에서 후보가 없습니다. {alternativeRequest.objective==='shorten_session' &&
-              (plan.origin==='imported' && !plan.sourceConfirmed?'원문과 일정·실행량을 먼저 대조하세요. ':'목표 시간을 늘리거나 유지할 분량과 최소 유산소 시간을 다시 확인하세요. ')}{!member.rehab && member.goal!=='rehab' && member.trainingProfile?.familiarOnly && alternativeRequest.scope==='exercise' && '저항운동은 확인 목록에서 같은 목적의 다른 동작을 찾습니다. '}장비·허용 범위·시간 충돌을 확인하거나 해당 세션을 직접 편집하세요.</p>}
+            {alternatives.length === 0 && <p className="studio-notice">현재 조건에서 후보가 없습니다. {alternativeObstacle(member,plan,alternativeRequest) ||
+              ((!member.rehab && member.goal!=='rehab' && member.trainingProfile?.familiarOnly && alternativeRequest.scope==='exercise' ? '저항운동은 확인 목록에서 같은 목적의 다른 동작을 찾습니다. ' : '')+'장비·허용 범위·시간 충돌을 확인하거나 해당 세션을 직접 편집하세요.')}</p>}
             {alternatives.map((option,i) => <article key={option.id} id={'choice-'+i} tabIndex={-1} className="alternative-card"><h3>{option.title}</h3>
               <AlternativeImpact member={member} plan={plan} option={option}/>
               <p><strong>요청 목표 · 이행 확인 필요</strong> · {option.requestedGoal}</p><p><strong>실제로 유지한 항목</strong> · {option.preserved}</p><p><strong>바뀌는 점</strong>{option.scope==='week' || member.rehab && option.scope==='exercise'?<span className="order-changes">{option.changed}</span>:' · '+option.changed}</p><p><strong>확인할 점</strong> · {option.tradeoff}</p><button className="primary" onClick={() => attempt(() => { const next = applyAlternative(member, plan, option, bodyRevision); setPrevious(plan); setPlan(next); setAlternatives(null); setAlternativeRequest(null); runReview(next); })}>이 대안 적용·재검토</button></article>)}

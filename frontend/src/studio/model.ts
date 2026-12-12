@@ -1080,6 +1080,55 @@ function shortenSession(session: Session, member: Member, limit: number, floor: 
     reduceAerobic();
   }
 }
+function shorteningLimit(member:Member, before:number, target?:number) {
+  return Math.min(target ?? Number((before * 0.75).toFixed(9)), member.minutes ?? before);
+}
+
+function weekForMove(plan:Plan, week:number) {
+  const start = addDays(plan.startDate, week * 7);
+  const selected = plan.sessions.filter(item => daysBetween(start, item.date) >= 0 && daysBetween(start, item.date) < 7)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  return {start,selected};
+}
+
+// Explain only a demonstrable constraint. No assumption about an exercise's suitability.
+export function alternativeObstacle(member: Member, plan: Plan, request: AlternativeRequest): string {
+  if (request.objective==='shorten_session') {
+    if (!plan.sourceConfirmed) return '원문과 일정·실행량을 먼저 대조하세요.';
+    const session=plan.sessions.find(s=>s.id===request.sessionId);
+    if (!session || !sessionTimingReady(session,member.rehab)) return '세션 시간과 휴식을 확인하세요.';
+    const before=totals([session]);
+    const limit=shorteningLimit(member,before.minutes,request.targetMinutes);
+    const floor=request.minAerobicMinutes ?? 0;
+    if (floor>before.aerobicMinutes+1e-9) return '유지할 최소 '+floor+'분이 현재 유산소 '+before.aerobicMinutes+'분을 넘습니다. 최소 시간을 다시 정하세요.';
+    const keep=request.keepVolume==='aerobic'?before.aerobicMinutes:floor;
+    if (keep>0 && keep>=limit) return '유산소만 '+keep+'분을 유지하면 목표 상한 '+limit+'분 안에 나머지 시간을 담을 수 없습니다. 목표 시간이나 유지할 분량을 조정하세요.';
+    if (limit>=before.minutes) return '단축 목표를 현재 회차 시간보다 짧게 정하세요.';
+    return '목표 시간을 늘리거나 유지할 분량과 최소 유산소 시간을 다시 확인하세요.';
+  }
+  if (request.objective==='reschedule_week') {
+    if (!validDate(plan.startDate) || request.week==null || !Number.isInteger(request.week) || request.week<0 || request.week>=plan.weeks)
+      return '세션 날짜를 계획 기간 안으로 정한 뒤 다시 비교하세요.';
+    const {start,selected}=weekForMove(plan,request.week);
+    if (!selected.length) return '이 주에 옮길 회차가 없습니다.';
+    const last=addDays(start,6-daysBetween(selected[0].date,selected[selected.length-1].date));
+    const days=member.availableWeekdays;
+    const possible=Array.from({length:daysBetween(start,last)+1},(_,i)=>addDays(start,i))
+      .filter(date=>date!==selected[0].date && (!days || selected.every(s=>days.includes(isoWeekday(addDays(date,daysBetween(selected[0].date,s.date)))))));
+    if (!possible.length) return '이번 주에는 간격과 가능 요일을 유지해 옮길 수 없습니다. 회차별 날짜를 직접 조정하세요.';
+    const first=request.targetFirstDate;
+    if (first && validDate(first)) {
+      const shift=daysBetween(selected[0].date,first);
+      const dates=' 날짜·요일 기준 첫 운동일 후보는 '+possible.map(date=>date.replaceAll('-','‑')).join(', ')+'입니다.';
+      if (!shift) return '기존 첫 운동일과 같습니다.'+dates;
+      if (first<start || first>last) return '함께 옮기면 같은 주를 벗어납니다.'+dates;
+      const blocked=selected.map(s=>addDays(s.date,shift)).find(date=>member.availableWeekdays && !member.availableWeekdays.includes(isoWeekday(date)));
+      if (blocked) return '함께 이동하는 '+blocked+'은 운동 가능 요일이 아닙니다.'+dates;
+    }
+  }
+  return '';
+}
+
 export function proposeAlternatives(member: Member, plan: Plan, request: AlternativeRequest, bodyRevision = 0): Alternative[] {
   if (!request.reason.trim() || !request.goal.trim()) return [];
   const expectedObjective: Record<AlternativeRequest["scope"], AlternativeObjective> = { exercise: "replace_exercise", session: "shorten_session", week: "reschedule_week" };
@@ -1232,7 +1281,7 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
     if (!sessionTimingReady(session, member.rehab) || !plan.sourceConfirmed) return [];
     if (!restricted && member.trainingProfile && factReady(member.information) && trainingProfileIssues(member.trainingProfile).length) return [];
     const before = totals([session]);
-    const limit = Math.min(requestedMinutes ?? Number((before.minutes * 0.75).toFixed(9)), member.minutes ?? before.minutes);
+    const limit = shorteningLimit(member,before.minutes,requestedMinutes);
     const floor = minAerobicMinutes ?? 0;
     if (!finitePositive(limit) || limit >= before.minutes || floor > before.aerobicMinutes + 1e-9) return [];
     const compare = (keep: AlternativeRequest["keepVolume"]) => {
@@ -1266,8 +1315,7 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
   } else if (request.scope === "week" && Number.isInteger(request.week) && validDate(plan.startDate)) {
     const week = request.week!;
     if (week < 0 || week >= plan.weeks) return [];
-    const start = addDays(plan.startDate, week * 7);
-    const selected = plan.sessions.filter((item) => daysBetween(start, item.date) >= 0 && daysBetween(start, item.date) < 7).sort((a, b) => a.date.localeCompare(b.date));
+    const {start,selected}=weekForMove(plan,week);
     if (!selected.length || selected.some(outsideSelection) || weekdayProblem(member)) return [];
     selected.forEach(s => moving.add(s.id));
     const days = member.availableWeekdays;
