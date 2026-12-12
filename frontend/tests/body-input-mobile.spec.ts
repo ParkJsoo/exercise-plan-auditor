@@ -118,3 +118,126 @@ test('모바일 PDF는 로컬 원본 별도 뷰어 경로와 수기 입력 왕�
   await expect(page.getByLabel('체중 값', { exact: true })).toHaveValue('72.3');
   await context.close();
 });
+
+async function localReaderInput(page: Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'platform', { value: 'MacIntel' });
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 0 });
+  });
+  await openBodyInput(page);
+  await page.getByLabel('결과지 선택', { exact: true }).setInputFiles(await syntheticImage(page));
+}
+
+function readingCandidate(metric: string, value: number, unit: string) {
+  return { metric, label: metric, value, unit, page: 1, region: [.1,.2,.3,.025], reading: `${metric} ${value} ${unit}` };
+}
+
+test('여러 측정일에서는 읽은 후보로 서로 다른 날짜의 입력을 자동으로 섞지 않는다', async ({ page }) => {
+  const weight = readingCandidate('weight', 72.3, 'kg');
+  const fatPercent = readingCandidate('fatPercent', 23.8, '%');
+  let mixed = false;
+  await page.route('**/api/v1/body-input/read', route => route.fulfill({ json: {
+    candidates: mixed ? [weight, fatPercent, readingCandidate('weight', 158.1, 'lb')] : [weight],
+    dates: mixed ? ['2026-12-09','2026-12-11'] : ['2026-12-11'],
+    confirmed: false,
+  } }));
+  await localReaderInput(page);
+  const read = page.getByRole('button', { name: '결과지에서 값 읽기', exact: true });
+  const weightInput = page.getByLabel('체중 값', { exact: true });
+  const fatInput = page.getByLabel('체지방률 값', { exact: true });
+  const date = page.getByLabel('측정일', { exact: true });
+  await read.click();
+  await expect(weightInput).toHaveValue('72.3');
+  await expect(date).toHaveValue('2026-12-11');
+  mixed = true;
+  await read.click();
+  await expect(page.getByRole('alert')).toContainText('하루치 자료를 다시 첨부하거나');
+  await expect(date).toHaveValue('');
+  await expect(weightInput).toHaveValue('');
+  await expect(fatInput).toHaveValue('');
+  await expect(page.getByText('읽힌 후보:', { exact: false })).toHaveCount(3);
+  await expect(page.getByRole('button', { name: /^이 후보 선택/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '확인값 사용 · 원본 제거', exact: true })).toBeDisabled();
+});
+
+test('재읽기 결과가 바뀌거나 없을 때 수기 수정·선택·제외한 지표는 유지한다', async ({ page }) => {
+  let attempt = 0;
+  await page.route('**/api/v1/body-input/read', route => {
+    attempt++;
+    return route.fulfill({ json: {
+      dates: attempt === 1 ? [] : ['2026-12-13'],
+      confirmed: false,
+      candidates: attempt === 3 ? [] : [
+        readingCandidate('weight', attempt === 1 ? 72.3 : 73.9, 'kg'),
+        readingCandidate('height', 172, 'cm'),
+        readingCandidate('fatMass', attempt === 1 ? 17.2 : 17.8, 'kg'),
+        ...[23.8, 24.1].map(value => readingCandidate('fatPercent', value, '%')),
+      ],
+    } });
+  });
+  await localReaderInput(page);
+  const read = page.getByRole('button', { name: '결과지에서 값 읽기', exact: true });
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  await read.click();
+  await expect(field('체중 값')).toHaveValue('72.3');
+  await expect(field('키 값')).toHaveValue('172');
+  await field('체중 값').fill('72.8');
+  await field('체중 원본 위치').fill('직접 대조한 1쪽 체중 행');
+  await field('측정일').fill('2026-12-13');
+  await field('키 값').fill('');
+  await page.getByRole('button', { name: '이 후보 선택 (24.1 %)', exact: true }).click();
+  await read.click();
+  await expect(field('체지방량 값')).toHaveValue('17.8');
+  await read.click();
+  await expect(page.getByText(/지표·값·단위를 읽지 못했습니다/)).toBeVisible();
+  await expect(field('체중 값')).toHaveValue('72.8');
+  await expect(field('체중 원본 위치')).toHaveValue('직접 대조한 1쪽 체중 행');
+  await expect(field('측정일')).toHaveValue('2026-12-13');
+  await expect(field('체지방률 값')).toHaveValue('24.1');
+  await expect(field('키 값')).toHaveValue('');
+  await expect(field('체지방량 값')).toHaveValue('');
+  await expect(page.getByText(/확인값 사용 중/)).toHaveCount(0);
+});
+
+test('원본 수정으로 날짜나 단위가 바뀌면 수기 수치와 OCR 후보의 출처를 구분한다', async ({ page }) => {
+  await page.route('**/api/v1/body-input/read', route => route.fulfill({ json: {
+    dates: ['2026-12-11'], confirmed: false, candidates: [
+      readingCandidate('weight', 72.3, 'kg'),
+      readingCandidate('height', 172, 'cm'),
+      readingCandidate('fatMass', 16.2, 'kg'),
+      ...[23.8, 24.1].map(value => readingCandidate('fatPercent', value, '%')),
+    ],
+  } }));
+  await localReaderInput(page);
+  const read = page.getByRole('button', { name: '결과지에서 값 읽기', exact: true });
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  await read.click();
+  await expect(field('체중 값')).toHaveValue('72.3');
+  await field('체중 단위').selectOption('lb');
+  await expect(field('체중 값')).toHaveValue('');
+  await expect(page.getByText(/수치를 다시 입력하세요/)).toBeVisible();
+  await field('키 원본 위치').fill('직접 대조한 키 위치');
+  await field('체지방량 값').fill('16.9');
+  await page.getByRole('button', { name: '이 후보 선택 (24.1 %)', exact: true }).click();
+  await field('측정일').fill('2026-12-12');
+  await expect(page.getByRole('alert')).toContainText('직접 입력한 측정일과 읽은 날짜');
+  await expect(page.getByRole('button', { name: /^이 후보 선택/ })).toHaveCount(0);
+  await expect(field('키 값')).toHaveValue('');
+  await expect(field('키 원본 위치')).toHaveValue('직접 대조한 키 위치');
+  await expect(field('체지방률 값')).toHaveValue('');
+  await expect(field('체지방량 값')).toHaveValue('16.9');
+  await expect(field('체지방량 원본 위치')).toHaveValue('');
+  await read.click();
+  await expect(page.getByText(/읽은 값은 아직 미확인/)).toBeVisible();
+  await expect(field('측정일')).toHaveValue('2026-12-12');
+  await expect(field('키 값')).toHaveValue('');
+  await field('체지방량 원본 위치').fill('12일의 체지방량 측정 행');
+  await field('체성분 확인자').fill('합성 대조자');
+  const checked = page.getByRole('checkbox', { name: /한 측정일의 지표명/ });
+  const confirm = page.getByRole('button', { name: '확인값 사용 · 원본 제거', exact: true });
+  await checked.check();
+  await confirm.click();
+  await expect(page.getByText(/확인값 사용 중 · 2026-12-12 · 1개 지표/)).toBeVisible();
+  await expect(checked).toBeDisabled();
+  await expect(confirm).toBeDisabled();
+});

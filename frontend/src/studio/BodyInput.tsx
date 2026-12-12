@@ -9,7 +9,10 @@ export type BodyMeasurement = {
 };
 type Candidate = { metric: Metric; label: string; value: number; unit: string; page: number; region: number[]; reading: string };
 type Reading = { candidates: Candidate[]; dates: string[]; detail: string; confirmed: false };
-type Row = { value: string; unit: string; page: number | null; region: string };
+type Row = {
+  value: string; unit: string; page: number | null; region: string;
+  edited?: boolean; typedValue?: boolean; typedUnit?: boolean; typedRegion?: boolean;
+};
 const metrics: Array<{ id: Metric; label: string; units: string[] }> = [
   { id: "height", label: "키", units: ["cm", "in"] },
   { id: "weight", label: "체중", units: ["kg", "lb"] },
@@ -20,8 +23,32 @@ const metrics: Array<{ id: Metric; label: string; units: string[] }> = [
 function emptyRows(value?: BodyMeasurement | null): Record<Metric, Row> {
   return Object.fromEntries(metrics.map(({ id, units }) => {
     const old = value?.values.find((item) => item.metric === id);
-    return [id, old ? { ...old, value: String(old.value) } : { value: "", unit: units[0], page: null, region: "" }];
+    return [id, old ? { ...old, value: String(old.value), edited: true, typedValue: true, typedUnit: true, typedRegion: true } :
+      { value: "", unit: units[0], page: null, region: "" }];
   })) as Record<Metric, Row>;
+}
+function candidateRow(candidate: Candidate): Row {
+  return { value: String(candidate.value), unit: candidate.unit, page: candidate.page, region: location(candidate),
+    typedValue: false, typedUnit: false, typedRegion: false };
+}
+function candidateDateConflict(reading: Reading, enteredDate: string): boolean {
+  return reading.dates.length > 1 ||
+    Boolean(enteredDate && reading.dates.length === 1 && enteredDate !== reading.dates[0]);
+}
+function keepTypedRows(rows: Record<Metric, Row>): Record<Metric, Row> {
+  const result = emptyRows();
+  for (const { id } of metrics) {
+    const previous = rows[id];
+    if (previous.typedValue) result[id].value = previous.value;
+    if (previous.typedValue || previous.typedUnit) result[id].unit = previous.unit;
+    if (previous.typedRegion) result[id].region = previous.region;
+    if (previous.typedValue || previous.typedUnit || previous.typedRegion) {
+      Object.assign(result[id], {
+        edited: true, typedValue: previous.typedValue, typedUnit: previous.typedUnit, typedRegion: previous.typedRegion,
+      });
+    }
+  }
+  return result;
 }
 function location(candidate: Candidate): string {
   const [x, y, w, h] = candidate.region;
@@ -57,7 +84,8 @@ export function BodyInput({ value, onChange, onInvalidate, onDraftChange }: {
   const rowRefs = useRef<Partial<Record<Metric, HTMLFieldSetElement>>>({});
   const returnMetric = useRef<Metric | null>(null);
   const [rows, setRows] = useState(() => emptyRows(value));
-  const [measuredOn, setMeasuredOn] = useState(value?.measuredOn ?? "");
+  const [dateInput, setDateInput] = useState({ value: value?.measuredOn ?? "", edited: Boolean(value) });
+  const measuredOn = dateInput.value;
   const [device, setDevice] = useState(value?.device ?? "");
   const [conditions, setConditions] = useState(value?.conditions ?? "");
   const [confirmedBy, setConfirmedBy] = useState(value?.confirmedBy ?? "");
@@ -88,6 +116,22 @@ export function BodyInput({ value, onChange, onInvalidate, onDraftChange }: {
     interrupt(); setChecked(false); setDraftDirty(true);
     if (value) { setPrevious(value); onInvalidate(); onChange(null); }
   }
+  function editRow(id: Metric, change: Partial<Row>) {
+    edit();
+    setRows(current => ({ ...current, [id]: { ...current[id], ...change, edited: true } }));
+  }
+  function editDate(date: string) {
+    edit();
+    setDateInput({ value: date, edited: true });
+    if (reading && candidateDateConflict(reading, date)) setRows(keepTypedRows);
+  }
+  function changeUnit(id: Metric, unit: string) {
+    const previous = rows[id];
+    if (previous.value && !previous.typedValue) {
+      editRow(id, { unit, value: "", typedUnit: true, typedValue: true });
+      setMessage("단위를 바꿨습니다. 원본에서 값과 단위를 대조하고 수치를 다시 입력하세요.");
+    } else editRow(id, { unit, typedUnit: true });
+  }
   function selectFile(next: File | null) {
     if (!next) return;
     if (/\.(heic|heif)$/i.test(next.name) || /image\/(heic|heif)/i.test(next.type)) {
@@ -102,7 +146,7 @@ export function BodyInput({ value, onChange, onInvalidate, onDraftChange }: {
     }
     edit(); clearPreview(false); setReading(null); setMessage("");
     // Values from different documents are never automatically combined.
-    setRows(emptyRows()); setMeasuredOn(""); setDevice(""); setConditions("");
+    setRows(emptyRows()); setDateInput({ value: "", edited: false }); setDevice(""); setConditions("");
     const url = URL.createObjectURL(next); currentPreview.current = url; setPreview(url); setFile(next); setComparePane("source");
   }
   function showPane(pane: "source" | "values", metric?: Metric) {
@@ -117,7 +161,7 @@ export function BodyInput({ value, onChange, onInvalidate, onDraftChange }: {
   }
   async function read() {
     if (!file || !canReadLocally) return;
-    edit(); setReading(null); setMessage("");
+    edit(); setMessage("");
     const controller = new AbortController(); request.current = controller; setBusy(true);
     try {
       const response = await fetch("/api/v1/body-input/read", {
@@ -126,16 +170,22 @@ export function BodyInput({ value, onChange, onInvalidate, onDraftChange }: {
       const next = await response.json() as Reading;
       if (request.current !== controller) return;
       if (!response.ok) throw new Error(next.detail || "결과지 읽기에 실패했습니다.");
+      const blocked = candidateDateConflict(next, dateInput.edited ? measuredOn : "");
       setReading(next); setComparePane("values");
-      const nextRows = emptyRows();
-      for (const { id } of metrics) {
-        const matches = next.candidates.filter((item) => item.metric === id);
-        if (matches.length === 1) {
-          const item = matches[0];
-          nextRows[id] = { value: String(item.value), unit: item.unit, page: item.page, region: location(item) };
+      setRows(current => {
+        if (blocked) return keepTypedRows(current);
+        const refreshed = emptyRows();
+        for (const { id } of metrics) {
+          // Restore operator input, including explicitly discarded fields.
+          if (current[id].edited) refreshed[id] = current[id];
+          else {
+            const matches = next.candidates.filter(item => item.metric === id);
+            if (matches.length === 1) refreshed[id] = candidateRow(matches[0]);
+          }
         }
-      }
-      setRows(nextRows); setMeasuredOn(next.dates.length === 1 ? next.dates[0] : "");
+        return refreshed;
+      });
+      setDateInput(current => current.edited ? current : { value: next.dates.length === 1 ? next.dates[0] : "", edited: false });
       setMessage(next.candidates.length ? "읽은 값은 아직 미확인입니다. 원본과 대조해 수정하고 사용할 값만 확인하세요." : "명시된 지표·값·단위를 읽지 못했습니다. 계획의 문제가 아닙니다. 원본을 보며 직접 입력하세요.");
     } catch (error) {
       if (request.current === controller) setMessage(error instanceof Error ? error.message : "읽기에 실패했습니다. 직접 입력으로 계속하세요.");
@@ -143,18 +193,20 @@ export function BodyInput({ value, onChange, onInvalidate, onDraftChange }: {
       if (request.current === controller) { request.current = null; setBusy(false); }
     }
   }
+  const blockedCandidates = Boolean(reading && candidateDateConflict(reading, dateInput.edited ? measuredOn : ""));
   const filled = metrics.filter(({ id }) => rows[id].value !== "");
   const validValues = filled.length > 0 && filled.every(({ id }) => {
     const number = Number(rows[id].value);
     return Number.isFinite(number) && number > 0 && (id !== "fatPercent" || number <= 100) &&
       (!file || Boolean(rows[id].region.trim()));
   });
+  const canConfirm = draftDirty && checked && validDate(measuredOn) && validValues && Boolean(confirmedBy.trim()) && !busy;
   function confirm() {
-    if (!checked || !validDate(measuredOn) || !validValues || !confirmedBy.trim() || busy) return;
+    if (!canConfirm) return;
     onChange({ measuredOn, device: device.trim(), conditions: conditions.trim(), confirmedBy: confirmedBy.trim(),
       confirmedAt: new Date().toISOString(), source: file ? file.type === "application/pdf" ? "pdf" : "image" : "manual",
       values: filled.map(({ id }) => ({ metric: id, value: Number(rows[id].value), unit: rows[id].unit,
-        page: file ? rows[id].page ?? 1 : null, region: file ? rows[id].region.trim() : "직접 확인한 수기 입력" })),
+        page: file ? rows[id].page : null, region: file ? rows[id].region.trim() : "직접 확인한 수기 입력" })),
     });
     clearPreview(); setReading(null); setChecked(false); setPrevious(null); setDraftDirty(false);
     setMessage("확인값만 계획 참고에 반영했습니다. 원본 미리보기는 제거했습니다. 원본 재대조에는 다시 첨부해야 합니다.");
@@ -173,7 +225,7 @@ export function BodyInput({ value, onChange, onInvalidate, onDraftChange }: {
     <label className="body-file-field">결과지 선택<input ref={fileControl} type="file" accept="image/png,image/jpeg,application/pdf,.heic,.heif,image/heic,image/heif" onChange={(event) => selectFile(event.target.files?.[0] ?? null)} /></label>
     {file && <p className="body-source-kind">대조 중인 원본: {file.type === "application/pdf" ? "PDF" : file.type === "image/png" ? "PNG 이미지" : "JPEG 이미지"} · 확인 전 임시 열람</p>}
     {file && <div className="button-row">{canReadLocally && <button type="button" onClick={read} disabled={busy}>결과지에서 값 읽기</button>}
-      <button type="button" onClick={() => { edit(); clearPreview(); setReading(null); setRows(emptyRows()); setMeasuredOn(""); setDevice(""); setConditions(""); setConfirmedBy(""); setPrevious(null); setDraftDirty(false); setMessage("결과지를 제외했습니다. 직접 확인한 값은 수기로 입력하세요."); }}>결과지 제외</button></div>}
+      <button type="button" onClick={() => { edit(); clearPreview(); setReading(null); setRows(emptyRows()); setDateInput({ value: "", edited: false }); setDevice(""); setConditions(""); setConfirmedBy(""); setPrevious(null); setDraftDirty(false); setMessage("결과지를 제외했습니다. 직접 확인한 값은 수기로 입력하세요."); }}>결과지 제외</button></div>}
     {busy && <p role="status">macOS 로컬 API에서 읽는 중… <button type="button" onClick={() => { interrupt(); setMessage("읽기 대기를 중단했습니다. 직접 수정하거나 다시 읽을 수 있습니다."); }}>읽기 중단</button></p>}
     {message && <p role="status">{message}</p>}
     {previous && <p className="notice">이전 확인값({previous.measuredOn}: {previous.values.map((item) => `${metrics.find(({ id }) => id === item.metric)?.label ?? item.metric} ${item.value} ${item.unit}`).join(", ")})과 비교해 사용할 날짜·단위를 정하세요. 현재 참고에서는 제외되어 다시 확인해야 합니다.</p>}
@@ -201,30 +253,26 @@ export function BodyInput({ value, onChange, onInvalidate, onDraftChange }: {
         <button type="button" className="body-return-values" onClick={() => showPane("values")}>확인값으로 돌아가기</button>
       </div>}
       <div ref={valuesPane} tabIndex={-1} className="body-values-pane" role="region" aria-label="체성분 확인값 입력">
-        <label>측정일<input type="date" value={measuredOn} onChange={(event) => { edit(); setMeasuredOn(event.target.value); }} /></label>
-        {reading && reading.dates.length > 1 && <p role="alert">날짜가 여러 개 읽혔습니다: {reading.dates.join(", ")}. 한 측정일의 값만 선택하고 원본에서 날짜를 확인하세요.</p>}
+        <label>측정일<input type="date" value={measuredOn} onChange={(event) => editDate(event.target.value)} /></label>
+        {reading && blockedCandidates && <p role="alert">{reading.dates.length > 1
+          ? `날짜가 여러 개 읽혔습니다 (${reading.dates.join(", ")}).`
+          : `직접 입력한 측정일과 읽은 날짜(${reading.dates[0]})가 다릅니다.`} 읽은 수치는 후보로만 표시합니다. 하루치 자료를 다시 첨부하거나 원본에서 같은 날짜의 값과 단위를 확인해 직접 입력하세요.</p>}
         <label>기기 표기 (선택)<input value={device} onChange={(event) => { edit(); setDevice(event.target.value); }} placeholder="원본에 적힌 모델명" /></label>
         {metrics.map(({ id, label, units }) => {
           const candidates = reading?.candidates.filter((item) => item.metric === id) ?? [];
           return <fieldset key={id} ref={element => { if (element) rowRefs.current[id] = element; else delete rowRefs.current[id]; }} tabIndex={-1}><legend>{label} <small>비워 두면 제외</small></legend>
-            <div style={{ display: "flex", gap: ".5rem" }}><input aria-label={`${label} 값`} type="number" inputMode="decimal" min="0" step="any" value={rows[id].value} onChange={(event) => {
-              edit(); setRows({ ...rows, [id]: { ...rows[id], value: event.target.value } });
-            }} /><select aria-label={`${label} 단위`} value={rows[id].unit} onChange={(event) => {
-              edit(); setRows({ ...rows, [id]: { ...rows[id], unit: event.target.value } });
-            }}>{units.map((unit) => <option key={unit}>{unit}</option>)}</select></div>
+            <div style={{ display: "flex", gap: ".5rem" }}><input aria-label={`${label} 값`} type="number" inputMode="decimal" min="0" step="any" value={rows[id].value} onChange={(event) => editRow(id, { value: event.target.value, typedValue: true })} /><select aria-label={`${label} 단위`} value={rows[id].unit} onChange={(event) => changeUnit(id, event.target.value)}>{units.map((unit) => <option key={unit}>{unit}</option>)}</select></div>
             {file && <button type="button" className="body-compare-metric" onClick={() => showPane("source", id)}>{label} 원본 대조</button>}
-            {file && <label>원본 위치<input aria-label={`${label} 원본 위치`} value={rows[id].region} placeholder="예: 1페이지 체성분 분석의 체중 행" onChange={(event) => { edit(); setRows({ ...rows, [id]: { ...rows[id], region: event.target.value } }); }} /></label>}
-            {candidates.length > 1 && <p>자료 간 상충 또는 반복 값입니다. 사용할 항목을 원본과 대조해 선택하세요.</p>}
-            {candidates.map((item, index) => <div key={index}><small>읽힌 후보: {item.reading} · {item.page}페이지 · {location(item)}</small>{candidates.length > 1 && <button type="button" onClick={() => {
-              edit(); setRows({ ...rows, [id]: { value: String(item.value), unit: item.unit, page: item.page, region: location(item) } });
-            }}>이 후보 선택 ({item.value} {item.unit})</button>}</div>)}
+            {file && <label>원본 위치<input aria-label={`${label} 원본 위치`} value={rows[id].region} placeholder="예: 1페이지 체성분 분석의 체중 행" onChange={(event) => editRow(id, { region: event.target.value, typedRegion: true })} /></label>}
+            {candidates.length > 1 && !blockedCandidates && <p>자료 간 상충 또는 반복 값입니다. 사용할 항목을 원본과 대조해 선택하세요.</p>}
+            {candidates.map((item, index) => <div key={index}><small>읽힌 후보: {item.reading} · {item.page}페이지 · {location(item)}</small>{candidates.length > 1 && !blockedCandidates && <button type="button" onClick={() => editRow(id, candidateRow(item))}>이 후보 선택 ({item.value} {item.unit})</button>}</div>)}
           </fieldset>;
         })}
         <label>측정 조건 / 다음 비교 때 확인할 점 (선택)<textarea value={conditions} placeholder="측정 시점·수분 상태 등 확인한 조건. 변화의 원인을 운동 효과로 단정하지 않습니다." onChange={(event) => { edit(); setConditions(event.target.value); }} /></label>
         <label>체성분 확인자<input value={confirmedBy} onChange={(event) => { edit(); setConfirmedBy(event.target.value); }} /></label>
-        <label><input type="checkbox" checked={checked} onChange={(event) => setChecked(event.target.checked)} />한 측정일의 지표명·수치·소수점·단위를 원본 또는 직접 확인한 기록과 대조했습니다.</label>
-        <div className="button-row body-confirm-actions"><button type="button" disabled={!checked || !validValues || !validDate(measuredOn) || !confirmedBy.trim() || busy} onClick={confirm}>확인값 사용 · 원본 제거</button>
-          <button type="button" onClick={() => { edit(); clearPreview(); setRows(emptyRows()); setMeasuredOn(""); setDevice(""); setConditions(""); setReading(null); setPrevious(null); setConfirmedBy(""); setDraftDirty(false); onChange(null); setMessage("체성분 자료를 제외했습니다. 자료 없이 계획을 계속 작성할 수 있습니다."); }}>체성분 없이 계속</button></div>
+        <label><input type="checkbox" checked={checked} onChange={(event) => setChecked(event.target.checked)} disabled={!draftDirty || busy} />한 측정일의 지표명·수치·소수점·단위를 원본 또는 직접 확인한 기록과 대조했습니다.</label>
+        <div className="button-row body-confirm-actions"><button type="button" disabled={!canConfirm} onClick={confirm}>확인값 사용 · 원본 제거</button>
+          <button type="button" onClick={() => { edit(); clearPreview(); setRows(emptyRows()); setDateInput({ value: "", edited: false }); setDevice(""); setConditions(""); setReading(null); setPrevious(null); setConfirmedBy(""); setDraftDirty(false); onChange(null); setMessage("체성분 자료를 제외했습니다. 자료 없이 계획을 계속 작성할 수 있습니다."); }}>체성분 없이 계속</button></div>
       </div>
     </div>
   </section>;

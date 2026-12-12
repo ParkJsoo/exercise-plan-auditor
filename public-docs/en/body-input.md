@@ -11,6 +11,8 @@ Body composition input is optional. Plans can be composed without it. Confirmed 
 3. Compare metric names, decimal points, units, measurement date, and locations with the original. Correct errors and clear values that should not be used.
 4. Enter the reviewer, acknowledge the comparison, and choose **Use confirmed values · remove original**.
 
+Reading a report again preserves values you entered manually. If the reader detects multiple measurement dates or a date that differs from the one you entered, attach a single-date report or enter values and units from one date after comparing them with the original.
+
 Editing confirmed measurements revokes their current confirmation. Confirm them again and review the plan before using them. Measurements in earlier finalized plans remain unchanged. If reading fails, remove the report and enter values manually, or continue without body composition input.
 
 ## Supported scope
