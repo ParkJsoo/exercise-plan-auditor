@@ -1118,3 +1118,44 @@ test('가능 요일 · 가져온 날짜는 보존하고 검토에서 날짜 필�
   await date.fill('2026-12-31');await expect(confirmed).not.toBeChecked();await click('현재 계획 재검토');
   await expect(page.getByText('운동 가능 요일 밖',{exact:true})).toHaveCount(0);
 });
+
+async function walkingOrder(page:Page, minutes:string) {
+  const f=(name:string)=>page.getByLabel(name,{exact:true});
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  await click('재활 허용 범위 입력');
+  for(const [k,v] of Object.entries({'프로토콜·수술/상태':'합성 허용표','프로토콜 버전':'1','담당자 지시 출처':'합성 기록 하나','확인한 현재 단계':'합성 구간 가',
+    '확인한 기능·동반 처치':'기능 확인 기록','금지·허용 범위와 중단 조건':'범위 밖 중단','다음 검토·진행 조건':'담당자 재확인 전 유지','허용 범위 확인자':'합성 담당자',
+    '허용 범위 확인일':'2026-12-12','담당자가 허용한 주당 세션 상한':'2','지시한 주당 구성 횟수':'1'})) await f(k).fill(v);
+  await click('허용 운동 추가');await f('운동 1').selectOption('walk');
+  await f('지시 구분 1').selectOption('required');
+  for(const [k,v] of Object.entries({'확인 시간 (분)':minutes,'확인 휴식 (초)':'0','허용 강도·척도':'대화 가능한 속도',
+    '허용 범위·수행 지시':'확인한 복도만','확인 부하·결정 방법':'추가 부하 없음','확인 조절·중단 조건':'불편하면 중단하고 다시 확인'}))await f(k+' 1').fill(v);
+  await f('프로토콜 확인 상태').selectOption('confirmed');
+}
+
+for(const width of [390,768,1440])test(width+'px 재활 상한 · 일반 목표와 지시를 함께 대조하고 상충 시 임의로 줄이지 않는다',async({page},info)=>{
+  await page.setViewportSize({width,height:900});page.setDefaultTimeout(5000);await member(page,'new');
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  const f=(name:string)=>page.getByLabel(name,{exact:true});
+  const compact=await page.getByRole('navigation',{name:'정보 입력 이동'}).isVisible();
+  if(compact)await panel(page,'setup','회원 정보');
+  await f('우선 목표 / 케이스').selectOption('body_composition');
+  await page.getByText('확인한 동작과 시작 분량 (선택)',{exact:true}).click();
+  const ceiling=f('확인한 회당 유산소 시간 상한 (분, 선택)');
+  await ceiling.fill('5');await f('확인 상태 · 기본 정보·환경').selectOption('confirmed');
+  await walkingOrder(page,'8');await expect(ceiling).toHaveValue('5');
+  if(compact)await panel(page,'setup','계획 준비');
+  await click('초안 구성하기');
+  const error=page.getByRole('alert');await expect(error).toContainText('상한');
+  await expect(error).toContainText('걷기 8분');await expect(error).toContainText('유산소 합계 5분');
+  await error.evaluate(e=>e.scrollIntoView({block:'center'}));await error.screenshot({path:info.outputPath('hold.png')});
+  if(compact)await panel(page,'setup','회원 정보');
+  await expect(f('확인 시간 (분) 1')).toHaveValue('8');
+  await f('확인 시간 (분) 1').fill('5');
+  await f('프로토콜 버전').fill('2');await f('프로토콜 확인 상태').selectOption('confirmed');
+  if(compact)await panel(page,'setup','계획 준비');await click('초안 구성하기');
+  if(compact)await panel(page,'work','검토·확정');
+  await click('현재 계획 재검토');await f('계획 확인자').fill('합성 확인자');
+  await page.getByRole('checkbox',{name:/실행량·제한·부하/}).check();await click('회원용 계획 확정');
+  await expect(page.locator('.member-output')).toContainText('5분');await noOverflow(page);
+});

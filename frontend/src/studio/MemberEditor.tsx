@@ -77,6 +77,14 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
     changeRehab({ ...(populated ? { status: 'unknown' } : {}),
       allowed: rehab!.allowed.map((r,n) => n === index ? { exerciseId, orderId:createEntryId(), intensity: '', instructions: '' } : r) });
   }
+  const limits=(
+      <div className="field-pair">
+        <Field label="확인한 회당 유산소 시간 상한 (분, 선택)" type="number" min={0.1} max={240} step="any" value={profile.maxAerobicMinutes}
+          onChange={value => changeProfile({ maxAerobicMinutes: value === '' ? null : Number(value) })} />
+        <Field label="확인한 운동당 세트 상한 (선택)" type="number" min={1} max={20} value={profile.maxResistanceSets}
+          onChange={value => changeProfile({ maxResistanceSets: value === '' ? null : Number(value) })} />
+      </div>
+  );
   return <div className="member-editor">
     <p className="muted">케이스는 질문의 출발점입니다. 회원의 실제 값을 입력하고 출처를 확인하세요. 이름·전화번호는 필요하지 않습니다.</p>
     <label className="studio-field"><span>우선 목표 / 케이스</span><select aria-label="우선 목표 / 케이스" value={member.goal} onChange={e => factual({ goal: e.target.value as Member['goal'] })}>{Object.entries(goals).map(([v, title]) => <option key={v} value={v}>{title}</option>)}</select></label>
@@ -143,14 +151,14 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
           value={profile.startAerobicMinutes ?? null} onChange={v=>changeProfile({startAerobicMinutes:v===''?null:Number(v)})}/>
         <p className="muted">초안에 넣을 실제 분량입니다. 운동을 바꾸면 새로 정하세요. 시간 상한은 아래에서 따로 확인합니다.</p>
       </>}
-      <div className="field-pair">
-        <Field label="확인한 회당 유산소 시간 상한 (분, 선택)" type="number" min={0.1} max={240} step="any" value={profile.maxAerobicMinutes}
-          onChange={value => changeProfile({ maxAerobicMinutes: value === '' ? null : Number(value) })} />
-        <Field label="확인한 운동당 세트 상한 (선택)" type="number" min={1} max={20} value={profile.maxResistanceSets}
-          onChange={value => changeProfile({ maxResistanceSets: value === '' ? null : Number(value) })} />
-      </div>
+      {limits}
       <p className="muted">상한은 시작 분량을 줄이는 데 사용합니다. 이미 확인한 상한을 넘긴 계획은 확정 전에 조정하세요.</p>
     </details>}
+    {(rehab || member.goal==='rehab') && <section className="order-note" aria-label="재활 지시와 대조할 회원 상한">
+      <strong>회원에게 확인한 분량 상한</strong>
+      <p>담당자 지시와 함께 적용합니다. 서로 맞지 않으면 두 기록의 출처와 적용 범위를 확인하세요. 값을 바꾸면 기본 정보·환경을 다시 확인해야 합니다.</p>
+      {limits}
+    </section>}
     <FactEditor label="기본 정보·환경" fact={member.information} onChange={information => change({ information })} />
     <FactEditor label="현재 증상·건강 확인" fact={member.health} onChange={health => change({ health })} />
     <FactEditor label="운동 제한" fact={member.restrictions} onChange={restrictions => change({ restrictions })} />

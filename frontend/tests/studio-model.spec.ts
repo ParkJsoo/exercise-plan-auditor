@@ -599,9 +599,11 @@ test("확인한 활동량 상한으로 최신 평가를 요구하며 수기 및 
   ]));
   expect(() => finalizePlan(current, manual, reviewPlan(current, manual), "합성 확인자")).toThrow();
   const rehab = { ...rehabMember(), trainingProfile: current.trainingProfile };
-  const rehabPlan = generatePlan(rehab, "2026-12-21", 1);
+  const rehabPlan = generatePlan(rehabMember(), "2026-12-21", 1);
   expect(rehabPlan.sessions[0].exercises[0].sets).toBe(2);
-  expect(blockers(rehab, rehabPlan)).toEqual([]);
+  expect(()=>generatePlan(rehab, "2026-12-21", 1)).toThrow('상한');
+  expect(blockers(rehab, rehabPlan).some(f=>f.title.includes('상한'))).toBe(true);
+  expect(()=>finalizePlan(rehab,rehabPlan,reviewPlan(rehab,rehabPlan),'합성 확인자')).toThrow();
 });
 
 test("관찰한 동작과 실제 사용 설정이 있는 목적별로 소도구를 순환한다", () => {
@@ -1525,7 +1527,7 @@ test('확인 목록 · 목적 순환과 교체를 확인한 동작으로 한정�
     expect(blockers(pending,plan).length).toBeGreaterThan(0);
   }
   expect(()=>generatePlan({...m,trainingProfile:observedOnly()},date,1)).toThrow('하나 이상');
-  const rehab={...rehabMember(),goal:'strength' as const,trainingProfile:observedOnly('dead-bug')};
+  const rehab={...rehabMember(),goal:'strength' as const,trainingProfile:{...observedOnly('dead-bug'),maxResistanceSets:2}};
   expect(generatePlan(rehab,date,1).sessions[0].exercises[0].cardId).toBe('squat');
 });
 
