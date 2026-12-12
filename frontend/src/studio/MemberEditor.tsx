@@ -1,4 +1,4 @@
-import type { Fact, Member, Rehab } from './model';
+import type { Fact, Member, Rehab, TrainingProfile } from './model';
 import { CARDS } from './model';
 
 export const goals: Record<Member['goal'], string> = {
@@ -6,10 +6,10 @@ export const goals: Record<Member['goal'], string> = {
 };
 const statuses: Record<Fact['status'], string> = { confirmed: '확인됨', unknown: '미확인', not_applicable: '해당 없음', conflict: '자료 간 상충' };
 export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-export function Field({ label, value, onChange, type = 'text', min, max }: {
-  label: string; value: string | number | null; onChange: (v: string) => void; type?: string; min?: number; max?: number;
+export function Field({ label, value, onChange, type = 'text', min, max, step }: {
+  label: string; value: string | number | null; onChange: (v: string) => void; type?: string; min?: number; max?: number; step?: number | 'any';
 }) {
-  return <label className="studio-field"><span>{label}</span><input type={type} inputMode={type === 'number' ? 'decimal' : undefined} value={value ?? ''} min={min} max={max} onChange={e => onChange(e.target.value)} /></label>;
+  return <label className="studio-field"><span>{label}</span><input type={type} inputMode={type === 'number' ? 'decimal' : undefined} value={value ?? ''} min={min} max={max} step={step} onChange={e => onChange(e.target.value)} /></label>;
 }
 export function FactEditor({ label, fact, onChange }: { label: string; fact: Fact; onChange: (f: Fact) => void }) {
   return <fieldset className="fact-field"><legend>{label}</legend>
@@ -24,6 +24,8 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
   const factual = (patch: Partial<Member>) => change({ ...patch, information: { ...member.information, status: 'unknown' } });
   const rehab = member.rehab;
   const emptyRehab = rehab?.status === 'unknown' && rehab.allowed.length === 0 && Object.entries(rehab).every(([key, value]) => key === 'status' || key === 'allowed' || value === '' || value == null);
+  const profile = member.trainingProfile ?? { familiarResistanceIds: [], aerobicCardId: null, maxAerobicMinutes: null, maxResistanceSets: null };
+  const changeProfile = (patch: Partial<TrainingProfile>) => factual({ trainingProfile: { ...profile, ...patch } });
   const changeRehab = (patch: Partial<Rehab>) => change({ rehab: { ...rehab!, ...patch } });
   return <div className="member-editor">
     <p className="muted">케이스는 질문의 출발점입니다. 회원의 실제 값을 입력하고 출처를 확인하세요. 이름·전화번호는 필요하지 않습니다.</p>
@@ -34,6 +36,35 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
     <Field label="운동 경험·수행 가능한 동작" value={member.experience} onChange={experience => factual({ experience })} />
     <Field label="현재 활동·확인한 기능" value={member.activity} onChange={activity => factual({ activity })} />
     <fieldset className="equipment-options"><legend>사용 가능한 장비</legend>{['맨몸', '의자', '매트', '밴드', '덤벨', '머신', '자전거'].map(item => <label key={item}><input type="checkbox" checked={member.equipment.includes(item)} onChange={e => factual({ equipment: e.target.checked ? [...member.equipment, item] : member.equipment.filter(x => x !== item) })} />{item}</label>)}</fieldset>
+    {!rehab && member.goal !== 'rehab' && <details className="fact-field">
+      <summary>확인한 동작과 시작 분량 (선택)</summary>
+      <p className="muted">확인한 항목만 고르세요. 기본 정보·환경에 출처와 확인일을 기록해 확인하면 일반 계획에 반영됩니다. 자유 문장과 연령만으로 수행량을 추정하지 않습니다.</p>
+      <fieldset className="equipment-options">
+        <legend>수행을 확인한 저항운동</legend>
+        {CARDS.filter(card => card.kind === 'resistance').map(card => <label key={card.id}>
+          <input type="checkbox" checked={profile.familiarResistanceIds.includes(card.id)}
+            onChange={e => changeProfile({ familiarResistanceIds: e.target.checked
+              ? [...profile.familiarResistanceIds, card.id] : profile.familiarResistanceIds.filter(id => id !== card.id) })} />
+          {card.name}
+        </label>)}
+      </fieldset>
+      <label className="studio-field">
+        <span>현재 수행을 확인한 유산소 운동 (선택)</span>
+        <select aria-label="현재 수행을 확인한 유산소 운동 (선택)" value={profile.aerobicCardId ?? ''} onChange={e => changeProfile({ aerobicCardId: e.target.value === 'walk' ? 'walk' : e.target.value === 'cycle' ? 'cycle' : null })}>
+          <option value="">선택 없음</option>
+          <option value="walk">걷기</option>
+          <option value="cycle">고정식 자전거</option>
+        </select>
+      </label>
+      <p className="muted">체력·체성분 초안은 선택한 유산소 운동을 사용합니다. 근력·근비대 초안에는 유산소를 새로 추가하지 않습니다.</p>
+      <div className="field-pair">
+        <Field label="확인한 회당 유산소 시간 상한 (분, 선택)" type="number" min={0.1} max={240} step="any" value={profile.maxAerobicMinutes}
+          onChange={value => changeProfile({ maxAerobicMinutes: value === '' ? null : Number(value) })} />
+        <Field label="확인한 운동당 세트 상한 (선택)" type="number" min={1} max={20} value={profile.maxResistanceSets}
+          onChange={value => changeProfile({ maxResistanceSets: value === '' ? null : Number(value) })} />
+      </div>
+      <p className="muted">상한은 시작 분량을 줄이는 데 사용합니다. 이미 확인한 상한을 넘긴 계획은 확정 전에 조정하세요.</p>
+    </details>}
     <FactEditor label="기본 정보·환경" fact={member.information} onChange={information => change({ information })} />
     <FactEditor label="현재 증상·건강 확인" fact={member.health} onChange={health => change({ health })} />
     <FactEditor label="운동 제한" fact={member.restrictions} onChange={restrictions => change({ restrictions })} />

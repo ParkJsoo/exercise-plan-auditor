@@ -442,3 +442,50 @@ test("허용표가 미확인이 되면 자동 교체·시간 단축·주간 이�
     expect(proposeAlternatives(unknown, plan, confirmed)).toEqual([]);
   }
 });
+
+test("확인한 동작을 같은 목적에서 우선하고 현재 활동과 시작 분량 상한으로 일반 초안을 조정한다", () => {
+  const base = { ...member(), goal: "fitness" as const, equipment: ["의자", "덤벨", "자전거"], daysPerWeek: 2 };
+  const profile: NonNullable<Member["trainingProfile"]> = {
+    familiarResistanceIds: ["chair-squat", "dumbbell-hinge", "push-up"], aerobicCardId: "cycle",
+    maxAerobicMinutes: 6.5, maxResistanceSets: 1,
+  };
+  const date = "2026-12-21";
+  const plain = generatePlan(base, date, 1);
+  const tailored = generatePlan({ ...base, trainingProfile: profile }, date, 1);
+  expect(plain.sessions[0].exercises[1].cardId).toBe("goblet-squat");
+  expect(tailored.sessions[0].exercises[1].cardId).toBe("chair-squat");
+  expect(tailored.sessions[1].exercises[1].cardId).toBe("dumbbell-hinge");
+  for (const session of tailored.sessions) {
+    expect(session.exercises.find(exercise => exercise.kind === "aerobic")).toMatchObject({ cardId: "cycle", minutes: 6.5 });
+    expect(session.exercises.filter(exercise => exercise.kind === "resistance").every(exercise => exercise.sets === 1)).toBe(true);
+    expect(session.exercises.some(exercise => exercise.cardId === "push-up")).toBe(true);
+  }
+  const unconfirmed = { ...base, information: { ...base.information, source: "" }, trainingProfile: profile };
+  const summary = (plan: Plan) => plan.sessions.map(session => session.exercises.map(exercise => [exercise.cardId, exercise.sets, exercise.reps, exercise.minutes]));
+  expect(summary(generatePlan(unconfirmed, date, 1))).toEqual(summary(plain));
+  expect(summary(generatePlan({ ...base, experience: "서술형 특이 경험", activity: "서술형 고강도 활동" }, date, 1))).toEqual(summary(plain));
+  expect(() => generatePlan({ ...base, equipment: [], trainingProfile: profile }, date, 1)).toThrow("자전거가 필요");
+  expect(() => generatePlan({ ...base, trainingProfile: { ...profile, maxResistanceSets: 1.5 } }, date, 1)).toThrow("운동당 세트 상한");
+});
+
+test("확인한 활동량 상한으로 최신 평가를 요구하며 수기 및 분할 입력에도 같은 상한을 적용한다", () => {
+  const base = { ...member(), goal: "fitness" as const, minutes: 40 };
+  const plan = generatePlan(base, "2026-12-21", 1);
+  const old = reviewPlan(base, plan);
+  const current = { ...base, trainingProfile: { familiarResistanceIds: [], aerobicCardId: null, maxAerobicMinutes: 2, maxResistanceSets: 1 } };
+  expect(reviewIsCurrent(old, current, plan)).toBe(false);
+  const manual = editPlan(generatePlan(current, "2026-12-21", 1), draft => {
+    draft.origin = "manual";
+    const session = draft.sessions[0];
+    session.exercises.push({ ...makeExercise("walk"), minutes: 1 });
+    session.exercises.push({ ...session.exercises[1], cardId: "custom", id: "split", name: "  " + session.exercises[1].name, sets: 1 });
+  });
+  expect(blockers(current, manual).map(finding => finding.title)).toEqual(expect.arrayContaining([
+    "확인한 회당 유산소 시간 상한 초과", "확인한 운동당 세트 상한 초과",
+  ]));
+  expect(() => finalizePlan(current, manual, reviewPlan(current, manual), "합성 확인자")).toThrow();
+  const rehab = { ...rehabMember(), trainingProfile: current.trainingProfile };
+  const rehabPlan = generatePlan(rehab, "2026-12-21", 1);
+  expect(rehabPlan.sessions[0].exercises[0].sets).toBe(2);
+  expect(blockers(rehab, rehabPlan)).toEqual([]);
+});

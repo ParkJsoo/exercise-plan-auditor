@@ -174,3 +174,20 @@ test("저장 자료 내부 확정본 식별자 중복으로 과거 내용이 소
   expect(() => saveWorkspace(storage, value)).toThrow("형식");
   expect(storage.writes).toBe(0);
 });
+
+test("확인한 수행 정보와 당시 상한을 저장하고 이전 회원 정보 형식도 읽는다", () => {
+  const db = new MemoryStorage();
+  const state = complete();
+  const previousFinal = structuredClone(state.finals[0]);
+  state.member.trainingProfile = { familiarResistanceIds: ["chair-squat"], aerobicCardId: null, maxAerobicMinutes: null, maxResistanceSets: 1 };
+  state.plan = generatePlan(state.member, state.setup.startDate, 1);
+  const snapshot = finalizePlan(state.member, state.plan, reviewPlan(state.member, state.plan, 1), "새 합성 확인자", 1);
+  state.finals.push({ snapshot, body: state.body });
+  saveWorkspace(db, state);
+  const restored = loadWorkspace(db)!;
+  expect(restored.member.trainingProfile).toEqual(state.member.trainingProfile);
+  expect(restored.plan).toEqual(state.plan);
+  expect(restored.finals[0]).toEqual(previousFinal);
+  expect(restored.finals[0].snapshot.member.trainingProfile).toBeUndefined();
+  expect(restored.finals[1].snapshot.member.trainingProfile).toEqual(state.member.trainingProfile);
+});

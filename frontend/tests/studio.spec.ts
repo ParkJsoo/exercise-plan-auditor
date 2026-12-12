@@ -189,3 +189,27 @@ test('주간 대안은 지정일과 이동할 날짜를 비교하고 다른 주�
   const dates = await page.locator('.schedule-list li button > span:first-child').allTextContents();
   expect(dates).toEqual(['2027-01-01', '2027-01-04', '2027-01-06', '2027-01-09']);
 });
+
+test('확인한 동작과 활동량을 반영해 일반 초안을 만들고 저장 후 다시 확인한다', async ({ page }) => {
+  await fillMember(page);
+  await page.getByRole('checkbox', { name: '자전거', exact: true }).check();
+  await page.getByText('확인한 동작과 시작 분량 (선택)', { exact: true }).click();
+  await page.getByRole('checkbox', { name: '의자 앉았다 일어나기', exact: true }).check();
+  await page.getByLabel('현재 수행을 확인한 유산소 운동 (선택)', { exact: true }).selectOption('cycle');
+  await page.getByLabel('확인한 회당 유산소 시간 상한 (분, 선택)', { exact: true }).fill('6.5');
+  await page.getByLabel('확인한 운동당 세트 상한 (선택)', { exact: true }).fill('1');
+  await expect(page.getByLabel('확인 상태 · 기본 정보·환경', { exact: true })).toHaveValue('unknown');
+  await confirmMember(page);
+  await page.getByRole('button', { name: '초안 구성하기', exact: true }).click();
+  await expect(page.getByRole('region', { name: '선택 세션 편집', exact: true })).toContainText('의자 앉았다 일어나기');
+  const bike = page.locator('.exercise-card').filter({ hasText: '고정식 자전거' });
+  await expect(bike.locator('summary')).toContainText('6.5분');
+  await finish(page);
+  await expect(page.locator('.member-output')).toContainText('6.5분');
+  await page.getByRole('button', { name: '이 기기에 작업 저장', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('저장했습니다');
+  await page.reload();
+  await page.getByRole('button', { name: '저장한 작업 불러오기', exact: true }).click();
+  await page.getByRole('button', { name: '확정본 1', exact: true }).click();
+  await expect(page.locator('.member-output')).toContainText('고정식 자전거');
+});
