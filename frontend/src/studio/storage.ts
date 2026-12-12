@@ -146,7 +146,8 @@ function confirmedMeasurement(value: BodyMeasurement | null): void {
   for (const metric of value.values) {
     if (seen.has(metric.metric) || !units[metric.metric]?.includes(metric.unit) || metric.value <= 0 ||
       (metric.metric === "fatPercent" && metric.value > 100)) throw malformed();
-    if (value.source !== "manual" && (metric.page === null || metric.page < 1 || !metric.region.trim())) throw malformed();
+    // Side-by-side manual comparison can verify a location without identifying a page number.
+    if (value.source !== "manual" && (!metric.region.trim() || (metric.page !== null && metric.page < 1))) throw malformed();
     if (value.source === "manual" && metric.page !== null) throw malformed();
     seen.add(metric.metric);
   }

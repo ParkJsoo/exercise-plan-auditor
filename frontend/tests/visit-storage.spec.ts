@@ -10,3 +10,19 @@ test('방문자별 보관, 별도 기간 계획 키 보존 및 오래된 탭 쓰
 test('타인 확정본·선택 내용 변조·확정보다 이른 전달 기록·원본 필드를 거절',()=>{
  const db=local();const a=example();for(const mutate of [(x:VisitRecord)=>{x.entries[0].final.visitId=crypto.randomUUID();},(x:VisitRecord)=>{x.entries[0].final.draft.summary='다른 요점';},(x:VisitRecord)=>{x.entries[0].receipt={by:'합성',method:'paper',at:'2020-01-01T00:00:00.000Z'};},(x:VisitRecord)=>{Object.assign(x.draft,{originalImage:'미보관'});}]){const changed=structuredClone(a);mutate(changed);expect(()=>writeVisit(db,changed,null)).toThrow();expect(db.length).toBe(0);}
 });
+
+test('원본을 대조한 측정값과 페이지가 없는 위치 설명을 상담에 보존한다', () => {
+  const db = local();
+  const record = example();
+  record.draft.body = {
+    measuredOn: '2026-12-12', device: '합성 결과지', conditions: '합성 확인 조건',
+    confirmedBy: '합성 확인자', confirmedAt: '2026-12-12T03:00:00.000Z', source: 'pdf',
+    values: [{ metric: 'weight', value: 61.8, unit: 'kg', page: null, region: '수기로 대조한 체중 행' }],
+  };
+  record.draft.selectedMetrics = ['weight'];
+  record.entries = [{ final: finalizeVisit(record.draft, reviewVisit(record.draft)), receipt: null }];
+  writeVisit(db, record, null);
+  const restored = readVisit(db, record.draft.id).value;
+  expect(restored.draft.body).toEqual(record.draft.body);
+  expect(restored.entries[0].final.body).toEqual(record.draft.body);
+});

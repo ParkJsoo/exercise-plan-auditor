@@ -191,3 +191,19 @@ test("확인한 수행 정보와 당시 상한을 저장하고 이전 회원 정
   expect(restored.finals[0].snapshot.member.trainingProfile).toBeUndefined();
   expect(restored.finals[1].snapshot.member.trainingProfile).toEqual(state.member.trainingProfile);
 });
+
+test("원본을 수기로 대조한 확인값에서 모르는 쪽을 빈 값으로 보존한다", () => {
+  for (const source of ["image", "pdf"] as const) {
+    const storage = new MemoryStorage();
+    const state = complete();
+    const body = {
+      ...state.body!, source,
+      values: [{ ...state.body!.values[0], page: null, region: "수기 대조한 체중 행" }],
+    };
+    state.body = body;
+    state.finals[0].body = body;
+    saveWorkspace(storage, state);
+    expect(loadWorkspace(storage)!.body).toEqual(body);
+    expect(loadWorkspace(storage)!.finals[0].body).toEqual(body);
+  }
+});
