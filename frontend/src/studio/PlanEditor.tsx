@@ -1,3 +1,4 @@
+import { CircuitEditor } from './CircuitEditor';
 import { facility, facilityLimit } from './facility';
 import { OrderComparison, orderName } from './OrderComparison';
 import { directed, keyOf, omissions, pendingComparison } from './rehabOrders';
@@ -23,7 +24,7 @@ const exerciseInputId = (exerciseId: string, field: ExerciseField) => `plan-exer
 const exerciseInput = (exerciseId: string, field: ExerciseField) => ({
   inputId: exerciseInputId(exerciseId, field), label: EXERCISE_FIELD_LABELS[field],
 });
-export type PlanFocusTarget = { sessionId: string; exerciseId?: string; field?: ExerciseField };
+export type PlanFocusTarget = { circuit?: boolean; sessionId: string; exerciseId?: string; field?: ExerciseField };
 
 export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, onAlternative, focusTarget, onFocusHandled }: {
   focusTarget?: PlanFocusTarget | null; onFocusHandled?: () => void;
@@ -118,7 +119,7 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
     const exercise = exerciseId && editor.current?.querySelector<HTMLDetailsElement>(`[data-exercise-id="${CSS.escape(exerciseId)}"]`);
     if (exercise) exercise.open = true;
     const control = exercise && field && exercise.querySelector<HTMLInputElement>(`#${CSS.escape(exerciseInputId(exerciseId, field))}`);
-    const target = control || exercise || editor.current?.querySelector<HTMLElement>('.session-editor');
+    const target = (focusTarget.circuit && editor.current?.querySelector<HTMLElement>('.circuit-editor')) || control || exercise || editor.current?.querySelector<HTMLElement>('.session-editor');
     if (!target) return;
     target.focus({ preventScroll: true });
     target.scrollIntoView({ block: control ? 'center' : 'start' });
@@ -195,6 +196,7 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
         </div>
       </details>)}
       {!protocol && <label className="studio-field"><span>추가할 운동</span><select aria-label="추가할 운동" defaultValue="" onChange={e => { addExercise(e.target.value); e.target.value = ''; }}><option value="">운동 선택…</option>{CARDS.filter(c=>!everyday(c.id)).map(c => <option value={c.id} key={c.id}>{c.name}</option>)}{!rehab && member.goal!=='rehab' && <optgroup label="일반·생활 운동 · 장소별 장비 필요">{manualCards.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</optgroup>}<option value="custom">직접 작성</option></select></label>}
+      {(!rehab || selected.circuit) && <CircuitEditor member={member} session={selected} onChange={circuit=>changeSession({circuit})}/>}
       <button className="danger-quiet" onClick={() => { onEdit(p => { p.sessions = p.sessions.filter(s => s.id !== selected.id); }); onSelect(''); }}>이 세션 삭제 / 휴식으로 변경</button>
     </section>}
     <section className="period-notes" tabIndex={-1}><h3>기간 목표와 재검토</h3>{protocol && protocol.progression!==plan.progression && <div className="order-note"><p>담당자 지시 · {protocol.progression}</p><button onClick={()=>onEdit(p=>{p.progression=protocol.progression;})}>담당자 진행 조건 반영</button></div>}<Field label="다음 확인 시점" type="date" value={plan.checkpoint} onChange={checkpoint => onEdit(p => { p.checkpoint = checkpoint; })} /><Field label="진도 변경 조건" value={plan.progression} onChange={progression => onEdit(p => { p.progression = progression; })} /><p className="muted">시간이 지났다는 이유로 자동 증량하거나 재활 단계를 올리지 않습니다. 이후 주차도 같은 계획에서 직접 편집합니다.</p></section>

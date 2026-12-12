@@ -112,7 +112,7 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
     if (finding.sessionId) {
       setSelectedId(finding.sessionId);
       setWorkPanel('plan');
-      setFocusTarget({ sessionId: finding.sessionId, exerciseId: finding.exerciseId, field });
+      setFocusTarget({ circuit:finding.planField==='circuit', sessionId: finding.sessionId, exerciseId: finding.exerciseId, field });
     } else if (finding.memberField) movePanel('work', 'member', finding.memberField === 'equipment' ? '#work-member .equipment-editor' : finding.memberField==='rehab' ? '#work-member .rehab-editor' : undefined);
     else if (finding.planField === 'setup') { setStep('setup'); movePanel('setup', 'prepare'); }
     else movePanel('work', 'plan', finding.planField === 'source' ? '.source-review' : finding.planField === 'period' ? '.period-notes' : '.plan-editor');
@@ -303,7 +303,7 @@ function ReviewFindings({ findings, plan, onNavigate }: {
           {fieldLabel(field)}
         </button>
       )}</div> : (session || (!finding.sessionId && finding.blocking)) && <button onClick={() => onNavigate(finding)}>
-        {exercise ? '해당 운동 보기' : session ? '해당 세션 보기' : finding.memberField ? '회원 조건 확인하기' : '계획 항목 확인하기'}
+        {finding.planField==='circuit' ? '그룹 순환표 수정' : exercise ? '해당 운동 보기' : session ? '해당 세션 보기' : finding.memberField ? '회원 조건 확인하기' : '계획 항목 확인하기'}
       </button>}
     </li>;
   })}</ul>;

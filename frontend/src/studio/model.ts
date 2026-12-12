@@ -1,3 +1,4 @@
+import { circuitFindings, type Circuit } from './circuit';
 import { outsideDepth, facility, facilityConflict, facilityLimit } from './facility';
 import { directed, missingOrderGrade, keyOf, orderFor, orderGroups, orderIssues, omissions, pendingComparison, sameDose, type OrderRole } from './rehabOrders';
 import { noAnchor } from './inventory';
@@ -13,7 +14,7 @@ import { allocationLabel, placeAt, placeIssue, type Allocation, type Inventory }
 import { differentSettings, missingSettings, settingsFor, setupLabel, toolKeys, TOOL_LABELS, unresolved, type ToolSettings } from './tools';
 import { createEntryId } from './entryId';
 /** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
-export const POLICY_VERSION = "studio-2026-12-12.19";
+export const POLICY_VERSION = "studio-2026-12-12.20";
 export type FactStatus = "confirmed" | "unknown" | "not_applicable" | "conflict";
 export type Fact = { status: FactStatus; value: string; source: string; confirmedAt: string };
 export type Goal = "fitness" | "body_composition" | "strength" | "hypertrophy" | "rehab";
@@ -58,7 +59,7 @@ export type Member = {
   equipment: string[]; daysPerWeek: number | null; minutes: number | null;
   health: Fact; restrictions: Fact; information: Fact; rehab: Rehab | null; trainingProfile?: TrainingProfile;
 };
-export type Session = { placeId?: string; id: string; date: string; title: string; exercises: Exercise[] };
+export type Session = { circuit?: Circuit; placeId?: string; id: string; date: string; title: string; exercises: Exercise[] };
 export type Plan = {
   id: string; revision: number; startDate: string; weeks: number; timezone: string; goal: Goal;
   sessions: Session[]; checkpoint: string; progression: string; sourceText: string;
@@ -74,7 +75,7 @@ export const EXERCISE_FIELD_LABELS = {
 export type ExerciseField = keyof typeof EXERCISE_FIELD_LABELS;
 export type Finding = {
   id: string; status: "conflict" | "unknown" | "unsupported" | "option" | "clear";
-  blocking: boolean; title: string; detail: string; memberField?: string; planField?: "setup" | "source" | "period" | "schedule"; sessionId?: string; exerciseId?: string;
+  blocking: boolean; title: string; detail: string; memberField?: string; planField?: "circuit" | "setup" | "source" | "period" | "schedule"; sessionId?: string; exerciseId?: string;
   exerciseFields?: ExerciseField[];
 };
 export type Review = { key: string; policyVersion: string; reviewedAt: string; findings: Finding[] };
@@ -385,7 +386,16 @@ export function generatePlan(member: Member, startDate: string, weeks = 4): Plan
   return plan;
 }
 export function editPlan(plan: Plan, update: (draft: Plan) => void): Plan {
-  const next = clone(plan); update(next); next.id = plan.id; next.revision = plan.revision + 1; return next;
+  const next = clone(plan); update(next); next.id = plan.id; next.revision = plan.revision + 1;
+  for (const s of next.sessions) {
+    if (!s.circuit) continue;
+    const prior=plan.sessions.find(row=>row.id===s.id);
+    if (!prior || prior.date!==s.date || prior.placeId!==s.placeId || JSON.stringify(prior.exercises)!==JSON.stringify(s.exercises)){
+      s.circuit.observation='unknown';
+      s.circuit.checkedFor='';
+    }
+  }
+  return next;
 }
 export function reviewKey(member: Member, plan: Plan, bodyRevision = 0): string {
   // Compare the complete input as well as counters: caller mistakes cannot revive stale results.
@@ -518,6 +528,13 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
   const sessionIds = new Set<string>(), exerciseIds = new Set<string>();
   for (const session of plan.sessions) {
     const loc = { sessionId: session.id };
+    const operation=circuitFindings(member,session);
+    if (operation.length) {
+      const status=operation.some(i=>i.status==='unsupported')?'unsupported':operation.some(i=>i.status==='conflict')?'conflict':'unknown';
+      const messages=operation.filter(i=>i.status===status).map(i=>i.message);
+      add(status,true,session.date+' 그룹 순환표 확인',messages.slice(0,3).join(' / ')+
+        (operation.length>3?' 외 '+(operation.length-Math.min(messages.length,3))+'건':''),{...loc,planField:'circuit'});
+    }
     if (member.inventory) {
       const problem = placeIssue(member.inventory, placeAt(member.inventory, session.placeId));
       if (problem) add(problem.status,true,"회차 장소 확인",problem.message,loc);

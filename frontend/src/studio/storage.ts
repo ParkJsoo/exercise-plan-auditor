@@ -1,3 +1,4 @@
+import { isCircuit } from './circuit';
 import type { BodyMeasurement } from "./BodyInput";
 import { EXERCISE_FIELD_LABELS, refreshDraftLoadGuidance, validDate, type FinalizedPlan, type Member, type Plan } from "./model";
 
@@ -145,7 +146,14 @@ const exercise = object({
   sets: amount, reps: amount, minutes: amount, restSeconds: amount,
   intensity: text, load: text, instructions: text, adjustment: text, sourceQuote: text,
 });
-const session = object({ placeId: optional(short), id: short, date: short, title: text, exercises: array(exercise, 200) });
+function structuredField(valid:(v:unknown)=>boolean):Rule {
+  return (value,budget)=>{
+    if(!valid(value)) throw malformed();
+    consume(budget,new TextEncoder().encode(JSON.stringify(value)).byteLength);
+    return structuredClone(value);
+  };
+}
+const session = object({ circuit:optional(structuredField(isCircuit)), placeId: optional(short), id: short, date: short, title: text, exercises: array(exercise, 200) });
 const plan = object({
   id: short, revision: counter, startDate: short, weeks: number, timezone: short, goal,
   sessions: array(session, 1000), checkpoint: short, progression: text, sourceText: text,
@@ -154,7 +162,7 @@ const plan = object({
 const exerciseFields = Object.keys(EXERCISE_FIELD_LABELS);
 const finding = object({
   id: short, status: enumeration("conflict", "unknown", "unsupported", "option", "clear"),
-  blocking: boolean, title: text, detail: text, memberField: optional(short), planField: optional(enumeration("setup", "source", "period", "schedule")), sessionId: optional(short), exerciseId: optional(short),
+  blocking: boolean, title: text, detail: text, memberField: optional(short), planField: optional(enumeration("circuit", "setup", "source", "period", "schedule")), sessionId: optional(short), exerciseId: optional(short),
   exerciseFields: optional(array(enumeration(...exerciseFields), exerciseFields.length)),
 });
 const review = object({ key: string(MAX_WORKSPACE_BYTES), policyVersion: short, reviewedAt: short, findings: array(finding, 5000) });

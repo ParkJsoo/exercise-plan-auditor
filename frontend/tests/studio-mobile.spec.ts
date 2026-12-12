@@ -888,3 +888,30 @@ for (const width of [390,768,1440]) test(width+'px 수중 구간 · 개인 허�
   await confirmConditions(root);
   await finish(['수심 100 cm','90~110 cm','편도 6 m','경사로 이용','2분 54초'],info.outputPath('pool.pdf'));
 });
+
+for (const width of [390,768,1440]) test(width+'px 그룹 순환 · 동시 점유를 고치고 저장한 운영표로 재검토한다',async({page},info)=>{
+  const {f,start,click,review,finish,exercise}=await beginToolPlan(page,width);
+  await page.locator('.inventory-row button').filter({hasText:'의자'}).first().click();await f('보유 수량 (개)').fill('3');
+  await start('앉았다 일어나기 연습');const root=await exercise('chair-squat','의자 사용');
+  await root.getByLabel('사용 수량 (개)',{exact:true}).fill('1');
+  await click('그룹 순환표 추가');const area=page.locator('.circuit-editor');
+  await f('구역 이름').fill('내부 A구역');await f('구역 정원 (명)').fill('3');
+  await f('최소 이동 시간 (초)').fill('0');await f('동시 관찰 가능 구역 수').fill('1');
+  await click('참여 조 추가');
+  for(const team of await area.locator('fieldset').all()){
+    await team.getByLabel('조 인원 (명)').fill('3');await team.getByLabel('사용 구역').selectOption('0');
+    await team.getByLabel('시작 (초)').fill('0');
+  }
+  await f('현장 관찰').selectOption('yes');await expect(area).toContainText('의자 6개가 동시에 필요');
+  await review();await page.getByRole('button',{name:'그룹 순환표 수정'}).click();await expect(area).toBeFocused();
+  await area.getByLabel('시작 (초)').last().fill('120');
+  await expect(f('현장 관찰')).toHaveValue('unknown');
+  await f('현장 관찰').selectOption('yes');await expect(area.locator('.circuit-errors')).toHaveCount(0);
+  await expect(area).toContainText('2개 조 · 6명');await noOverflow(page);
+  const summary=area.locator('.circuit-summary');await summary.evaluate(el=>el.scrollIntoView({block:'center'}));
+  await summary.screenshot({path:info.outputPath('circuit.png')});
+  if(width===1440){await click('작업 저장');await page.reload();await click('저장한 작업 불러오기');
+    await expect(f('현장 관찰')).toHaveValue('yes');}
+  await finish(['의자 앉았다 일어나기'],info.outputPath('circuit.pdf'));
+  await expect(page.locator('.member-output')).not.toContainText('내부 A구역');
+});

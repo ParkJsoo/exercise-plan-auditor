@@ -1,0 +1,21 @@
+.circuit-editor {
+  min-width:0; margin:14px 0; padding:14px; border:1px solid #c6dbd1; background:#f2f7f5;
+  border-radius:12px; overflow-wrap:anywhere; word-break:keep-all; font-size:14px; line-height:1.55;
+  scroll-margin-block-start:90px;
+}
+.circuit-heading,.circuit-zone { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px }
+.circuit-zone {align-items:end; margin-bottom:10px}
+.circuit-zone .studio-field {flex:1 1 100px; margin:0}
+.circuit-editor p,.circuit-editor h4 {margin:10px 0}
+.circuit-editor h4 {margin-top:20px}
+.circuit-editor fieldset {background:white; margin:10px 0}
+.circuit-editor legend {color:#175846; font-size:15px}
+.circuit-editor small {display:block; font-size:13px; color:#445f55}
+.circuit-fields {display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(min(104px,100%),1fr)); align-items:end}
+.circuit-fields .studio-field {margin:6px 0}
+.circuit-editor .studio-field span {font-size:13px}
+.circuit-editor input,.circuit-editor select {width:100%; min-width:0; max-width:100%}
+.circuit-assignment {padding:10px 0 4px; border-top:1px solid #d4e0da}
+.circuit-editor ul {margin:6px 0; padding-left:18px; font-variant-numeric:tabular-nums}
+.circuit-editor li {margin:4px 0}
+.circuit-errors {padding:10px; border-left:3px solid #b06031; color:#783615; background:#fff5e9}
