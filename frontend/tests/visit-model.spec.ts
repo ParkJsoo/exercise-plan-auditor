@@ -1,0 +1,171 @@
+import { expect, test } from '@playwright/test';
+import { blankMember, type Fact } from '../src/studio/model';
+import { applyVisitAlternative, createVisitAction, editVisit, finalizeVisit, newVisit, setVisitCheckType, proposeVisitAlternatives, reviewVisit, suggestVisitActions, visitReviewCurrent,
+  type VisitAction, type VisitDraft } from '../src/studio/visitModel';
+const date = '2026-12-12';
+const fact = (value: string): Fact => ({ status: 'confirmed', value, source: '합성 상담 확인', confirmedAt: date });
+function explanation(): VisitDraft {
+  return { ...newVisit(date), reason: '운동 시작 문의', question: '어디에서 시작할 수 있는지?', summary: '오늘 확인한 여건을 함께 정리함.',
+    nextCheck: '지금 당장 정하지 않고 질문을 메모해 확인하기로 함.', teachBack: '상담자가 질문 기회를 제공했고 방문자는 추가 질문이 없다고 답함.', professional: '합성 상담자' };
+}
+function adult(): VisitDraft {
+  const d = explanation(); return { ...d, place: '실내', preference: '평탄한 바닥', member: { ...blankMember(), age: 34, activity: '산책', experience: '걷기 가능',
+    information: fact('여건과 기능을 직접 확인'), health: { ...fact(''), status: 'not_applicable' }, restrictions: { ...fact(''), status: 'not_applicable' },
+    minutes: 20, equipment: ['자전거','의자'] } };
+}
+function walk(d: VisitDraft): VisitAction {
+  const action = suggestVisitActions(d).find(a => a.cardId === 'walk')!;
+  return { ...action, status: 'selected', when: '오늘 오후', amount: '걷기와 멈춰 쉬기를 합쳐 15분', minutes: 15, intensity: '대화 가능한 속도', rest: '필요할 때 멈춰 쉬며 전체 15분 이내',
+    alternative: '실내 평탄한 복도 사용', fieldCheck: '현장에서 보행과 호흡을 확인하고 본인이 시작 방법을 설명함.' };
+}
+const blocking = (d: VisitDraft) => reviewVisit(d).findings.filter(f => f.blocking);
+
+test('행동 0개 설명 안내는 운동 능력·체성분·주차 없이 확정하고 실제 상담 기록을 요구한다', () => {
+  const d = explanation();
+  expect(blocking(d)).toEqual([]);
+  const final = finalizeVisit(d, reviewVisit(d));
+  expect(final.kind).toBe('explanation'); expect(final.selected).toEqual([]); expect(final.body).toBeNull();
+  for (const field of ['summary', 'professional', 'teachBack', 'nextCheck'] as const) {
+    const changed = { ...d, [field]: '' }; expect(blocking(changed).length).toBeGreaterThan(0);
+  }
+});
+
+test('후보 생성은 확인된 일반 성인 범위에 한하고 선택·동의·실행량을 자동 확정하지 않는다', () => {
+  const d = adult(), candidates = suggestVisitActions(d);
+  expect(candidates).toHaveLength(3); expect(candidates.every(a => a.status === 'candidate')).toBe(true);
+  expect(candidates.filter(a => a.kind === 'exercise').every(a => !a.amount && !a.intensity && !a.fieldCheck)).toBe(true);
+  expect(d.actions).toEqual([]);
+  for (const m of [{...d.member, age:16}, {...d.member, experience:''}, {...d.member, information:{...fact('경험'),source:''}}, {...d.member,health:{...fact(''), status:'unknown' as const}}]) {
+    expect(suggestVisitActions({...d,member:m}).every(a => a.kind === 'check')).toBe(true);
+  }
+});
+
+test('선택 운동은 현장에서 확인한 시작·실행량·강도·휴식·대안·조절 정보가 있어야 한다', () => {
+  const d=adult(), a=walk(d); d.actions=[a]; expect(blocking(d)).toEqual([]);
+  expect(finalizeVisit(d,reviewVisit(d)).kind).toBe('practice');
+  for (const field of ['when','where','method','amount','intensity','rest','alternative','adjustment','fieldCheck'] as const) {
+    const next=editVisit(d,v=>{v.actions[0][field]='';}); expect(blocking(next).some(f=>f.actionId===a.id)).toBe(true);
+  }
+  const excess=editVisit(d,v=>{v.actions[0].minutes=25;}); expect(blocking(excess).some(f=>f.detail.includes('가능한 시간'))).toBe(true);
+});
+
+test('출처 있는 확인 자료만 사용하고 선택한 지표만 방문자용 확정 측정값에 담는다', () => {
+  const d=explanation(); d.body={measuredOn:date,device:'합성 기기',conditions:'오전 확인',confirmedBy:'상담자',confirmedAt:'2026-12-12T00:00:00Z',source:'manual',
+    values:[{metric:'weight',value:70,unit:'kg',page:null,region:'수기'},{metric:'height',value:175,unit:'cm',page:null,region:'수기'}]};
+  d.selectedMetrics=['weight']; expect(finalizeVisit(d,reviewVisit(d)).body?.values.map(v=>v.metric)).toEqual(['weight']);
+  expect(blocking({...d,selectedMetrics:['fatMass']}).length).toBeGreaterThan(0);
+  expect(blocking({...d,body:{...d.body,conditions:''}}).length).toBeGreaterThan(0);
+  expect(blocking({...d,body:null,selectedMetrics:[]})).toEqual([]);
+});
+
+test('합법적으로 보류한 운동 하나가 무관한 단발 확인 행동이나 설명을 차단하지 않는다', () => {
+  const d=adult(), a=walk(d); d.member.restrictions={...fact('두 자료가 다름'),status:'conflict'};
+  const selected={...suggestVisitActions(d)[0],status:'selected' as const};
+  d.actions=[{...a,status:'held',holdReason:'담당자의 허용 범위를 추가 확인'},selected,{...createVisitAction('check'),status:'declined'}];
+  const f=finalizeVisit(d,reviewVisit(d)); expect(f.selected.map(a=>a.id)).toEqual([selected.id]); expect(f.held.map(a=>a.id)).toEqual([a.id]);
+  const unsafe=editVisit(d,v=>{v.actions[0].status='selected';}); expect(()=>finalizeVisit(unsafe,reviewVisit(unsafe))).toThrow();
+  const noReason=editVisit(d,v=>{v.actions[0].holdReason='';}); expect(blocking(noReason).some(f=>f.actionId===a.id)).toBe(true);
+});
+
+test('모든 우선 목표에서 재활이나 미해결 제한이 있으면 운동을 허용하지 않는다', () => {
+  for (const goal of ['fitness','hypertrophy','strength','body_composition','rehab'] as const) {
+    const d=adult(), a=walk(d); d.actions=[a]; d.member.goal=goal;
+    d.member.rehab={status:'confirmed',protocol:'합성 허용표',version:'1',source:'기관',stage:'현재 단계',functionalStatus:'확인',restrictions:'허용 범위만',progression:'담당자 확인',confirmedBy:'담당자',confirmedAt:date,maxSessionsPerWeek:1,allowed:[]};
+    expect(suggestVisitActions(d).every(a=>a.kind==='check')).toBe(true); expect(blocking(d).some(f=>f.detail.includes('재활'))).toBe(true);
+    expect(proposeVisitAlternatives(d,a.id,{objective:'time',targetMinutes:10})).toEqual([]);
+    const noExercise=editVisit(d,v=>{v.actions[0].status='held';v.actions[0].holdReason='확인 필요';});
+    expect(finalizeVisit(noExercise,reviewVisit(noExercise)).kind).toBe('explanation');
+  }
+});
+
+test('단발 확인 카드는 반복 실천이나 구조화된 운동 실행량의 우회 경로가 아니다', () => {
+  const d=explanation(), a={...suggestVisitActions(d)[0],status:'selected' as const};
+  for (const patch of [{recurrence:'repeat' as const},{amount:'3세트'},{minutes:20},{cardId:'squat'},{equipment:'덤벨'}]) {
+    const changed={...d,actions:[{...a,...patch}]}; expect(blocking(changed).some(f=>f.status==='conflict')).toBe(true);
+  }
+});
+
+test('사용자 지정 시간·장비·선호 대안은 실제로 요청한 속성을 만족하고 이전 선택을 자동 이월하지 않는다', () => {
+  const d=adult(), a=walk(d); d.actions=[a];
+  const time=proposeVisitAlternatives(d,a.id,{objective:'time',targetMinutes:8})[0];
+  expect(time.action.minutes).toBe(8); expect(time.action.amount).toContain('8분'); expect(time.action.status).toBe('candidate'); expect(time.action.fieldCheck).toBe('');
+  expect(proposeVisitAlternatives(d,a.id,{objective:'time',targetMinutes:30})).toEqual([]);
+  const equipment=proposeVisitAlternatives(d,a.id,{objective:'equipment',equipment:'자전거'}); expect(equipment.map(v=>v.action.cardId)).toEqual(['cycle']);
+  expect(proposeVisitAlternatives(d,a.id,{objective:'equipment',equipment:'덤벨'})).toEqual([]);
+  expect(proposeVisitAlternatives(d,a.id,{objective:'preference',cardId:'cycle'})[0].action.purpose).toBe(a.purpose);
+  expect(proposeVisitAlternatives(d,a.id,{objective:'preference',cardId:'squat'})).toEqual([]);
+  const applied=applyVisitAlternative(d,time); expect(applied.revision).toBe(d.revision+1); expect(applied.actions[0].minutes).toBe(8); expect(d.actions[0].minutes).toBe(15);
+  expect(()=>applyVisitAlternative({...d,question:'원문 변경'},time)).toThrow('바뀌었습니다');
+});
+
+test('이전 방문자·수정 원문·회원정보·자료버전은 오래된 검토와 늦은 후보를 재사용하지 못한다', () => {
+  const d=adult(), a=walk(d);d.actions=[a];const review=reviewVisit(d), final=finalizeVisit(d,review), before=JSON.stringify(final);
+  for (const changed of [{...d,reason:'원문 변경'},{...d,member:{...d.member,minutes:10}},{...d,bodyRevision:1},{...d,id:newVisit(date).id}]) {
+    expect(visitReviewCurrent(review,changed)).toBe(false);expect(()=>finalizeVisit(changed,review)).toThrow('다시 검토');
+  }
+  d.actions[0].minutes=2;d.question='수정';expect(JSON.stringify(final)).toBe(before);expect(Object.isFrozen(final.draft.actions)).toBe(true);
+  const next=newVisit(date);expect(next.member.age).toBeNull();expect(next.actions).toEqual([]);expect(next.body).toBeNull();
+});
+
+test('기관 현장 인계 기록 상태는 설명·실천 안내 모두 차단하고 내용은 보존한다', () => {
+  const d=adult(); d.actions=[walk(d)]; const review=reviewVisit(d);
+  const handoff=editVisit(d,v=>{v.handoff={active:true,procedure:'담당자가 지정한 기관 내부 절차',record:'인계 기록'};});
+  expect(visitReviewCurrent(review,handoff)).toBe(false);expect(suggestVisitActions(handoff)).toEqual([]);
+  expect(()=>finalizeVisit(handoff,reviewVisit(handoff))).toThrow();
+  const empty=editVisit(handoff,v=>{v.actions=[];});expect(()=>finalizeVisit(empty,reviewVisit(empty))).toThrow();
+  expect(empty.handoff.record).toBe('인계 기록');
+});
+
+
+test('미정·추후 결정·미확인 메모를 구체적인 운동 실행 안내로 확정하지 않는다', () => {
+  const d=adult(), a=walk(d);
+  for (const patch of [{amount:'나중에 전문가가 정함'},{intensity:'추후 결정'},{rest:'미정'},{fieldCheck:'아직 미확인'},{method:'담당자 확인 필요'},{alternative:'TBD'}]) {
+    const next={...d,actions:[{...a,...patch}]};expect(blocking(next).some(f=>f.actionId===a.id)).toBe(true);expect(()=>finalizeVisit(next,reviewVisit(next))).toThrow();
+  }
+  const confirmed={...d,actions:[{...a,rest:'휴식 없이 진행, 불편 시 중단'}]};expect(blocking(confirmed)).toEqual([]);
+});
+
+test('시간 운동의 실행량과 구조화 시간, RPE·백분율 기준을 모순된 채 확정하지 않는다', () => {
+  const d=adult(); d.member.minutes=10;const a={...walk(d),minutes:10,amount:'휴식 포함 총 10분'};
+  for(const amount of ['총 30분 걷기','5분 걷고 5분 쉬기','5~10분','추후 확인','30초','적당히']){
+    const next={...d,actions:[{...a,amount}]};expect(blocking(next).some(f=>f.detail.includes('총시간'))).toBe(true);
+  }
+  for(const intensity of ['RPE 7','70%','7']){
+    const next={...d,actions:[{...a,intensity}]};expect(blocking(next).some(f=>f.detail.includes('척도 범위'))).toBe(true);
+  }
+  for(const intensity of ['RPE 0~10 중 4','대화가 가능한 편안한 속도']){
+    const next={...d,actions:[{...a,intensity}]};expect(blocking(next)).toEqual([]);
+  }
+});
+
+
+test('단발 확인은 고정된 공개 행동만 허용하고 사용자 원문은 실행 지시에 삽입하지 않는다', () => {
+  const d=explanation(); d.member.goal='rehab'; d.question='임의 운동 10회 하세요';
+  const check={...suggestVisitActions(d)[0],status:'selected' as const};
+  expect(check.method).not.toContain(d.question); expect(blocking({...d,actions:[check]})).toEqual([]);
+  for (const key of ['title','purpose','when','where','method','alternative','adjustment'] as const) {
+    const changed={...d,actions:[{...check,[key]:'arbitrary instruction'}]}; expect(blocking(changed).some(f=>f.status==='unsupported')).toBe(true);expect(()=>finalizeVisit(changed,reviewVisit(changed))).toThrow();
+  }
+  const custom={...check,checkType:undefined,title:'직접 쓴 확인 내용',method:'스쿼트 10회 해보기'};
+  expect(blocking({...d,actions:[custom]}).length).toBeGreaterThan(0);
+  expect(blocking({...d,actions:[{...custom,status:'held',holdReason:'먼저 담당자 확인'}]})).toEqual([]);
+  for (const type of ['question','measurement','environment'] as const) {
+    const action=setVisitCheckType(custom,type); expect(action.status).toBe('candidate');
+    const checked={...d,actions:[{...action,status:'selected' as const}]};expect(blocking(checked)).toEqual([]);
+  }
+});
+
+test('지원 밖·명시 조건 충돌·미확인이 서로 다른 행동 검토 상태로 기록된다', () => {
+  const d=adult(), a=walk(d);
+  for(const [patch,status] of [[{age:16},'unsupported'],[{age:null},'unknown'],[{goal:'rehab'},'unsupported'],[{minutes:10},'conflict'],[{health:{...fact('원본 불일치'),status:'conflict'}},'conflict']] as const) {
+    const changed={...d,actions:[a],member:{...d.member,...patch}};expect(blocking(changed).some(f=>f.status===status)).toBe(true);
+  }
+});
+
+
+test('카드 이름·장비를 직접 바꿔 실제 장비가 없는 행동을 통과시키지 않는다', () => {
+  const d=adult(); d.member.equipment=[];
+  const forged={...walk(d),cardId:'goblet-squat',title:'덤벨 고블릿 스쿼트',equipment:'맨몸'};
+  const changed={...d,actions:[forged]};expect(blocking(changed).some(f=>f.status==='conflict'&&f.detail.includes('연결한 운동 카드'))).toBe(true);
+  expect(()=>finalizeVisit(changed,reviewVisit(changed))).toThrow();expect(proposeVisitAlternatives(changed,forged.id,{objective:'equipment',equipment:'맨몸'})).toEqual([]);
+});

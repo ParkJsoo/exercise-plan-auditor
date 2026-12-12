@@ -188,7 +188,7 @@ function wholePositive(value: number | null | undefined): value is number { retu
 function factReady(fact: Fact, allowNA = false): boolean {
   return (fact.status === "confirmed" || (allowNA && fact.status === "not_applicable")) && !!fact.source.trim() && validDate(fact.confirmedAt) && (allowNA && fact.status === "not_applicable" || !!fact.value.trim());
 }
-function ambiguousIntensity(value: string): boolean {
+export function ambiguousIntensity(value: string): boolean {
   const range = /(?:0\s*[~–—-]\s*10|6\s*[~–—-]\s*20)/.test(value);
   if (/\d/.test(value) && /RPE|자각적?\s*노력|노력\s*척도/i.test(value) && !range) return true;
   if (/%/.test(value) && !/HRmax|HRR|최대\s*심박|심박\s*예비|1\s*RM|최대\s*반복/i.test(value)) return true;
