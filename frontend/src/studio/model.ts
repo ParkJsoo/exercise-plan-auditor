@@ -16,7 +16,7 @@ import { allocationLabel, placeAt, placeIssue, type Allocation, type Inventory }
 import { differentSettings, missingSettings, settingsFor, setupLabel, toolKeys, TOOL_LABELS, unresolved, type ToolSettings } from './tools';
 import { createEntryId } from './entryId';
 /** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
-export const POLICY_VERSION = "studio-2026-12-13.28";
+export const POLICY_VERSION = "studio-2026-12-13.29";
 export type FactStatus = "confirmed" | "unknown" | "not_applicable" | "conflict";
 export type Fact = { status: FactStatus; value: string; source: string; confirmedAt: string };
 export type Goal = "fitness" | "body_composition" | "strength" | "hypertrophy" | "rehab";
@@ -70,7 +70,7 @@ export type Session = { circuit?: Circuit; placeId?: string; id: string; date: s
 export type Plan = {
   id: string; revision: number; startDate: string; weeks: number; timezone: string; goal: Goal;
   sessions: Session[]; checkpoint: string; progression: string; sourceText: string;
-  sourceConfirmed: boolean; origin: "generated" | "imported" | "manual";
+  sourceComparedWithOrders?:boolean; sourceConfirmed: boolean; origin: "generated" | "imported" | "manual";
 };
 export const EXERCISE_FIELD_LABELS = {
   ...sideFields, other:"오른팔 덤벨", conditions:"수행 조건", grip:"양손 간격", strapGrip:"스트랩 잡는 위치", blockMinutes:"준비·전환·휴식 포함 총시간 (분)",
@@ -991,7 +991,7 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
     if (compareRequest && member.preferredDaysPerWeek != null) {
       if (sessions.length !== member.preferredDaysPerWeek) add("option", false, (week + 1) + "주 희망 횟수와 다름",
         sessions.length + "회 / 희망 " + member.preferredDaysPerWeek + "회. 의도한 변경인지 확인하세요.", {planField:"schedule"});
-    } else if (sessions.length && sessions.length < Math.min(member.daysPerWeek ?? 0, days?.length ?? 7)) add("option", false, `${week + 1}주 활동 횟수 확인`, "가능한 횟수보다 적게 구성했습니다. 목표와 지속 가능성을 검토하세요.");
+    } else if (!rehab && member.goal!=='rehab' && sessions.length && sessions.length < Math.min(member.daysPerWeek ?? 0, days?.length ?? 7)) add("option", false, `${week + 1}주 활동 횟수 확인`, "가능한 횟수보다 적게 구성했습니다. 목표와 지속 가능성을 검토하세요.");
   }
   if (!rehab && plan.origin === "generated" && (plan.goal === "strength" || plan.goal === "hypertrophy") &&
     plan.sessions.length > 0 && !plan.sessions.some(session => session.exercises.some(exercise => exercise.purpose === "상체 당기기"))) {

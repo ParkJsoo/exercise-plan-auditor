@@ -483,6 +483,7 @@ for(const width of [1440,390,768]) test(width+'px R1 화면 · 지시 대조·�
   } else await click('초안 구성하기');
   const first=page.locator('.exercise-card').first();
   await first.getByLabel('왼쪽 세트당 반복',{exact:true}).fill('8');
+  await expect(first.locator('.order-difference')).toContainText('수행 측·분량·자세 확인');
   await move('work','검토·확정');await click('현재 계획 재검토');
   await expect(page.locator('.review-findings')).toContainText('허용 용량·방법과 다름');
   await move('work','계획·대안');
@@ -1232,4 +1233,90 @@ for(const width of [390,768,1440])test(width+'px 구성 대조 · 체성분 초�
   await expect(basis).toContainText('저항 3세트');await expect(basis).toContainText('현재 유산소 · 걷기 20분');
   await click('대안 적용 전으로 되돌리고 재검토');
   await expect(basis).toContainText('저항 6세트');await noOverflow(page);
+});
+
+for(const width of [390,768,1440])test(width+'px 재활 지시 변경 · 이전 승인과 대안 복원을 분리하고 원문 재대조 후 두 판을 보존',async({page},info)=>{
+  await page.setViewportSize({width,height:900});page.setDefaultTimeout(5000);
+  await member(page,'import');
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  const f=(name:string)=>page.getByLabel(name,{exact:true});
+  const compact=await page.getByRole('navigation',{name:'정보 입력 이동'}).isVisible();
+  const move=async(name:string)=>{if(compact)await panel(page,'work',name);};
+  const source=page.getByRole('checkbox',{name:/원문과 일정/});
+  const approve=async()=>{
+    await move('검토·확정');await click('현재 계획 재검토');
+    await f('계획 확인자').fill('합성 확인자');
+    await page.getByRole('checkbox',{name:/실행량·제한·부하/}).check();
+    await click('회원용 계획 확정');
+  };
+  const apply=async()=>{
+    page.once('dialog',dialog=>dialog.accept());
+    await click('이 지시대로 운동·실행량 수정');
+    await expect(source).not.toBeChecked();
+  };
+  await f('계획 기간 (주)').fill('1');
+  if(compact)await panel(page,'setup','회원 정보');
+  await walkingOrder(page,'5');
+  if(compact)await panel(page,'setup','계획 준비');
+  await f('기존 계획 원문').fill('2026-12-30\n걷기 5분; 휴식 0초');
+  await click('원문 읽고 확인하기');
+  if(await f('대조할 허용 지시').isVisible())await f('대조할 허용 지시').selectOption({index:1});
+  await apply();await source.check();await approve();
+  const output=page.locator('.member-output');
+  await expect(output).toContainText('합성 구간 가');
+  const original=await output.innerText();
+  await click('초안 이어서 편집');await click('주간 대안');
+  await f('바꾸려는 이유').fill('방문일 변경');await f('옮길 첫 운동일').fill('2026-12-31');
+  await click('대안 찾기');await click('이 대안 적용·재검토');
+  await move('계획·대안');await expect(source).not.toBeChecked();
+  const undo=page.getByRole('button',{name:'대안 적용 전으로 되돌리고 재검토'});
+  await expect(undo).toBeVisible();
+  await move('회원 정보');
+  if(!compact)await page.getByText('회원 정보 확인·수정',{exact:true}).click();
+  await f('프로토콜 버전').fill('2');
+  await f('프로토콜 확인 상태').selectOption('confirmed');
+  await move('계획·대안');await expect(undo).toHaveCount(0);await source.check();
+  await move('회원 정보');await f('확인한 현재 단계').fill('합성 구간 나');
+  await f('프로토콜 확인 상태').selectOption('confirmed');
+  await move('계획·대안');await expect(source).not.toBeChecked();
+  await click('작업 저장');await page.reload();await click('저장한 작업 불러오기');
+  await expect(source).not.toBeChecked();await move('검토·확정');await click('현재 계획 재검토');
+  await expect(page.getByRole('button',{name:'회원용 계획 확정'})).toBeDisabled();
+  await page.locator('.review-findings li').filter({hasText:'읽힌 계획 확인 대기'}).getByRole('button',{name:'계획 항목 확인하기'}).click();
+  await expect(source).toBeVisible();await move('회원 정보');
+  if(!compact)await page.getByText('회원 정보 확인·수정',{exact:true}).click();
+  await f('확인 시간 (분) 1').fill('4');await f('프로토콜 확인 상태').selectOption('confirmed');
+  await move('검토·확정');await click('현재 계획 재검토');
+  const changes=page.locator('.rehab-changes');
+  await expect(changes).toContainText('합성 구간 가');await expect(changes).toContainText('합성 구간 나');
+  await expect(changes.getByText('5분 → 4분')).toBeVisible();
+  await changes.getByText('연결 회차 확인').click();
+  await expect(changes).toContainText('현재 초안 · 1회차 2026-12-31');
+  await noOverflow(page);await changes.screenshot({path:info.outputPath('changes.png')});
+  await move('계획·대안');
+  await expect(page.locator('.order-difference')).toContainText('시간(분) 5 → 4');
+  await apply();await source.check();await approve();
+  await expect(output).toContainText('합성 구간 나');await expect(output).toContainText('4분');
+  await expect(output).not.toContainText('합성 구간 가');await expect(output).not.toContainText('재활 지시 변경');
+  await page.getByRole('button',{name:/확정본 1 ·/}).click();
+  expect(await output.innerText()).toEqual(original);await noOverflow(page);
+  await click('초안 이어서 편집');await move('검토·확정');
+  await expect(changes).toHaveCount(0);
+  await click('작업 저장');
+  // Simulate a legacy working copy without a comparison record. Its finals stay intact.
+  await page.evaluate(()=>{
+    const key='exercise-plan-studio.workspace.v1';
+    const saved=JSON.parse(localStorage.getItem(key)!);
+    // A second tab may have appended an older edition after the newest one.
+    saved.finals.reverse();
+    delete saved.plan.sourceComparedWithOrders;
+    localStorage.setItem(key,JSON.stringify(saved));
+  });
+  await page.reload();await click('저장한 작업 불러오기');await expect(source).not.toBeChecked();
+  await expect(page.getByText(/이전 초안에 현재 재활 지시와의 대조 기록이 없습니다/)).toBeVisible();
+  await move('검토·확정');await expect(changes).toHaveCount(0);
+  await move('회원 정보');
+  if(!compact)await page.getByText('회원 정보 확인·수정',{exact:true}).click();
+  await f('확인한 현재 단계').fill('합성 구간 다');
+  await move('검토·확정');await expect(changes).toContainText('합성 구간 나 → 합성 구간 다');
 });

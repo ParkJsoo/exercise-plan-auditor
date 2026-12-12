@@ -356,6 +356,19 @@ test('허용표의 스텝박스 높이와 회원 환경 차이를 바로잡아 �
   await finish(page);
   await expect(page.locator('.member-output')).toContainText('높이 10 cm · 지지 방법 오른쪽 난간');
   await expect(page.locator('.member-output')).not.toContainText('높이 15 cm');
+  await click('초안 이어서 편집');
+  await page.getByText('회원 정보 확인·수정',{exact:true}).click();
+  await field('허용 1 · 스텝박스 높이 (cm)').fill('15');
+  await field('프로토콜 확인 상태').selectOption('confirmed');
+  await click('현재 계획 재검토');
+  await expect(page.locator('.rehab-changes')).toContainText('10 → 15');
+  await expect(page.locator('.exercise-card .order-difference').first()).toContainText('스텝박스 높이 (cm) 10 → 15');
+  await expect(page.getByRole('button',{name:'회원용 계획 확정'})).toBeDisabled();
+  await field('허용 1 · 스텝박스 높이 (cm)').fill('10');
+  await field('프로토콜 확인 상태').selectOption('confirmed');
+  await click('현재 계획 재검토');
+  await expect(page.locator('.rehab-changes')).toHaveCount(0);
+  await expect(page.locator('.exercise-card .order-difference')).toHaveCount(0);
 });
 
 test('기존 계획의 복수 덤벨 규격을 직접 골라 수량 오류 수정 후 저장·복원한다',async({page},info)=>{

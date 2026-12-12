@@ -8,6 +8,7 @@ import { TOOL_LABELS, toolKeys } from './tools';
 import { useEffect, useRef, useState } from 'react';
 import { EXERCISE_FIELD_LABELS, blankMember, emptyPlan, generatePlan, editPlan, reviewPlan, reviewIsCurrent, alternativeObstacle, proposeAlternatives, applyAlternative, restorePlan, finalizePlan, seoulDate, daysBetween, totals, sessionMinutes, sessionTimingReady, type Finding, type Member, type Plan, type Review, type Alternative, type AlternativeRequest, type FinalizedPlan, type Session, type Exercise, type ExerciseField } from './model';
 import { MemberEditor, Field, goals } from './MemberEditor';
+import { RehabChanges } from './RehabChanges';
 import { PlanEditor, type PlanFocusTarget } from './PlanEditor';
 import { BodyInput, type BodyMeasurement } from './BodyInput';
 import { readPlanText } from './importer';
@@ -88,7 +89,16 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
     (!alternativeSession || !sessionTimingReady(alternativeSession,member.rehab));
   const output = finals.find(f => f.snapshot.id === shownFinal);
   function closeComparison() { setAlternativeRequest(null); setAlternatives(null); }
-  const modifyMember = (next: Member) => { setMember(next); closeComparison(); setProfessionalChecked(false); };
+  const modifyMember = (next: Member) => {
+    if (canonical(member.rehab)!==canonical(next.rehab)) {
+      setPrevious(null);
+      if (plan?.origin==='imported' && plan.sourceConfirmed) {
+        setPlan(editPlan(plan,draft=>{draft.sourceConfirmed=false;draft.sourceComparedWithOrders=false;}));
+        setMessage('재활 지시가 바뀌었습니다. 지시를 확인한 뒤 가져온 원문과 현재 회차를 다시 대조하세요.');
+      }
+    }
+    setMember(next); closeComparison(); setProfessionalChecked(false);
+  };
   const modifyBody = (next: BodyMeasurement | null) => { setBody(next); closeComparison(); setBodyRevision(v => v + 1); setProfessionalChecked(false); };
   const attempt = (action: () => void) => { setError(''); setMessage(''); try { action(); } catch (e) { setError(e instanceof Error ? e.message : '작업을 완료하지 못했습니다. 입력을 유지했으니 다시 시도하세요.'); } };
   function changePlan(update: (draft: Plan) => void) { if (plan) { setPlan(editPlan(plan, draft=>{
@@ -172,13 +182,17 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
         retained.set(item.snapshot.id, item);
       }
       const restoredFinals = [...retained.values()];
-      setMember(saved.member); setPlan(saved.plan); setBody(saved.body); setBodyRevision(saved.bodyRevision); setFinals(restoredFinals);
+      // Earlier drafts have no evidence of a comparison after the last order change.
+      // Reopen only the working copy. Never rewrite a historical approval.
+      const draft=saved.plan;
+      const reopen=draft?.origin==='imported' && saved.member.rehab && draft.sourceConfirmed && !draft.sourceComparedWithOrders;
+      setMember(saved.member); setPlan(reopen ? editPlan(draft,p=>{p.sourceConfirmed=false;}) : draft); setBody(saved.body); setBodyRevision(saved.bodyRevision); setFinals(restoredFinals);
       setReview(null); setProfessionalChecked(false); setAlternativeRequest(null); setAlternatives(null); setPrevious(null); setSelectedId(''); setNotices([]);
       setShownFinal(restoredFinals.at(-1)?.snapshot.id ?? null); setWorkspaceEpoch(v => v + 1);
       setMode(saved.setup.mode); setSource(saved.setup.source); setStartDate(saved.setup.startDate); setWeeks(saved.setup.weeks);
       setStep(saved.plan ? 'work' : 'setup'); setWorkPanel('plan'); setSetupPanel('member');
       setSavedText(canonical(saved));
-      setMessage('저장한 초안과 이전 확정본을 불러왔습니다. 현재 초안은 다시 검토한 뒤 확정하세요.');
+      setMessage(reopen?'이전 초안에 현재 재활 지시와의 대조 기록이 없습니다. 원문을 다시 대조하고 검토하세요.':'저장한 초안과 이전 확정본을 불러왔습니다. 현재 초안은 다시 검토한 뒤 확정하세요.');
     });
   }
   return <main className="studio">
@@ -197,7 +211,7 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
         <section id="setup-body" tabIndex={-1} data-active={setupPanel === 'body'} className="studio-panel setup-task body-panel"><h2>체성분 자료 <small>선택</small></h2><BodyInput key={workspaceEpoch} value={body} onChange={modifyBody} onDraftChange={setBodyDraftDirty} onInvalidate={() => { setBodyRevision(v => v + 1); setProfessionalChecked(false); }} /></section></div></div>
       {step === 'work' && <PanelNavigation kind="work" active={workPanel} onChange={next => movePanel('work', next)} items={[["member", "회원 정보"], ["plan", "계획·대안"], ["review", "검토·확정"]]} />}
       {plan && <div hidden={step !== 'work'} className="studio-workspace"><aside id="work-member" tabIndex={-1} data-active={workPanel === 'member'} className="member-sidebar work-task"><span className="eyebrow">CASE CONTEXT</span><h3>{goals[member.goal]}</h3><dl className="member-summary"><div><dt>가능 횟수</dt><dd>주 {member.daysPerWeek ?? '?'}회</dd></div><div><dt>회당 시간</dt><dd>{member.minutes ?? '?'}분</dd></div></dl><p className="muted">{member.inventory ? member.inventory.places.map(p=>p.name+' '+p.items.length+'종').join(' · ') : member.equipment.join(' · ') || '장비 확인 필요'}</p><details style={{ marginTop: 20 }}><summary>회원 정보 확인·수정</summary>{step === 'work' && <MemberEditor member={member} onChange={modifyMember} />}</details><details style={{ marginTop: 20 }}><summary>체성분 확인값 {body ? '있음' : '없음'}</summary>{body ? <p className="muted">{body.measuredOn} · {body.values.map(v => `${v.metric} ${v.value}${v.unit}`).join(', ')}. 기기: {body.device || '미확인'} · 측정 조건·다음 비교 참고: {body.conditions || '미확인 — 비교 전 확인 필요'}. 근력·통증·재활 단계 판단에는 사용하지 않습니다.</p> : <p className="muted">선택 입력 없이 계속 진행할 수 있습니다.</p>}<button onClick={() => { setStep('setup'); setSetupPanel('body'); }}>자료 확인·수정</button></details><p className="scope-note">정보나 계획을 바꾸면 다시 검토해야 합니다. 확정본은 당시 상태로 보존됩니다.</p></aside>
-        <div id="work-plan" tabIndex={-1} data-active={workPanel === 'plan'} className="work-task">{plan.origin === 'imported' && <section className="source-review" tabIndex={-1}><h3>이렇게 읽었어요</h3><pre>{plan.sourceText}</pre>{notices.map((text, i) => <p key={i} className="muted">{text}</p>)}<label className="check-line"><input type="checkbox" checked={plan.sourceConfirmed} onChange={e => changePlan(p => { p.sourceConfirmed = e.target.checked; })} />원문과 일정·항목·수치·단위를 대조하고 누락을 수정했습니다</label></section>}
+        <div id="work-plan" tabIndex={-1} data-active={workPanel === 'plan'} className="work-task">{plan.origin === 'imported' && <section className="source-review" tabIndex={-1}><h3>이렇게 읽었어요</h3><pre>{plan.sourceText}</pre>{notices.map((text, i) => <p key={i} className="muted">{text}</p>)}<label className="check-line"><input type="checkbox" checked={plan.sourceConfirmed} onChange={e => changePlan(p => { p.sourceConfirmed = e.target.checked; p.sourceComparedWithOrders = !!member.rehab && e.target.checked; })} />원문과 일정·항목·수치·단위{member.rehab?' 및 현재 재활 지시':''}를 대조하고 누락을 수정했습니다</label></section>}
           <PlanEditor key={`${plan.id}-${workspaceEpoch}`} plan={plan} member={member} rehab={member.rehab !== null || member.goal === 'rehab' || plan.goal === 'rehab'} selectedId={selectedId} focusTarget={focusTarget} onFocusHandled={() => setFocusTarget(null)} onSelect={id=>{ if(!id || id!==alternativeRequest?.sessionId) closeComparison(); setSelectedId(id); }} onEdit={changePlan} onAlternative={startAlternative} />
           {alternativeRequest && <section className="alternative-panel" tabIndex={-1} aria-label="대안 비교">
             <div className="section-top">
@@ -284,6 +298,7 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
           </section>}
           {previous && <button style={{ marginTop: 16 }} onClick={() => attempt(() => { const next = restorePlan(plan, previous); closeComparison(); setPrevious(null); setPlan(next); runReview(next); })}>대안 적용 전으로 되돌리고 재검토</button>}
         </div><aside id="work-review" tabIndex={-1} data-active={workPanel === 'review'} className="review-sidebar work-task"><span className="eyebrow">REVIEW & CONFIRM</span><h2>검토 의견</h2><span className={`review-status ${current ? 'current' : ''}`}>{current ? '현재 버전 검토 완료' : review ? '평가 갱신 필요 · 이전 결과' : '초안 · 검토 전'}</span><button className="primary" onClick={() => attempt(() => runReview())}>현재 계획 재검토</button><p className="muted">명시 조건과 실행 정보 검사입니다. 추천 품질·임상 안전성의 합격 판정이 아닙니다.</p>
+          <RehabChanges finals={finals} plan={plan} member={member}/>
           {review && <><p className="muted">{review.policyVersion} · {new Date(review.reviewedAt).toLocaleString('ko-KR')}</p>
             <ReviewFindings findings={review.findings} plan={plan} onNavigate={navigateFinding} /></>}
           <div className="confirmation-form"><h3>전문가 확정</h3><Field label="계획 확인자" value={confirmedBy} onChange={setConfirmedBy} /><label className="check-line"><input type="checkbox" checked={professionalChecked} onChange={e => setProfessionalChecked(e.target.checked)} />실행량·제한·부하 결정 방법과 다음 확인 시점을 검토했습니다</label><button className="primary" style={{ marginTop: 15 }} disabled={!current || blockers.length > 0 || !professionalChecked || !confirmedBy.trim()} onClick={finish}>회원용 계획 확정</button><p className="muted">{!current ? '현재 버전의 검토가 필요합니다.' : blockers.length ? `해결할 필수 항목 ${blockers.length}개가 남았습니다.` : '전문가 확인 후 당시 계획을 별도 확정본으로 보존합니다.'}</p></div>

@@ -100,3 +100,12 @@ test('재활 상한 · 요청한 단축은 담당자 하한과 회원 상한을 
   m.rehab!.allowed[0]={...walk,minMinutes:6};
   expect(proposeAlternatives(m,p,{...request,targetMinutes:6})).toEqual([]);
 });
+
+test('재활 지시 변경 · 주당 지시를 다 채운 경우 회원 가능 횟수까지 추가하도록 유도하지 않는다',()=>{
+  const m=member([walk],{});
+  m.daysPerWeek=4;
+  const plan=generatePlan(m,start,2);
+  expect(reviewPlan(m,plan).findings.some(f=>f.detail.includes('가능한 횟수보다 적게'))).toBe(false);
+  plan.sessions.shift();
+  expect(reviewPlan(m,plan).findings.some(f=>f.blocking && f.title.includes('지시 횟수 불일치'))).toBe(true);
+});

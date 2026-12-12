@@ -165,7 +165,7 @@ const session = object({ circuit:optional(structuredField(isCircuit)), placeId: 
 const plan = object({
   id: short, revision: counter, startDate: short, weeks: number, timezone: short, goal,
   sessions: array(session, 1000), checkpoint: short, progression: text, sourceText: text,
-  sourceConfirmed: boolean, origin: enumeration("generated", "imported", "manual"),
+  sourceComparedWithOrders: optional(boolean), sourceConfirmed: boolean, origin: enumeration("generated", "imported", "manual"),
 });
 const exerciseFields = Object.keys(EXERCISE_FIELD_LABELS);
 const finding = object({
