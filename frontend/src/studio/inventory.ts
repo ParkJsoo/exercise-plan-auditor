@@ -1,3 +1,4 @@
+import { communityTool } from './communityTools';
 import { everyday, supportFor } from './everyday';
 import { createEntryId } from './entryId';
 import { differentSettings, missingSettings, settingsFor, setupLabel, unresolved, type ToolSettings } from './tools';
@@ -17,7 +18,7 @@ type Check = 'unknown'|'yes'|'no';
 export type Allocation = { other?: Requirement; conditions?: {cardId:string; checks:Check[]; grip?:string}; primary?: Requirement; support?: Requirement };
 export type StockIssue = { status: 'unknown' | 'conflict'; message: string; target?: 'other'|'conditions'|'grip'|'allocation'|'support'|'quantity'|'supportQuantity' };
 type Window = { date: string; until?: string };
-export const perUnit = (name: string) => ['덤벨', '케틀벨', '물병'].includes(name);
+export const perUnit = (name: string) => ['덤벨', '케틀벨', '물병', '발목 중량 커프', '손목 중량 커프'].includes(name);
 export function stock(equipment: string, tools?: ToolSettings): Stock {
   return { id: createEntryId(), equipment, tools: settingsFor(equipment, tools), count: null, access: 'available' };
 }
@@ -155,10 +156,11 @@ export function stockIssues(place: Place, period: Window, equipment: string, use
 // Only an unambiguous available row or an explicit preference may seed a draft.
 export function pickStock(place: Place, period: Window, name: string, prescribed?: ToolSettings, cardId = '') {
   const rows = place.items.filter(item => item.equipment === name);
-  const preferred = !prescribed && rows.some(item=>item.preferred);
+  const preferred = !communityTool(name) && !prescribed && rows.some(item=>item.preferred);
   const matches = rows.filter(item => (!preferred || item.preferred) &&
     (!prescribed || !differentSettings(name, prescribed, item.tools).length) && !availability(item, period, cardId).length);
   if (matches.length === 1) return matches[0];
+  if (communityTool(name)) return undefined;
   const chosen = matches.filter(i => i.preferred);
   return chosen.length === 1 ? chosen[0] : undefined;
 }

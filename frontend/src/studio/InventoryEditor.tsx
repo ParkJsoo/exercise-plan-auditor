@@ -1,3 +1,4 @@
+import { communityTool, communityTools, matchesTool } from './communityTools';
 import { sides, type SideDose } from './sideDose';
 import { directed } from './rehabOrders';
 import { everyday, supportFor } from './everyday';
@@ -11,8 +12,17 @@ const accessLabels: Record<Stock['access'], string> = {
   available:'직접 사용 가능', unknown:'사용 여부 미확인', pending:'대여 · 수령 미확인', received:'대여 · 수령 완료', absent:'대여 · 미수령',
 };
 const amount = (s: string) => s === '' ? null : Number(s);
-const extras = ['케틀벨','물병','평밴드','벤치','의자 등받이','난간','벽','미니 루프','튜빙 밴드','짐볼','미니짐볼','폼롤러','필라테스 링','수건','탁자','운동봉','치료용 퍼티','밸런스 패드','그립 보조장갑'];
-const describe = (i: Stock) => [i.equipment, spec(i), i.count != null && i.count + '개 보유', loan(i) && (i.end || '기한 미확인')].filter(Boolean).join(' · ');
+const extras = ['케틀벨','물병','평밴드','벤치','의자 등받이','난간','벽','미니 루프','튜빙 밴드','짐볼','수건','탁자','운동봉','치료용 퍼티','그립 보조장갑',...Object.keys(communityTools)];
+function ToolNote({name}:{name:string}) {
+  const tool=communityTool(name);
+  if (!tool) return null;
+  return <div className="tool-note">
+    <strong>{name} · {tool.english}</strong>
+    <p>{tool.note}</p>
+    <small>장비 등록 전용 · 자동 초안 제외</small>
+  </div>;
+}
+const describe = (i: Stock) => [i.equipment, spec(i), i.count != null && i.count + '개', loan(i) && ((i.start || '시작일 미확인')+' ~ '+(i.end || '기한 미확인'))].filter(Boolean).join(' · ');
 
 export function PlaceSelect({ book, value, label, onChange }: {
   book: Inventory; value?: string; label: string; onChange: (id: string) => void;
@@ -32,6 +42,11 @@ export function InventoryEditor({book, names, frequency, onChange}:{
   const [kind,setKind] = useState('');
   const [custom,setCustom] = useState('');
   const [expanded,setExpanded] = useState('');
+  const [query,setQuery] = useState('');
+  const matches=(name:string)=> !query.trim() || matchesTool(name,query);
+  const basic=names.filter(matches), extra=extras.filter(matches);
+  const clearPicker=()=>{setKind(''); setCustom(''); setQuery('');};
+  const switchPlace=(id:string)=>{setEditing(id); clearPicker(); setExpanded('');};
   const place = placeAt(book, editing) ?? book.places[0];
   const problem = placeIssue(book,place);
   const change = (patch:Partial<Place>) => onChange({...book,places:book.places.map(p => p.id === place.id ? {...p,...patch} : p)});
@@ -40,36 +55,38 @@ export function InventoryEditor({book, names, frequency, onChange}:{
   const add = (name: string) => {
     if (!name || name === '맨몸') return;
     const row = stock(name);
+    if (communityTool(name)) row.access='unknown';
     change({items:[...place.items,row]});
-    setExpanded(row.id); setKind(''); setCustom('');
+    setExpanded(row.id); clearPicker();
   };
   return <div className="equipment-editor inventory">
     <h4>장소별 장비</h4>
     <p>운동할 장소마다 실제 쓸 수 있는 규격을 등록하세요. 장소명과 규격은 회원에게 보입니다.</p>
     <div className="inventory-tabs">{book.places.map((p,i) =>
-      <button key={p.id} type="button" aria-pressed={place.id === p.id} onClick={() => setEditing(p.id)}>
+      <button key={p.id} type="button" aria-pressed={place.id === p.id} onClick={() => {if (place.id!==p.id) switchPlace(p.id);}}>
         {p.name || '장소 ' + (i+1)} · {p.items.length}
       </button>)}
       <button type="button" disabled={book.places.length>=30} onClick={() => {
         const entry = {id:createEntryId(), name:'장소 ' + (book.places.length+1), items:[], complete:false};
-        onChange({...book,places:[...book.places,entry]}); setEditing(entry.id); setKind(''); setCustom('');
+        onChange({...book,places:[...book.places,entry]}); switchPlace(entry.id);
       }}>+ 장소 추가</button>
     </div>
     <Field label="운동 장소 이름" value={place.name} onChange={name=>change({name})} />
     {problem && <p role="alert">{problem.message}</p>}
     {place !== book.places[0] && <button type="button" className="danger-quiet" onClick={()=>{
       if (!window.confirm('이 장소와 등록 장비를 목록에서 지울까요? 새 계획의 주간 장소는 기본 장소로 돌아갑니다. 기존 회차와 행동은 다시 확인해야 합니다.')) return;
-      onChange({...book,weekly:book.weekly.map(id=>id===place.id ? book.places[0].id : id),places:book.places.filter(p=>p.id!==place.id)}); setEditing('');
+      onChange({...book,weekly:book.weekly.map(id=>id===place.id ? book.places[0].id : id),places:book.places.filter(p=>p.id!==place.id)}); switchPlace('');
     }}>이 장소 삭제</button>}
     <p>맨몸 운동은 별도 등록할 필요가 없습니다. 여러 규격 중 자동 초안에 쓰려면 하나를 지정하세요.</p>
     {place.items.map((item,index) => {
       const changeItem = (patch:Partial<Stock>) => patchItem(item,patch);
       return <div className="inventory-row" key={item.id}>
         <button type="button" aria-expanded={expanded===item.id} onClick={()=>setExpanded(expanded===item.id ? '' : item.id)}>
-          <span>{index+1}. {describe(item)}<small>{accessLabels[item.access]}{item.preferred && ' · 초안 지정'}</small></span>
+          <span>{index+1}. {describe(item)}<small>{accessLabels[item.access]}{item.preferred && !communityTool(item.equipment) && ' · 초안 지정'}</small></span>
           <span>{expanded===item.id ? '접기':'편집'}</span>
         </button>
         {expanded===item.id && <div className="inventory-body">
+          <ToolNote name={item.equipment}/>
           <ToolFields equipment={item.equipment} tools={item.tools} onChange={tools=>changeItem({tools})} />
           {item.equipment==='물병' && <p>내용물을 포함한 한 병의 실제 무게를 입력하세요. 같은 무게끼리 등록하며 용량(mL)은 환산하지 않습니다.</p>}
           {perUnit(item.equipment) && <Field label="개당 무게 (kg)" type="number" step="any" value={item.kg ?? null} onChange={v=>changeItem({kg:amount(v)})} />}
@@ -82,7 +99,7 @@ export function InventoryEditor({book, names, frequency, onChange}:{
             <Field label="사용 시작일" type="date" value={item.start ?? ''} onChange={start=>changeItem({start})} />
             <Field label="마지막 사용 가능일" type="date" value={item.end ?? ''} onChange={end=>changeItem({end})} />
           </div>}
-          <label className="check-line"><input type="checkbox" checked={!!item.preferred} onChange={e=>changeItem({preferred:e.target.checked})}/>일반 초안에서 이 규격 사용</label>
+          {!communityTool(item.equipment) && <label className="check-line"><input type="checkbox" checked={!!item.preferred} onChange={e=>changeItem({preferred:e.target.checked})}/>일반 초안에서 이 규격 사용</label>}
           <div className="button-row">
             <button type="button" onClick={()=>setExpanded('')}>입력 마침</button>
             <button type="button" disabled={place.items.length>=200} onClick={()=>add(item.equipment)}>다른 규격 추가</button>
@@ -94,15 +111,26 @@ export function InventoryEditor({book, names, frequency, onChange}:{
         </div>}
       </div>;
     })}
-    <div className="inventory-add">
+    <div className="tool-picker">
+      <label className="studio-field"><span>장비 검색 · 한글 또는 영어</span>
+        <input type="search" placeholder="예) 폼롤러, yoga ring" value={query}
+          onChange={e=>{setQuery(e.target.value);setKind('');setCustom('');}}/>
+      </label>
+      {query.trim() && <div className="tool-results">
+        <span role="status">{basic.length+extra.length ? '검색 결과 '+(basic.length+extra.length)+'개' : '일치하는 장비가 없습니다. 직접 입력할 수 있습니다.'}</span>
+        {[...basic,...extra].map(name=><button type="button" key={name} aria-pressed={kind===name} onClick={()=>setKind(name)}>{name}</button>)}
+      </div>}
+      <ToolNote name={kind==='_'?custom.trim():kind}/>
+      <div className="inventory-add">
       <label className="studio-field"><span>등록할 장비</span><select aria-label="등록할 장비" value={kind} onChange={e=>setKind(e.target.value)}>
         <option value="">장비 선택…</option>
-        <optgroup label="기본 장비">{names.map(n=><option key={n}>{n}</option>)}</optgroup>
-        <optgroup label="추가 장비 · 직접 구성">{extras.map(n=><option key={n}>{n}</option>)}</optgroup>
+        <optgroup label="기본 장비">{basic.map(n=><option key={n}>{n}</option>)}</optgroup>
+        <optgroup label="추가 장비 · 직접 구성">{extra.map(n=><option key={n}>{n}</option>)}</optgroup>
         <option value="_">직접 입력</option>
       </select></label>
       {kind==='_' && <Field label="장비 이름" value={custom} onChange={setCustom} />}
       <button type="button" disabled={place.items.length>=200 || !kind || (kind==='_' && (!custom.trim() || custom.trim()==='맨몸'))} onClick={()=>add(kind==='_' ? custom.trim() : kind)}>+ 장비 등록</button>
+      </div>
     </div>
     <label className="check-line"><input type="checkbox" checked={place.complete} onChange={e=>change({complete:e.target.checked})} />이 장소의 장비 목록 확인 완료</label>
     <p>확인 전에는 빠진 장비를 미확인으로, 확인 후에는 사용 불가로 봅니다.</p>

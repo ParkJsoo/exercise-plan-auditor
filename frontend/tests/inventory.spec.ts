@@ -56,3 +56,25 @@ test('부분 입력에서 확인된 기한 충돌은 남기고 빠진 중량을 
   item.tools={};
   expect(stockIssues(gym(item),period,item.equipment,{primary:use}).every(x=>x.status==='unknown')).toBeTruthy();
 });
+
+test('지역 장비 · 한영 검색은 다른 도구를 같은 규격으로 간주하지 않는다',async()=>{
+  const {communityTools,matchesTool}=await import('../src/studio/communityTools');
+  const find=(q:string)=>Object.keys(communityTools).filter(n=>matchesTool(n,q));
+  for(const [name,tool] of Object.entries(communityTools)) {
+    expect(find(tool.english)).toContain(name);
+    expect(find(name)).toContain(name);
+  }
+  expect(find('  Yoga-Ring ')).toEqual(['요가링']);
+  expect(find('매직 서클')).toEqual(['필라테스 링']);
+  expect(find('MINI_ball')).toEqual(['미니짐볼']);
+  expect(find('중량 커프')).toHaveLength(2);
+  const ankle={...stock('발목 중량 커프'),count:1,kg:0.5};
+  expect(pickStock(gym(ankle),period,'손목 중량 커프')).toBeUndefined();
+  expect(availability({...ankle,kg:null},period)[0].status).toBe('unknown');
+  const roller:Stock={...stock('폼롤러'),access:'received',start:'2026-12-01',end:period.date};
+  const legacy={...roller,preferred:true};
+  expect(pickStock(gym(legacy,{...stock('폼롤러'),detail:'별도 규격'}),period,'폼롤러')).toBeUndefined();
+  expect(legacy.preferred).toBe(true);
+  expect(availability(roller,period)).toEqual([]);
+  expect(availability(roller,{...period,until:'2026-12-13'})[0].status).toBe('conflict');
+});

@@ -513,3 +513,33 @@ for(const width of [1440,390,768]) test(width+'px R1 화면 · 지시 대조·�
   await (await file).saveAs(info.outputPath('r1.pdf'));
   await checkPrintSource(page,info.outputPath('r1.pdf'));
 });
+
+for(const width of [390,768]) test(width+'px 지역 장비 · 검색한 대여품을 선택하고 다른 장소와 구분한다',async({page},info)=>{
+  await page.setViewportSize({width,height:900});
+  await member(page,'new');await panel(page,'setup','회원 정보');
+  const f=(name:string)=>page.getByLabel(name,{exact:true});
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  await click('장소별 장비 관리 시작');
+  const search=f('장비 검색 · 한글 또는 영어');
+  await search.fill('magic circle');await click('필라테스 링');
+  await expect(f('등록할 장비')).toHaveValue('필라테스 링');
+  await search.fill('no tool');
+  await expect(page.locator('.tool-results')).toContainText('일치하는 장비가 없습니다');
+  await expect(page.getByRole('button',{name:'+ 장비 등록'})).toBeDisabled();
+  await search.fill('요가 링');await click('요가링');
+  await expect(page.locator('.tool-note')).toContainText('Yoga ring');
+  await noOverflow(page);await page.locator('.tool-picker').screenshot({path:info.outputPath('search.png')});
+  await click('+ 장비 등록');
+  await expect(f('이용 상태')).toHaveValue('unknown');
+  await f('이용 상태').selectOption('pending');
+  await f('사용 시작일').fill('2026-12-19');await f('마지막 사용 가능일').fill('2026-12-30');
+  await click('입력 마침');
+  await expect(page.locator('.inventory-row').last()).toContainText('수령 미확인');
+  await search.fill('ankle');await click('발목 중량 커프');await click('+ 장소 추가');
+  await expect(f('등록할 장비')).toHaveValue('');
+  await expect(page.locator('.inventory-row')).toHaveCount(0);
+  await page.getByRole('button',{name:/기본 장소 ·/}).click();
+  await page.getByRole('button',{name:/2\. 요가링/}).click();
+  await expect(f('마지막 사용 가능일')).toHaveValue('2026-12-30');
+  await noOverflow(page);
+});
