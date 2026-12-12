@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { PDFDocument, PageSizes } from 'pdf-lib';
 import { projectVisit, projectPlan } from '../src/studio/handoutDocument';
+import { sessionConditions } from '../src/studio/pdfSession';
+import { dayName } from '../src/studio/pdfPlan';
 import { guideDose } from '../src/studio/pdfGuide';
 import { renderHandout } from '../src/studio/handoutRender';
 import { blankMember, finalizePlan, generatePlan, reviewPlan, type Fact } from '../src/studio/model';
@@ -55,7 +57,7 @@ test('여러 주 계획의 각 회차는 실제 날짜·실행량·강도·휴�
 });
 
 test('중단된 생성과 미지원 글리프는 불완전한 PDF를 전달하지 않는다', async () => {
-  const h={title:'한글',meta:'1판',sections:[{title:'예시',lines:['🧬']}]};
+  const h=projectVisit({draft:{...newVisit(date),summary:'🧬'},kind:'explanation',selected:[],held:[],body:null},1);
   const controller=new AbortController(); controller.abort();
   await expect(renderHandout(h,await font(),controller.signal)).rejects.toThrow();
   await expect(renderHandout(h,await font())).rejects.toThrow('지원하지 않는 문자');
@@ -89,4 +91,26 @@ test('상한과 별도 소요 시간을 운동 실행량으로 바꿔 표시하�
     expect(guideDose({amount,minutes:8})).toMatchObject({timed:false,dose:amount,minutes:'8분'});
   }
   expect(guideDose({amount:'총 8분 이내 (휴식 포함)',minutes:8})).toMatchObject({timed:true,limit:true});
+});
+
+test('다른 회차와 운동의 예외는 묶지 않고 계속 쪽에도 방법과 회차를 보존한다',async({},info)=>{
+  const m=member(), p=generatePlan(m,'2026-12-30',1);
+  const exercises=p.sessions[0].exercises;
+  exercises[0].purpose='정리';
+  exercises[1].load='이 운동만 별도로 현장 확인';
+  exercises[2].adjustment='이 운동의 별도 중단 조건';
+  exercises[2].instructions='동작 방법을 다시 확인합니다. '.repeat(180)+'마지막 확인 문장';
+  const h=projectPlan(finalizePlan(m,p,reviewPlan(m,p),'합성 확인자'),null,1);
+  const rows=h.plan!.sessions[0].rows;
+  const {common,local}=sessionConditions(rows);
+  expect(dayName(h.plan!.start)).toBe('수');
+  expect(dayName(h.plan!.sessions[1].date)).toBe('토');
+  expect(local[1]).toEqual(new Set(['load']));
+  expect(local[2]).toEqual(new Set(['adjustment']));
+  expect(common.map(c=>c.scope)).toEqual(['1·3·4·5·6번 운동','1·2·4·5·6번 운동']);
+  expect(rows[0].rest).toBe('0초');
+  expect(rows[0].phase).toBe('정리');
+  const bytes=await renderHandout(h,await font());
+  expect((await pdfDoc(bytes)).getPageCount()).toBeGreaterThan(3);
+  await writeFile(info.outputPath('different.pdf'),bytes);
 });

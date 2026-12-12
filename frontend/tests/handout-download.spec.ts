@@ -24,7 +24,7 @@ async function confirmFact(page: Page, label: string, value?: string) {
   await field(page, `확인일 · ${label}`).fill('2026-12-12');
 }
 
-async function downloadSample(page: Page, fileName: string, minimumPages: number) {
+async function downloadSample(page: Page, fileName: string, expectedPages: number) {
   const ready = page.waitForEvent('download');
   await button(page, 'PDF 파일 받기').click();
   const download = await ready;
@@ -34,9 +34,11 @@ async function downloadSample(page: Page, fileName: string, minimumPages: number
   await download.saveAs(path);
   expect(await download.failure()).toBeNull();
   const pdf = await PDFDocument.load(await readFile(path));
-  expect(pdf.getPageCount()).toBeGreaterThanOrEqual(minimumPages);
-  if (minimumPages === 1) expect(pdf.getPageCount()).toBe(1);
   await expect(page.locator('html')).toHaveAttribute('data-print-calls', '0');
+  expect(pdf.getPageCount()).toBe(expectedPages);
+  await page.pdf({path:fileURLToPath(new URL('../../.cache/print-'+expectedPages+'.pdf',import.meta.url)),format:'A4',preferCSSPageSize:true});
+  await button(page,'인쇄').click();
+  await expect(page.locator('html')).toHaveAttribute('data-print-calls', '1');
 }
 
 async function finalizeVisit(page: Page) {
@@ -140,5 +142,5 @@ test('2주 근력 계획을 수정·확정하고 첫 판의 다회차 실행계�
   await finalizePlan(page);
   await page.locator('.saved-versions button').filter({ hasText: '확정본 1 ·' }).click();
   expect(await output.innerText()).toBe(first);
-  await downloadSample(page, '합성_기간계획_2주_기초근력_운동계획.pdf', 2);
+  await downloadSample(page, '합성_기간계획_2주_기초근력_운동계획.pdf', 5);
 });

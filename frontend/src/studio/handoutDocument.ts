@@ -9,7 +9,16 @@ export type Guide = {
   date: string; actions: GuideAction[]; summary: string; question: string; facts?: string;
   next: string; held: string[]; measurement?: MeasurementTable;
 };
-export type Handout = { guide?: Guide; title: string; meta: string; edition?: string; sections: HandoutSection[] };
+export type ExerciseRow = {
+  name:string; phase:string; dose:string; rest:string; equipment:string; intensity:string;
+  purpose:string; instructions:string; load:string; adjustment:string;
+};
+export type SessionSheet = { date:string; title:string; minutes:number; rows:ExerciseRow[] };
+export type PlanBook = {
+  start:string; weeks:number; timezone:string; checkpoint:string; progression:string;
+  limits:HandoutSection[]; measurement?:MeasurementTable; sessions:SessionSheet[];
+};
+export type Handout = { plan?: PlanBook; guide?: Guide; title: string; meta: string; edition?: string; sections: HandoutSection[] };
 const metricLabels: Record<string, string> = { height: '키', weight: '체중', skeletalMuscle: '골격근량', fatMass: '체지방량', fatPercent: '체지방률' };
 const dateTime = (stamp: string) => new Date(stamp).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', hour12: false }) + ' (한국시간)';
 function measurementTable(body: BodyMeasurement): MeasurementTable {
@@ -71,15 +80,24 @@ export function projectPlan(snapshot: FinalizedPlan, body: BodyMeasurement | nul
   if (r && r.status === 'confirmed') sections.push({ title: '확인된 재활 범위', lines: [
     `프로토콜 ${r.protocol} · ${r.version} · 단계: ${r.stage}`, '허용 범위·제한: ' + r.restrictions, '진행·보류 기준: ' + r.progression,
     ...(r.maxSessionsPerWeek != null ? [`주당 최대 ${r.maxSessionsPerWeek}회`] : []), `출처: ${r.source} · 확인자: ${r.confirmedBy} · ${r.confirmedAt}`] });
+  const plan:PlanBook={start:p.startDate,weeks:p.weeks,timezone:p.timezone,checkpoint:p.checkpoint,
+    progression:p.progression,limits:sections.slice(3),measurement:body?measurementTable(body):undefined,sessions:[]};
   if (body) sections.push({ title: '선택한 측정 참고', lines: measured(body) });
   for (const [index, s] of sessions.entries()) {
+    const rows:ExerciseRow[]=[];
+    plan.sessions.push({title:s.title,date:s.date,minutes:Math.ceil(sessionMinutes(s)),rows});
     sections.push({ title: `${index + 1}회차 · ${s.date} · ${s.title}`, role: 'session', newPage: true, pageLabel: `${index + 1}회차 · ${s.date}`,
       lines: [`예상 약 ${Math.ceil(sessionMinutes(s))}분 · 반복당 3초, 세트 사이 휴식, 운동 간 전환 30초를 사용한 추정입니다.`] });
     for (const [order,e] of s.exercises.entries()) {
       const dose = e.kind === 'resistance' ? `${e.sets ?? '미확인'}세트 × ${e.reps ?? '미확인'}회` : `${e.minutes ?? '미확인'}분`;
+      const purpose=e.purpose.trim();
+      const phase=['준비','본운동','정리'].includes(purpose) ? purpose :
+        e.cardId==='warm-up' ? '준비' : e.cardId==='cool-down' ? '정리' : '본운동';
+      rows.push({phase,name:e.name,dose,rest:e.restSeconds==null?'미확인':e.restSeconds+'초',equipment:e.equipment,
+        intensity:e.intensity,purpose:e.purpose,instructions:e.instructions,load:e.load,adjustment:e.adjustment});
       sections.push({ title: `${order + 1}. ${e.name}`, role: 'exercise', lines: [`실행량: ${dose} · 휴식: ${e.restSeconds ?? '미확인'}초 · 장비: ${e.equipment}`,
         '목적: ' + e.purpose, '강도: ' + e.intensity, '방법: ' + e.instructions, '부하 결정: ' + e.load, '조절·중단: ' + e.adjustment] });
     }
   }
-  return { edition: `기간 계획서 ${version}판`, title: GOAL_LABELS[p.goal] + ' 운동계획', meta: `전문가 확정 · 확인자 ${snapshot.confirmedBy} · 확정 ${dateTime(snapshot.confirmedAt)} · 계획서 ${version}판 · 계획 v${p.revision}`, sections };
+  return { plan, edition: `기간 계획서 ${version}판`, title: GOAL_LABELS[p.goal] + ' 운동계획', meta: `전문가 확정 · 확인자 ${snapshot.confirmedBy} · 확정 ${dateTime(snapshot.confirmedAt)} · 계획서 ${version}판 · 계획 v${p.revision}`, sections };
 }

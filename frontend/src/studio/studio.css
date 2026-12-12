@@ -63,4 +63,4 @@
 .handout-section { margin:20px 0; overflow-wrap:anywhere; }
 .handout-section h2 { font-size:18px; margin:0 0 8px; }
 .handout-section p { white-space:pre-wrap; margin:5px 0; }
-@media print { .handout-break { break-before:page; } .handout-section h2 { break-after:avoid; } .handout-section p { orphans:2; widows:2; } }
+@media print { .member-output .output-exercise { break-inside:avoid; } .handout-break { break-before:page; } .handout-section h2 { break-after:avoid; } .handout-section p { orphans:2; widows:2; } }
