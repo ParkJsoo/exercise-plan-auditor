@@ -1,5 +1,5 @@
 /** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
-export const POLICY_VERSION = "studio-2026-12-12.2";
+export const POLICY_VERSION = "studio-2026-12-12.3";
 export type FactStatus = "confirmed" | "unknown" | "not_applicable" | "conflict";
 export type Fact = { status: FactStatus; value: string; source: string; confirmedAt: string };
 export type Goal = "fitness" | "body_composition" | "strength" | "hypertrophy" | "rehab";
@@ -44,6 +44,7 @@ export type AlternativeObjective = "replace_exercise" | "shorten_session" | "res
 export type AlternativeRequest = {
   scope: "exercise" | "session" | "week"; sessionId?: string; exerciseId?: string; week?: number;
   reason: string; goal: string; objective?: AlternativeObjective; targetMinutes?: number;
+  targetEquipment?: string; targetFirstDate?: string; minAerobicMinutes?: number;
 };
 export type Alternative = {
   id: string; baseKey: string; scope: AlternativeRequest["scope"]; title: string; reason: string;
@@ -110,7 +111,6 @@ export function makeExercise(cardId = "squat"): Exercise {
 function equipmentAvailable(member: Member, equipment: string): boolean {
   return equipment === "맨몸" || member.equipment.includes(equipment);
 }
-function available(member: Member, card: Card): boolean { return equipmentAvailable(member, card.equipment); }
 function allowedExercise(allowed: AllowedExercise): Exercise {
   const exercise = makeExercise(allowed.exerciseId);
   return { ...exercise, name: allowed.name || exercise.name, purpose: allowed.purpose || exercise.purpose, kind: allowed.kind || exercise.kind,
@@ -142,10 +142,12 @@ function exerciseMinutes(exercise: Exercise): number {
   return active + rest;
 }
 export function sessionMinutes(session: Session): number {
-  return session.exercises.reduce((total, exercise, index) => {
+  const estimate = session.exercises.reduce((total, exercise, index) => {
     const { active, rest } = exerciseTiming(exercise);
     return total + active + rest + (index ? 0.5 : 0);
   }, 0);
+  // Clear calculation noise so an exact whole minute never displays as the next minute.
+  return Math.round(estimate * 1e9) / 1e9;
 }
 export function totals(sessions: Session[]): { sessions: number; minutes: number; sets: number; aerobicMinutes: number } {
   return { sessions: sessions.length, minutes: sessions.reduce((sum, session) => sum + sessionMinutes(session), 0),
@@ -216,6 +218,11 @@ export function reviewIsCurrent(review: Review | null, member: Member, plan: Pla
 }
 function finitePositive(value: number | null | undefined): value is number { return typeof value === "number" && Number.isFinite(value) && value > 0; }
 function wholePositive(value: number | null | undefined): value is number { return finitePositive(value) && Number.isInteger(value); }
+export function sessionTimingReady(session: Session): boolean {
+  return session.exercises.length > 0 && session.exercises.every(exercise =>
+    exercise.restSeconds !== null && Number.isFinite(exercise.restSeconds) && exercise.restSeconds >= 0 &&
+    (exercise.kind === "resistance" ? wholePositive(exercise.sets) && wholePositive(exercise.reps) : finitePositive(exercise.minutes)));
+}
 function factReady(fact: Fact, allowNA = false): boolean {
   return (fact.status === "confirmed" || (allowNA && fact.status === "not_applicable")) && !!fact.source.trim() && validDate(fact.confirmedAt) && (allowNA && fact.status === "not_applicable" || !!fact.value.trim());
 }
@@ -282,7 +289,7 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
     if (sessionIds.has(session.id)) add("conflict", true, "세션 식별자 중복", "중복 세션을 다시 추가하세요.", loc); sessionIds.add(session.id);
     if (!validDate(session.date) || !validDate(plan.startDate) || daysBetween(plan.startDate, session.date) < 0 || daysBetween(plan.startDate, session.date) >= plan.weeks * 7) add("conflict", true, "일정이 계획 기간 밖", "세션 날짜를 계획 시작일부터 기간 마지막 날 사이로 옮기세요.", loc);
     if (!session.exercises.length) add("unknown", true, "빈 세션", "운동을 추가하거나 휴식일이면 세션을 삭제하세요.", loc);
-    if (finitePositive(member.minutes) && sessionMinutes(session) > member.minutes) add("conflict", true, "회당 시간 제한 초과", `휴식·전환 포함 약 ${sessionMinutes(session).toFixed(1)}분 / 확인한 상한 ${member.minutes}분. 반복당 3초, 운동 간 전환 30초의 추정입니다.`, loc);
+    if (finitePositive(member.minutes) && sessionTimingReady(session) && sessionMinutes(session) > member.minutes) add("conflict", true, "회당 시간 제한 초과", `휴식·전환 포함 약 ${sessionMinutes(session).toFixed(1)}분 / 확인한 상한 ${member.minutes}분. 반복당 3초, 운동 간 전환 30초의 추정입니다.`, loc);
     const names = new Set<string>();
     for (const ex of session.exercises) {
       const exLoc = { ...loc, exerciseId: ex.id };
@@ -316,6 +323,10 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
     if (sessions.length === 0) add("option", false, `${week + 1}주는 휴식 주`, "전체 기간 중 세션이 없는 구간입니다. 의도한 휴식 주인지 확인하세요.");
     if (sessions.length && sessions.length < (member.daysPerWeek ?? 0)) add("option", false, `${week + 1}주 활동 횟수 확인`, "가능한 횟수보다 적게 구성했습니다. 목표와 지속 가능성을 검토하세요.");
   }
+  if (!rehab && plan.origin === "generated" && (plan.goal === "strength" || plan.goal === "hypertrophy") &&
+    plan.sessions.length > 0 && !plan.sessions.some(session => session.exercises.some(exercise => exercise.purpose === "상체 당기기"))) {
+    add("option", false, "상체 당기기는 현재 초안에 없음", "이 계획에 해당 움직임이 필요한지 확인하세요. 추가한다면 사용 가능한 장비, 동작과 남은 시간을 먼저 확인하세요.");
+  }
   if (member.goal === "body_composition") add("option", false, "체성분 재확인", "확인된 측정일·조건이 있는 수치만 비교합니다. 체성분만으로 부하·통증 원인·기능·재활 단계를 정하지 않습니다.");
   if (!findings.some((finding) => finding.blocking)) add("clear", false, "확인한 명시 조건에서 충돌 없음", "계산·일정·실행 항목·입력 제한을 검사했습니다. 추천 품질·개별 적합성·임상 안전성 검증이 아닙니다.");
   return { key: reviewKey(member, plan, bodyRevision), policyVersion: POLICY_VERSION, reviewedAt: new Date().toISOString(), findings };
@@ -330,8 +341,14 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
   if (!request.reason.trim() || !request.goal.trim()) return [];
   const expectedObjective: Record<AlternativeRequest["scope"], AlternativeObjective> = { exercise: "replace_exercise", session: "shorten_session", week: "reschedule_week" };
   const objective = request.objective ?? expectedObjective[request.scope];
-  if (objective !== expectedObjective[request.scope] || (request.targetMinutes !== undefined &&
-    (objective !== "shorten_session" || !finitePositive(request.targetMinutes)))) return [];
+  if (objective !== expectedObjective[request.scope]) return [];
+  const { targetEquipment, targetFirstDate, minAerobicMinutes, targetMinutes: requestedMinutes } = request;
+  if (requestedMinutes !== undefined && (objective !== "shorten_session" || !finitePositive(requestedMinutes))) return [];
+  if (minAerobicMinutes !== undefined && (objective !== "shorten_session" || !finitePositive(minAerobicMinutes))) return [];
+  if (targetEquipment !== undefined && (objective !== "replace_exercise" || !equipmentAvailable(member, targetEquipment))) return [];
+  if (targetFirstDate !== undefined && (objective !== "reschedule_week" || !validDate(targetFirstDate))) return [];
+  const restricted = member.rehab !== null || member.goal === "rehab";
+  if (restricted && (!member.rehab || rehabIssues(member.rehab).length)) return [];
   const proposals: Alternative[] = [];
   const baseKey = reviewKey(member, plan, bodyRevision);
   const push = (title: string, changed: string, tradeoff: string, candidate: Plan) => {
@@ -341,63 +358,88 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
     const conflicts = reviewPlan(member, candidate, bodyRevision).findings.filter((finding) => finding.status === "conflict");
     if (conflicts.some((finding) => !before.has(signature(finding)))) return;
     if (conflicts.length) tradeoff += ` 대상 밖 기존 충돌 ${conflicts.length}건이 남아 있으며 확정 전에 해결해야 합니다.`;
-    const preserved = request.scope === "exercise" ? "선택 운동의 움직임 목적과 대상 밖 세션" : request.scope === "session" ? "운동 종류·순서·휴식과 대상 밖 세션" : "운동 종류·실행량·세션 간격과 대상 밖 주차";
+    const preserved = request.scope === "exercise" ? "선택 운동의 움직임 목적과 대상 밖 세션"
+      : request.scope === "session" ? "운동 종류·순서·휴식과 대상 밖 세션" + (minAerobicMinutes === undefined ? "" : ` · 유산소 최소 ${minAerobicMinutes}분`)
+      : "운동 종류·실행량·세션 간격과 대상 밖 주차";
     proposals.push({ id: id(), baseKey, scope: request.scope, title, reason: request.reason, objective, ...(request.targetMinutes === undefined ? {} : { targetMinutes: request.targetMinutes }), requestedGoal: request.goal, preserved, changed, tradeoff, plan: candidate });
   };
   const session = plan.sessions.find((item) => item.id === request.sessionId);
   if (request.scope === "exercise" && session) {
     const exercise = session.exercises.find((item) => item.id === request.exerciseId);
     if (!exercise) return [];
-    for (const card of CARDS.filter((card) => card.id !== exercise.cardId && card.purpose === exercise.purpose && available(member, card))) {
-      let replacement = { ...makeExercise(card.id), id: exercise.id, sets: exercise.sets, reps: exercise.reps, minutes: exercise.minutes, restSeconds: exercise.restSeconds };
-      if (member.rehab !== null || member.goal === "rehab") {
-        const allowed = member.rehab?.allowed.find((row) => row.exerciseId === card.id);
-        if (!allowed) continue;
-        replacement = { ...allowedExercise(allowed), id: exercise.id };
-      }
+    const candidates = restricted ? member.rehab!.allowed.map(allowedExercise)
+      : CARDS.filter(card => card.purpose === exercise.purpose).map(card => ({
+        ...makeExercise(card.id), sets: exercise.sets, reps: exercise.reps, minutes: exercise.minutes, restSeconds: exercise.restSeconds,
+      }));
+    for (const candidate of candidates) {
+      if (candidate.cardId === exercise.cardId || candidate.purpose !== exercise.purpose ||
+          !equipmentAvailable(member, candidate.equipment) || (targetEquipment !== undefined && candidate.equipment !== targetEquipment)) continue;
+      const replacement = { ...candidate, id: exercise.id };
       const next = editPlan(plan, (draft) => { draft.sessions.find((item) => item.id === session.id)!.exercises = session.exercises.map((item) => item.id === exercise.id ? replacement : clone(item)); });
-      push(`${exercise.name} → ${card.name}`, `운동·장비: ${exercise.equipment} → ${replacement.equipment}. 같은 목적 ${exercise.purpose} 유지.`, "동작 난이도와 부하를 현장에서 다시 정합니다. 기존 중량을 복사하지 않습니다.", next);
+      const tradeoff = restricted
+        ? "대안 운동에 대해 담당자가 확인한 실행량·휴식·강도·부하 조건을 따릅니다."
+        : "동작 난이도와 부하를 현장에서 다시 정합니다. 기존 중량은 그대로 넘어가지 않습니다.";
+      const dose = (item: Exercise) => item.kind === "resistance"
+        ? `${item.sets ?? "미확인"}세트 × ${item.reps ?? "미확인"}회` : `${item.minutes ?? "미확인"}분`;
+      const rest = (item: Exercise) => item.restSeconds === null ? "미확인" : `${item.restSeconds}초`;
+      const changed = [
+        `장비 ${exercise.equipment} → ${replacement.equipment}`,
+        ...(dose(exercise) !== dose(replacement) ? [`실행량 ${dose(exercise)} → ${dose(replacement)}`] : []),
+        ...(rest(exercise) !== rest(replacement) ? [`휴식 ${rest(exercise)} → ${rest(replacement)}`] : []),
+        ...(exercise.intensity !== replacement.intensity ? [`강도 ${exercise.intensity || "미확인"} → ${replacement.intensity}`] : []),
+      ];
+      push(`${exercise.name} → ${replacement.name}`, changed.join(" · "), tradeoff, next);
     }
   } else if (request.scope === "session" && session) {
+    if (!sessionTimingReady(session)) return [];
+    const estimateTolerance = 1e-9;
     const beforeMinutes = sessionMinutes(session);
     const targetMinutes = request.targetMinutes ?? Math.min(beforeMinutes * 0.75, member.minutes ?? beforeMinutes);
-    if (!finitePositive(targetMinutes) || targetMinutes >= beforeMinutes) return [];
+    const aerobicBefore = totals([session]).aerobicMinutes;
+    const aerobicFloor = minAerobicMinutes ?? 0;
+    if (!finitePositive(targetMinutes) || targetMinutes >= beforeMinutes || aerobicFloor > aerobicBefore + estimateTolerance) return [];
     const next = editPlan(plan, (draft) => {
       const target = draft.sessions.find((item) => item.id === session.id)!;
       // Keep the movement choices and recovery. Only explicitly permitted draft amounts can shrink.
       for (const ex of [...target.exercises.filter((item) => item.kind === "aerobic"), ...target.exercises.filter((item) => item.kind === "resistance")]) {
         const remaining = sessionMinutes(target) - targetMinutes;
-        if (remaining <= 0) break;
+        if (remaining <= estimateTolerance) break;
         const allowed = member.rehab?.allowed.find((row) => row.exerciseId === ex.cardId);
-        const restricted = member.rehab !== null || member.goal === "rehab";
         if (restricted && !allowed) continue;
         if (ex.kind === "aerobic" && finitePositive(ex.minutes)) {
           const minimum = restricted ? allowed!.minMinutes ?? allowed!.minutes ?? ex.minutes : 1;
           if (!finitePositive(minimum) || ex.minutes <= minimum) continue;
-          ex.minutes = Math.max(minimum, ex.minutes - remaining);
+          const unusedAerobic = Math.max(0, totals([target]).aerobicMinutes - aerobicFloor);
+          ex.minutes = Math.max(minimum, ex.minutes - Math.min(remaining, unusedAerobic));
         } else if (ex.kind === "resistance" && wholePositive(ex.sets) && wholePositive(ex.reps) && ex.restSeconds !== null && ex.restSeconds >= 0) {
           const minimum = restricted ? allowed!.minSets ?? allowed!.sets ?? ex.sets : 1;
           if (!wholePositive(minimum) || ex.sets <= minimum) continue;
           const minutesPerSet = ex.reps * 3 / 60 + ex.restSeconds / 60;
-          ex.sets -= Math.min(ex.sets - minimum, Math.ceil(remaining / minutesPerSet));
+          ex.sets -= Math.min(ex.sets - minimum, Math.ceil((remaining - estimateTolerance) / minutesPerSet));
         }
       }
     });
     const after = next.sessions.find((item) => item.id === session.id)!;
-    if (sessionMinutes(after) < beforeMinutes && sessionMinutes(after) <= targetMinutes + 1e-9) {
-      push("세션 분량 줄이기", `동작과 휴식 유지, 예상 ${beforeMinutes.toFixed(1)} → ${sessionMinutes(after).toFixed(1)}분. 목표 ${targetMinutes.toFixed(1)}분 이하.`, "세트 또는 유산소 시간이 줄어듭니다. 같은 운동 효과를 보장하지 않습니다. 자유롭게 적은 추가 요청의 이행 여부는 별도로 확인하세요.", next);
+    if (sessionMinutes(after) < beforeMinutes && sessionMinutes(after) <= targetMinutes + estimateTolerance &&
+        totals([after]).aerobicMinutes + estimateTolerance >= aerobicFloor) {
+      const aerobicChange = minAerobicMinutes === undefined ? "" : ` 유산소 ${aerobicBefore.toFixed(1)} → ${totals([after]).aerobicMinutes.toFixed(1)}분.`;
+      push("세션 분량 줄이기", `동작과 휴식 유지, 예상 ${beforeMinutes.toFixed(1)} → ${sessionMinutes(after).toFixed(1)}분. 목표 ${targetMinutes.toFixed(1)}분 이하.` + aerobicChange, "세트 또는 유산소 시간이 줄어듭니다. 같은 운동 효과를 보장하지 않습니다. 자유롭게 적은 추가 요청의 이행 여부는 별도로 확인하세요.", next);
     }
   } else if (request.scope === "week" && Number.isInteger(request.week) && validDate(plan.startDate)) {
     const week = request.week!;
     if (week < 0 || week >= plan.weeks) return [];
     const start = addDays(plan.startDate, week * 7);
     const selected = plan.sessions.filter((item) => daysBetween(start, item.date) >= 0 && daysBetween(start, item.date) < 7).sort((a, b) => a.date.localeCompare(b.date));
-    for (const shift of [1, -1]) {
-      if (!selected.length) break;
+    if (!selected.length) return [];
+    const shifts = targetFirstDate === undefined ? [1, -1] : [daysBetween(selected[0].date, targetFirstDate)];
+    for (const shift of shifts) {
+      if (shift === 0) continue;
       const shifted = selected.map((session) => addDays(session.date, shift));
       if (shifted.some((date) => daysBetween(start, date) < 0 || daysBetween(start, date) >= 7)) continue;
       const next = editPlan(plan, (draft) => { selected.forEach((session, i) => { draft.sessions.find((item) => item.id === session.id)!.date = shifted[i]; }); });
-      push(`${week + 1}주 일정 ${shift > 0 ? "하루 뒤" : "하루 앞"}로`, `해당 주의 ${selected.length}개 세션 날짜만 이동합니다.`, "운동·실행량·세션 간격을 유지합니다. 바뀐 날짜의 실제 가능 여부를 확인하세요.", next);
+      const offset = Math.abs(shift) === 1 ? "하루" : `${Math.abs(shift)}일`;
+      const dates = selected.map((session, i) => `${session.date} → ${shifted[i]}`).join(" · ");
+      push(`${week + 1}주 일정 ${offset} ${shift > 0 ? "뒤" : "앞"}로`, dates, "같은 7일 구간 안에서 세션 사이 간격을 지켰습니다. 바뀐 날짜에 실제 운동할 수 있는지 확인하세요.", next);
     }
   }
   return proposals;

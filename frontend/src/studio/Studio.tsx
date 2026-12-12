@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { blankMember, emptyPlan, generatePlan, editPlan, reviewPlan, reviewIsCurrent, proposeAlternatives, applyAlternative, restorePlan, finalizePlan, daysBetween, sessionMinutes, type Finding, type Member, type Plan, type Review, type Alternative, type AlternativeRequest, type FinalizedPlan, type Session, type Exercise } from './model';
+import { blankMember, emptyPlan, generatePlan, editPlan, reviewPlan, reviewIsCurrent, proposeAlternatives, applyAlternative, restorePlan, finalizePlan, daysBetween, sessionMinutes, sessionTimingReady, type Finding, type Member, type Plan, type Review, type Alternative, type AlternativeRequest, type FinalizedPlan, type Session, type Exercise } from './model';
 import { MemberEditor, Field, goals, today } from './MemberEditor';
 import { PlanEditor } from './PlanEditor';
 import { BodyInput, type BodyMeasurement } from './BodyInput';
@@ -76,6 +76,9 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
   }
   const current = plan ? reviewIsCurrent(review, member, plan, bodyRevision) : false;
   const blockers = review?.findings.filter(f => f.blocking) ?? [];
+  const alternativeSession = plan?.sessions.find(session => session.id === alternativeRequest?.sessionId);
+  const needsSessionTiming = alternativeRequest?.objective === 'shorten_session' &&
+    (!alternativeSession || !sessionTimingReady(alternativeSession));
   const output = finals.find(f => f.snapshot.id === shownFinal);
   const modifyMember = (next: Member) => { setMember(next); setProfessionalChecked(false); };
   const modifyBody = (next: BodyMeasurement | null) => { setBody(next); setBodyRevision(v => v + 1); setProfessionalChecked(false); };
@@ -106,7 +109,12 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
   }
   function startAlternative(scope: AlternativeRequest['scope'], session: Session, exercise?: Exercise) {
     if (!plan) return;
-    setAlternativeRequest({ scope, sessionId: session.id, exerciseId: exercise?.id, week: Math.floor(daysBetween(plan.startDate, session.date) / 7), reason: '', goal: goals[member.goal], objective: scope === 'exercise' ? 'replace_exercise' : scope === 'session' ? 'shorten_session' : 'reschedule_week', ...(scope === 'session' ? { targetMinutes: Math.max(1, Math.floor(sessionMinutes(session) * 0.75)) } : {}) }); setAlternatives(null);
+    setAlternativeRequest({ scope, sessionId: session.id, exerciseId: exercise?.id, week: Math.floor(daysBetween(plan.startDate, session.date) / 7), reason: '', goal: goals[member.goal], objective: scope === 'exercise' ? 'replace_exercise' : scope === 'session' ? 'shorten_session' : 'reschedule_week', ...(scope === 'session' && sessionTimingReady(session) ? { targetMinutes: Math.max(1, Math.floor(sessionMinutes(session) * 0.75)) } : {}) }); setAlternatives(null);
+  }
+  function updateAlternative(patch: Partial<AlternativeRequest>) {
+    if (!alternativeRequest) return;
+    setAlternativeRequest({ ...alternativeRequest, ...patch });
+    setAlternatives(null);
   }
   function runReview(next = plan) { if (next) { setReview(reviewPlan(member, next, bodyRevision)); setProfessionalChecked(false); setMessage('현재 회원 정보·선택 자료·계획으로 검토를 갱신했습니다.'); } }
   function finish() {
@@ -161,7 +169,46 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
       {plan && <div hidden={step !== 'work'} className="studio-workspace"><aside id="work-member" tabIndex={-1} data-active={workPanel === 'member'} className="member-sidebar work-task"><span className="eyebrow">CASE CONTEXT</span><h3>{goals[member.goal]}</h3><dl className="member-summary"><div><dt>가능 횟수</dt><dd>주 {member.daysPerWeek ?? '?'}회</dd></div><div><dt>회당 시간</dt><dd>{member.minutes ?? '?'}분</dd></div></dl><p className="muted">{member.equipment.join(' · ') || '장비 확인 필요'}</p><details style={{ marginTop: 20 }}><summary>회원 정보 확인·수정</summary>{step === 'work' && <MemberEditor member={member} onChange={modifyMember} />}</details><details style={{ marginTop: 20 }}><summary>체성분 확인값 {body ? '있음' : '없음'}</summary>{body ? <p className="muted">{body.measuredOn} · {body.values.map(v => `${v.metric} ${v.value}${v.unit}`).join(', ')}. 기기: {body.device || '미확인'} · 측정 조건·다음 비교 참고: {body.conditions || '미확인 — 비교 전 확인 필요'}. 근력·통증·재활 단계 판단에는 사용하지 않습니다.</p> : <p className="muted">선택 입력 없이 계속 진행할 수 있습니다.</p>}<button onClick={() => { setStep('setup'); setSetupPanel('body'); }}>자료 확인·수정</button></details><p className="scope-note">정보나 계획을 바꾸면 다시 검토해야 합니다. 확정본은 당시 상태로 보존됩니다.</p></aside>
         <div id="work-plan" tabIndex={-1} data-active={workPanel === 'plan'} className="work-task">{plan.origin === 'imported' && <section className="source-review" tabIndex={-1}><h3>이렇게 읽었어요</h3><pre>{plan.sourceText}</pre>{notices.map((text, i) => <p key={i} className="muted">{text}</p>)}<label className="check-line"><input type="checkbox" checked={plan.sourceConfirmed} onChange={e => changePlan(p => { p.sourceConfirmed = e.target.checked; })} />원문과 일정·항목·수치·단위를 대조하고 누락을 수정했습니다</label></section>}
           <PlanEditor key={`${plan.id}-${workspaceEpoch}`} plan={plan} selectedId={selectedId} focusTarget={focusTarget} onFocusHandled={() => setFocusTarget(null)} onSelect={setSelectedId} onEdit={changePlan} onAlternative={startAlternative} />
-          {alternativeRequest && <section className="alternative-panel" aria-label="대안 비교"><div className="section-top"><h3>{({ exercise: '운동', session: '세션', week: '주간 구성' })[alternativeRequest.scope]} 대안 비교</h3><button onClick={() => { setAlternativeRequest(null); setAlternatives(null); }}>닫기</button></div><label className="studio-field"><span>자동 대안 기준</span><select aria-label="자동 대안 기준" value={alternativeRequest.objective} onChange={e => { setAlternativeRequest({ ...alternativeRequest, objective: e.target.value as AlternativeRequest['objective'] }); setAlternatives(null); }}><option value={alternativeRequest.scope === 'exercise' ? 'replace_exercise' : alternativeRequest.scope === 'session' ? 'shorten_session' : 'reschedule_week'}>{alternativeRequest.scope === 'exercise' ? '같은 움직임 목적·사용 가능한 장비로 교체' : alternativeRequest.scope === 'session' ? '운동·휴식 유지하며 목표 시간 이하로 단축' : '같은 실행량·간격을 유지하며 날짜 이동'}</option><option value="manual">다른 요청 — 직접 편집</option></select></label>{alternativeRequest.scope === 'session' && alternativeRequest.objective === 'shorten_session' && <Field label="단축 후 목표 시간 (분 이하)" type="number" min={1} max={240} value={alternativeRequest.targetMinutes ?? null} onChange={v => { setAlternativeRequest({ ...alternativeRequest, targetMinutes: v === '' ? 0 : Number(v) }); setAlternatives(null); }} />}<p className="muted">자동 비교는 선택한 기준에만 적용됩니다. 아래 자유 문장의 추가 조건과 목표 달성은 전문가가 직접 확인하세요. 지원하지 않는 요청은 직접 편집으로 진행합니다.</p><Field label="바꾸려는 이유" value={alternativeRequest.reason} onChange={reason => { setAlternativeRequest({ ...alternativeRequest, reason }); setAlternatives(null); }} /><Field label="유지할 목표" value={alternativeRequest.goal} onChange={goal => { setAlternativeRequest({ ...alternativeRequest, goal }); setAlternatives(null); }} /><button onClick={() => attempt(() => setAlternatives(proposeAlternatives(member, plan, alternativeRequest, bodyRevision)))} disabled={!alternativeRequest.reason.trim() || !alternativeRequest.goal.trim()}>대안 찾기</button>
+          {alternativeRequest && <section className="alternative-panel" aria-label="대안 비교">
+            <div className="section-top">
+              <h3>{({ exercise: '운동', session: '세션', week: '주간 구성' })[alternativeRequest.scope]} 대안 비교</h3>
+              <button onClick={() => { setAlternativeRequest(null); setAlternatives(null); }}>닫기</button>
+            </div>
+            <label className="studio-field">
+              <span>자동 대안 기준</span>
+              <select aria-label="자동 대안 기준" value={alternativeRequest.objective}
+                onChange={e => updateAlternative({ objective: e.target.value as AlternativeRequest['objective'] })}>
+                {alternativeRequest.scope === 'exercise' && <option value="replace_exercise">같은 움직임 목적의 운동으로 교체</option>}
+                {alternativeRequest.scope === 'session' && <option value="shorten_session">운동·휴식 유지하며 목표 시간 이하로 단축</option>}
+                {alternativeRequest.scope === 'week' && <option value="reschedule_week">같은 실행량·간격을 유지하며 날짜 이동</option>}
+                <option value="manual">다른 요청 — 직접 편집</option>
+              </select>
+            </label>
+            {alternativeRequest.objective === 'replace_exercise' && <label className="studio-field">
+              <span>바꿀 장비 (선택)</span>
+              <select aria-label="바꿀 장비 (선택)" value={alternativeRequest.targetEquipment ?? ''}
+                onChange={e => updateAlternative({ targetEquipment: e.target.value || undefined })}>
+                <option value="">확인된 장비 모두</option>
+                {[...new Set(['맨몸', ...member.equipment])].map(item => <option key={item}>{item}</option>)}
+              </select>
+            </label>}
+            {alternativeRequest.objective === 'shorten_session' && <div className="field-pair">
+              <Field label="단축 후 목표 시간 (분 이하)" type="number" min={1} max={240} value={alternativeRequest.targetMinutes ?? null}
+                onChange={value => updateAlternative({ targetMinutes: value === '' ? 0 : Number(value) })} />
+              <Field label="유지할 유산소 시간 (분 이상, 선택)" type="number" min={1} max={240} value={alternativeRequest.minAerobicMinutes ?? null}
+                onChange={value => updateAlternative({ minAerobicMinutes: value === '' ? undefined : Number(value) })} />
+            </div>}
+            {alternativeRequest.objective === 'reschedule_week' && <>
+              <Field label="옮길 첫 운동일" type="date" value={alternativeRequest.targetFirstDate ?? null}
+                onChange={value => updateAlternative({ targetFirstDate: value || undefined })} />
+              <p className="muted">같은 7일 구간에서 모든 날짜를 함께 옮깁니다. 날짜를 비우면 하루 앞이나 뒤를 비교합니다.</p>
+            </>}
+            <p className="muted">자동 비교는 선택한 기준에 적용됩니다. 자유롭게 적은 추가 조건과 목표 달성은 전문가가 확인하세요.</p>
+            <Field label="바꾸려는 이유" value={alternativeRequest.reason} onChange={reason => updateAlternative({ reason })} />
+            <Field label="유지할 목표" value={alternativeRequest.goal} onChange={goal => updateAlternative({ goal })} />
+            {needsSessionTiming && <p className="studio-notice">이 세션의 운동량과 휴식을 먼저 확인해야 단축 시간을 비교할 수 있습니다.</p>}
+            <button onClick={() => attempt(() => setAlternatives(proposeAlternatives(member, plan, alternativeRequest, bodyRevision)))}
+              disabled={needsSessionTiming || !alternativeRequest.reason.trim() || !alternativeRequest.goal.trim()}>대안 찾기</button>
             {alternatives?.length === 0 && <p className="studio-notice">현재 조건에서 후보가 없습니다. 장비·허용 범위·시간 충돌을 확인하거나 해당 세션을 직접 편집하세요.</p>}
             {alternatives?.map(option => <article key={option.id} className="alternative-card"><h3>{option.title}</h3><p><strong>요청 목표 · 이행 확인 필요</strong> · {option.requestedGoal}</p><p><strong>실제로 유지한 항목</strong> · {option.preserved}</p><p><strong>바뀌는 점</strong> · {option.changed}</p><p><strong>확인할 점</strong> · {option.tradeoff}</p><button className="primary" onClick={() => attempt(() => { const next = applyAlternative(member, plan, option, bodyRevision); setPrevious(plan); setPlan(next); setAlternatives(null); setAlternativeRequest(null); runReview(next); })}>이 대안 적용·재검토</button></article>)}
           </section>}

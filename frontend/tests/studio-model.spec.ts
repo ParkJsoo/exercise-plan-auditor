@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   addDays, applyAlternative, blankMember, editPlan, emptyPlan, filterSessions, finalizePlan, generatePlan,
   makeExercise, proposeAlternatives, restorePlan, reviewIsCurrent, reviewPlan, sessionMinutes, totals,
-  type Fact, type Member, type Plan, type Rehab,
+  type Fact, type Member, type Plan, type Rehab, type Session,
 } from "../src/studio/model";
 
 const confirmed = (value: string): Fact => ({ status: "confirmed", value, source: "합성 확인 기록", confirmedAt: "2026-12-11" });
@@ -352,4 +352,93 @@ test("재활 초안이 이전과 같은 합산 순서로 소수 시간 상한을
   const plan = generatePlan(user, "2026-12-28", 1);
   expect(sessionMinutes(plan.sessions[0])).toBe(1.2);
   expect(blockers(user, plan)).toEqual([]);
+});
+
+test("교체 장비를 정하면 그 장비의 대안만 찾고 다른 회차는 유지한다", () => {
+  const user = { ...member(), goal: "strength" as const }, plan = generatePlan(user, "2026-12-28", 2);
+  const session = plan.sessions[0], original = session.exercises.find(exercise => exercise.purpose === "상체 당기기")!;
+  Object.assign(original, { cardId: "custom", name: "합성 케이블 로우", equipment: "케이블", load: "30kg", intensity: "합성 현장 확인 강도" });
+  const request = { scope: "exercise" as const, sessionId: session.id, exerciseId: original.id, reason: "회차 장비 제약", goal: original.purpose };
+  expect(proposeAlternatives(user, plan, request)).toHaveLength(2);
+  expect(proposeAlternatives(user, plan, { ...request, targetEquipment: "머신" })).toEqual([]);
+  const choices = proposeAlternatives(user, plan, { ...request, targetEquipment: "덤벨" });
+  expect(choices).toHaveLength(1);
+  expect(choices[0].changed).toContain("강도 합성 현장 확인 강도 → ");
+  const next = applyAlternative(user, plan, choices[0]);
+  const replacement = next.sessions[0].exercises.find(exercise => exercise.id === original.id)!;
+  expect(replacement.equipment).toBe("덤벨");
+  expect(replacement.load).not.toContain("30kg");
+  expect(next.sessions.slice(1)).toEqual(plan.sessions.slice(1));
+});
+
+test("세션을 줄여도 사용자가 지정한 최소 유산소 시간을 유지한다", () => {
+  const user = { ...member(), goal: "fitness" as const, minutes: 40 }, plan = generatePlan(user, "2026-12-28", 2);
+  const session = plan.sessions[0];
+  const request = { scope: "session" as const, sessionId: session.id, reason: "시간 단축", goal: "20분 유지", minAerobicMinutes: 20 };
+  const options = proposeAlternatives(user, plan, { ...request, targetMinutes: 31 });
+  expect(options).toHaveLength(1);
+  const next = options[0].plan.sessions[0];
+  expect(totals([next]).aerobicMinutes).toBe(20);
+  expect(sessionMinutes(next)).toBeLessThanOrEqual(31);
+  expect(next.exercises.map(exercise => exercise.restSeconds)).toEqual(session.exercises.map(exercise => exercise.restSeconds));
+  expect(proposeAlternatives(user, plan, { ...request, targetMinutes: 21 })).toEqual([]);
+  expect(proposeAlternatives(user, plan, { ...request, targetMinutes: 31, minAerobicMinutes: 21 })).toEqual([]);
+});
+
+test("옮길 첫 운동일로 2일 이동하되 7일 구간을 벗어나지 않는다", () => {
+  const user = { ...member(), daysPerWeek: 2 }, plan = generatePlan(user, "2026-12-28", 2);
+  const request = { scope: "week" as const, week: 0, reason: "장소 예약 변경", goal: "회차 간격 유지" };
+  const choices = proposeAlternatives(user, plan, { ...request, targetFirstDate: "2026-12-30" });
+  expect(choices).toHaveLength(1);
+  expect(choices[0].changed).toContain("2026-12-31 → 2027-01-02");
+  const shifted = choices[0].plan.sessions;
+  expect(shifted.map(session => session.date)).toEqual(["2026-12-30", "2027-01-02", "2027-01-04", "2027-01-07"]);
+  expect(shifted.map(session => session.exercises)).toEqual(plan.sessions.map(session => session.exercises));
+  for (const date of ["2026-12-28", "2026-12-27", "2027-01-01", "2027-01-04", "2026-02-30"]) {
+    expect(proposeAlternatives(user, plan, { ...request, targetFirstDate: date })).toEqual([]);
+  }
+});
+
+test("의자만 있는 근비대 초안에서 빠진 상체 당기기는 확인할 선택지로 표시한다", () => {
+  const user = { ...member(), equipment: ["의자"], minutes: 13 };
+  const plan = generatePlan(user, "2026-12-28", 1);
+  const review = reviewPlan(user, plan);
+  expect(review.findings).toContainEqual(expect.objectContaining({ status: "option", blocking: false, title: "상체 당기기는 현재 초안에 없음" }));
+  const withBand = { ...user, equipment: ["의자", "밴드"] };
+  expect(reviewPlan(withBand, generatePlan(withBand, "2026-12-28", 1)).findings.some(finding => finding.title.includes("상체 당기기"))).toBe(false);
+});
+
+test("확인되지 않은 시간은 0으로 계산해 단축에 쓰지 않고 목표에 맞는 세트는 남긴다", () => {
+  const user = { ...member(), minutes: 45 }, plan = emptyPlan(user, "2026-12-28", 1);
+  const exercise = { ...makeExercise("wall-push"), sets: 3, reps: 8, restSeconds: 60 };
+  const session: Session = { id: "known", date: plan.startDate, title: "경계 시간", exercises: [exercise] };
+  const other = { id: "unknown", date: addDays(plan.startDate, 1), title: "확인 대기",
+    exercises: [{ ...makeExercise("warm-up"), minutes: null }] };
+  plan.sessions = [session, other];
+  const request = { scope: "session" as const, goal: "동작 유지", reason: "시간 단축", targetMinutes: 1.8 };
+  expect(proposeAlternatives(user, plan, { ...request, sessionId: other.id })).toEqual([]);
+  const options = proposeAlternatives(user, plan, { ...request, sessionId: session.id });
+  expect(options).toHaveLength(1);
+  expect(options[0].plan.sessions[0].exercises[0].sets).toBe(2);
+  expect(options[0].plan.sessions[1]).toEqual(other);
+  session.exercises.push({ ...makeExercise("warm-up"), minutes: null });
+  expect(proposeAlternatives(user, plan, { ...request, sessionId: session.id })).toEqual([]);
+});
+
+test("허용표가 미확인이 되면 자동 교체·시간 단축·주간 이동을 모두 보류한다", () => {
+  const user = { ...rehabMember(), goal: "strength" as const, minutes: 20, daysPerWeek: 1 };
+  user.rehab!.allowed.push({ exerciseId: "walk", minutes: 12, minMinutes: 4, restSeconds: 0, intensity: "합성 강도", instructions: "합성 범위" });
+  const plan = generatePlan(user, "2026-12-28", 1);
+  const session = plan.sessions[0];
+  const requests = [
+    { scope: "exercise" as const, sessionId: session.id, exerciseId: session.exercises[0].id },
+    { scope: "session" as const, sessionId: session.id, targetMinutes: 10, minAerobicMinutes: 6 },
+    { scope: "week" as const, week: 0, targetFirstDate: "2026-12-30" },
+  ];
+  for (const request of requests) {
+    const confirmed = { ...request, reason: "합성 여건 변경", goal: "확인 범위 유지" };
+    expect(proposeAlternatives(user, plan, confirmed)).toHaveLength(1);
+    const unknown = { ...user, rehab: { ...user.rehab!, status: "unknown" as const } };
+    expect(proposeAlternatives(unknown, plan, confirmed)).toEqual([]);
+  }
 });

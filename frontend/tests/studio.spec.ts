@@ -173,3 +173,19 @@ test('원문 표기 읽기는 범위·휴식·미지원 내용을 채워 넣지 
   expect(read('걷기 20분; 휴식 1분 30초').restSeconds).toBeNull();
   expect(read('맨몸 스쿼트 2세트,3세트 8회').sets).toBeNull();
 });
+
+test('주간 대안은 지정일과 이동할 날짜를 비교하고 다른 주차는 유지한다', async ({ page }) => {
+  await fillMember(page);
+  await page.getByRole('button', { name: '초안 구성하기', exact: true }).click();
+  await page.getByRole('button', { name: '기간', exact: true }).click();
+  await page.getByRole('button', { name: '주간 대안', exact: true }).click();
+  await page.getByLabel('바꾸려는 이유', { exact: true }).fill('장소 일정 이틀 연기');
+  await page.getByLabel('옮길 첫 운동일', { exact: true }).fill('2027-01-01');
+  await page.getByRole('button', { name: '대안 찾기', exact: true }).click();
+  await expect(page.locator('.alternative-card')).toHaveCount(1);
+  await expect(page.locator('.alternative-card')).toContainText('2026-12-30 → 2027-01-01');
+  await expect(page.locator('.alternative-card')).toContainText('2027-01-02 → 2027-01-04');
+  await page.getByRole('button', { name: '이 대안 적용·재검토', exact: true }).click();
+  const dates = await page.locator('.schedule-list li button > span:first-child').allTextContents();
+  expect(dates).toEqual(['2027-01-01', '2027-01-04', '2027-01-06', '2027-01-09']);
+});
