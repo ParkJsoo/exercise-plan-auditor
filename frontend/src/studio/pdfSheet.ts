@@ -50,6 +50,9 @@ export class Sheet {
     const font = strong ? this.bold : this.regular;
     this.page.drawText(value,{font,size,color,x:margin+x,y:height-y-size*.86});
   }
+  center(value:string,x:number,y:number,size=11,color=ink,strong=false) {
+    this.text(value,x-(strong?this.bold:this.regular).widthOfTextAtSize(value,size)/2,y,size,color,strong);
+  }
   right(value:string,x:number,y:number,size=11,color=ink,strong=false) {
     this.text(value,x-(strong?this.bold:this.regular).widthOfTextAtSize(value,size),y,size,color,strong);
   }
@@ -58,14 +61,14 @@ export class Sheet {
     for(const source of raw.normalize('NFC').replace(/\r\n?/g,'\n').replace(/\t/g,'    ').split('\n')){
       let line='',span=0,last=-1;
       for(const c of source){
-        if(!this.chars.has(c.codePointAt(0)!)) throw new Error('PDF 글꼴이 지원하지 않는 문자('+c+')가 있습니다. 선택한 확정본은 화면의 인쇄 기능으로 전달할 수 있습니다.');
-        if(!this.advances.has(c)) this.advances.set(c,this.regular.widthOfTextAtSize(c,1));
+        if(!this.chars.has(c.codePointAt(0)!)) throw new Error('PDF 글꼴이 지원하지 않는 문자('+c+')가 있습니다. 초안에서 해당 문자를 수정하고 다시 확정하세요.');
+        if(!this.advances.has(c)) this.advances.set(c,Math.max(this.regular.widthOfTextAtSize(c,1),this.bold.widthOfTextAtSize(c,1)));
         const delta=this.advances.get(c)!*size;
         if(line && span+delta>w-1){
           const cut=last>line.length*.48 ? last : line.length;
           out.push(line.slice(0,cut));
           line=line.slice(cut+1);
-          span=this.regular.widthOfTextAtSize(line,size);
+          span=Array.from(line).reduce((n,ch)=>n+this.advances.get(ch)!*size,0);
           last=-1;
         }
         if(c===' ') last=line.length;
@@ -137,7 +140,7 @@ export class Sheet {
     pages.forEach((p,i)=>{
       this.page=p;
       this.line(0,800,W,800);
-      this.text('EXERCISE PLAN STUDIO',0,810,9,muted,true);
+      this.text('운동계획 스튜디오',0,810,9,muted,true);
       this.right((i+1)+' / '+pages.length,W,809,10,ink,true);
     });
   }

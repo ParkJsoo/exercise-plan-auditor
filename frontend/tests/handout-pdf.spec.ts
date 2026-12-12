@@ -5,14 +5,15 @@ import { projectVisit, projectPlan } from '../src/studio/handoutDocument';
 import { sessionConditions } from '../src/studio/pdfSession';
 import { dayName } from '../src/studio/pdfPlan';
 import { guideDose } from '../src/studio/pdfGuide';
-import { renderHandout } from '../src/studio/handoutRender';
+import fontkit from '@pdf-lib/fontkit';
+import { handoutFontOptions, renderHandout } from '../src/studio/handoutRender';
 import { blankMember, finalizePlan, generatePlan, reviewPlan, type Fact } from '../src/studio/model';
 import { finalizeVisit, newVisit, reviewVisit, createVisitAction, setVisitCheckType, type VisitAction } from '../src/studio/visitModel';
 
 const date = '2026-12-12';
 const noFact = { status: 'not_applicable', value: '', source: '합성 확인', confirmedAt: date } satisfies Fact;
 const member = () => ({ ...blankMember(), age: 35, experience:'처음', activity:'산책', minutes:25, daysPerWeek:2, equipment:['의자'], information:{...noFact,status:'confirmed' as const,value:'상담으로 여건 확인'}, restrictions:noFact,health:noFact });
-const font = () => readFile(new URL('../src/studio/fonts/D2Coding.ttf', import.meta.url));
+const font = () => readFile(new URL('../src/studio/fonts/Pretendard-Regular.ttf', import.meta.url));
 const secret = '공유하지않는합성표식';
 const pdfDoc = async (bytes: Uint8Array) => {
   const doc = await PDFDocument.load(bytes);
@@ -113,4 +114,14 @@ test('다른 회차와 운동의 예외는 묶지 않고 계속 쪽에도 방법
   const bytes=await renderHandout(h,await font());
   expect((await pdfDoc(bytes)).getPageCount()).toBeGreaterThan(3);
   await writeFile(info.outputPath('different.pdf'),bytes);
+});
+
+test('날짜와 강도 범위, 곱하기를 복사할 때 유니코드가 있는 기본 글리프를 사용한다', async()=>{
+  const sample = '운동 2026-12-30 12:30 0~10 중 4~6 2×6';
+  for(const weight of ['Regular','Bold']){
+    const bytes = await readFile(new URL('../src/studio/fonts/Pretendard-'+weight+'.ttf', import.meta.url));
+    const face = fontkit.create(bytes);
+    const ids = face.layout(sample,handoutFontOptions.features).glyphs.map(g=>g.id);
+    expect(ids).toEqual(Array.from(sample,c=>face.glyphForCodePoint(c.codePointAt(0)!).id));
+  }
 });

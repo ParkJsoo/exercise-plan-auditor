@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const samples = new URL('../../.local/samples/', import.meta.url);
@@ -12,6 +12,14 @@ test.use({ viewport: { width: 1440, height: 960 }, acceptDownloads: true });
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     document.addEventListener('DOMContentLoaded', () => { document.documentElement.dataset.printCalls = '0'; });
+    document.addEventListener('load', event => {
+      const frame = event.target;
+      if (frame instanceof HTMLIFrameElement && frame.title === '확정본 PDF 인쇄' && frame.contentWindow) {
+        frame.contentWindow.print = () => {
+          document.documentElement.dataset.printSource = frame.src;
+        };
+      }
+    },true);
     window.print = () => { document.documentElement.dataset.printCalls = String(Number(document.documentElement.dataset.printCalls) + 1); };
   });
   await page.goto('/');
@@ -36,9 +44,26 @@ async function downloadSample(page: Page, fileName: string, expectedPages: numbe
   const pdf = await PDFDocument.load(await readFile(path));
   await expect(page.locator('html')).toHaveAttribute('data-print-calls', '0');
   expect(pdf.getPageCount()).toBe(expectedPages);
-  await page.pdf({path:fileURLToPath(new URL('../../.cache/print-'+expectedPages+'.pdf',import.meta.url)),format:'A4',preferCSSPageSize:true});
+  const extraDownloads:string[] = [];
+  page.on('download',d=>extraDownloads.push(d.suggestedFilename()));
   await button(page,'인쇄').click();
-  await expect(page.locator('html')).toHaveAttribute('data-print-calls', '1');
+  await expect(page.locator('html')).toHaveAttribute('data-print-source', /^blob:/);
+  await expect(page.locator('html')).toHaveAttribute('data-print-calls', '0');
+  const bytes = await page.evaluate(async () => {
+    const response = await fetch(document.documentElement.dataset.printSource!);
+    return new Promise<string>((resolve,reject)=>{
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      response.blob().then(blob=>reader.readAsDataURL(blob),reject);
+    });
+  });
+  expect(bytes.startsWith('data:application/pdf;base64,')).toBe(true);
+  const printed = Buffer.from(bytes.split(',')[1],'base64');
+  expect(printed.equals(await readFile(path))).toBe(true);
+  await mkdir(new URL('../../.cache/',import.meta.url),{recursive:true});
+  await writeFile(new URL('../../.cache/print-'+expectedPages+'.pdf',import.meta.url),printed);
+  expect(extraDownloads).toEqual([]);
 }
 
 async function finalizeVisit(page: Page) {

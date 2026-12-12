@@ -11,7 +11,7 @@ function calendar(s:Sheet,p:PlanBook){
   const header=()=>{
     s.box(0,s.y,W,22,ink);
     s.text('주차',10,s.y+6,10,white,true);
-    for(let col=0;col<7;col++)s.text(dayName(addDays(p.start,col)),43+col*w+9,s.y+6,10,white,true);
+    for(let col=0;col<7;col++)s.center(dayName(addDays(p.start,col)),43+(col+.5)*w,s.y+6,10,white,true);
     s.y+=22;
   };
   s.heading('주간 달력',78);header();
@@ -33,10 +33,10 @@ function calendar(s:Sheet,p:PlanBook){
         const group=numbers.slice(offset,offset+n);
         if(group.length)s.box(x,s.y,w,h,mint);
         s.line(x,s.y,x,s.y+h,rule);
-        s.text(date.slice(5).replace('-','/'),x+9,s.y+7,11,group.length?ink:muted,!!group.length);
+        s.center(date.slice(5).replace('-','/'),x+w/2,s.y+7,11,group.length?ink:muted,!!group.length);
         group.forEach((num,j)=>{
-          s.box(x+9,s.y+25+j*15,3,10,teal);
-          s.text(num+'회차',x+17,s.y+24+j*15,10,teal,true);
+          s.box(x+9,s.y+23+j*15,w-18,14,teal);
+          s.center(num+'회차',x+w/2,s.y+25+j*15,10,white,true);
         });
       });
       s.y+=h;offset+=n;
@@ -92,7 +92,7 @@ export function limits(s:Sheet,p:PlanBook){
 }
 export function drawPlan(s:Sheet,h:Handout,p:PlanBook){
   s.start('전체 일정   /   '+p.weeks+'주');
-  s.paragraph(h.title,24,36,ink,true);
+  s.paragraph(h.title,27,43,ink,true);
   s.box(0,s.y,W,59,mint);
   const columns=[
     {x:14,title:'계획 기간',value:p.start+' ~ '+addDays(p.start,p.weeks*7-1)},
@@ -102,7 +102,7 @@ export function drawPlan(s:Sheet,h:Handout,p:PlanBook){
   columns.forEach(({x,title,value},i)=>{
     if(i)s.line(x-15,s.y+12,x-15,s.y+47);
     s.text(title,x,s.y+10,10,teal,true);
-    s.text(value,x,s.y+28,15,ink,true);
+    s.text(value.replaceAll('-', '.'),x,s.y+28,15,ink,true);
   });
   s.y+=72;
   calendar(s,p);

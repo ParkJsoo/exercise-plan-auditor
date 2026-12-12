@@ -18,30 +18,36 @@ export function guideDose(a:Pick<GuideAction,'amount'|'minutes'>){
 }
 function hero(s:Sheet,a:GuideAction,index:number,count:number){
   const { minutes, timed, limit, dose:rawDose }=guideDose(a);
-  const name=s.wrap(a.title,timed?W-202:W-32,27);
+  const name=s.wrap(a.title,timed?W-202:W-32,30);
   const when=s.wrap(a.when,W/2-54,13), where=s.wrap(a.where,W/2-54,13);
-  const info=[a.recurrence==='once'?'한 번 확인':'반복 실천',a.equipment,timed?a.amount:'',!timed && minutes?'소요 시간 '+minutes:''].filter(Boolean).join('   ·   ');
-  const details=s.wrap(info,W-32,11);
+  const info=[a.recurrence==='once'?'한 번 확인':'반복 실천',a.equipment,!timed && minutes?'소요 시간 '+minutes:''].filter(Boolean).join('   ·   ');
+  const details=s.wrap(info,timed?W-120:W-12,12);
   const dose=rawDose ? s.wrap(rawDose,W-32,16) : [];
-  const h=38+name.length*34+details.length*16+dose.length*22;
+  const h=(timed?69:52)+name.length*34+details.length*16+dose.length*22;
   const band=44+Math.max(when.length,where.length)*18;
-  if(h+band>335 || minutes.length>7){
+  if(h+band>335 || s.bold.widthOfTextAtSize(minutes,24)>72){
     s.heading('함께 정한 행동 '+(index+1));
     s.paragraph(a.title,19,25,ink,true);
-    s.field('실행 조건',[info,!timed?a.amount:''].filter(Boolean).join(' · '),'note');
+    s.field('실행 조건',[info,a.amount].filter(Boolean).join(' · '),'note');
     s.field('언제',a.when);s.field('어디서',a.where);
     return;
   }
   s.ensure(h+band+58);
-  s.box(0,s.y,W,h,ink);
-  s.text(count>1?'함께 정한 행동  '+(index+1)+' / '+count:'함께 정한 행동',16,s.y+11,10,mint,true);
-  s.lines(name,16,s.y+26,27,34,white,true);
+  s.text(count>1?'나의 실천  '+(index+1)+' / '+count:'나의 실천',0,s.y+3,12,teal,true);
+  s.lines(name,0,s.y+23,30,34,ink,true);
   if(timed){
-    s.right(minutes,W-(limit?58:17),s.y+16,36,white,true);
-    if(limit)s.right('이내',W-18,s.y+32,15,white,true);
+    const cx=W-53,cy=s.y+49;
+    s.circle(cx,cy,45,teal,white);
+    for(let i=0;i<12;i++){
+      const angle=i*Math.PI/6, x=Math.cos(angle), y=Math.sin(angle);
+      s.line(cx+x*39,cy+y*39,cx+x*42,cy+y*42,teal,1.5);
+    }
+    s.center(minutes,cx,cy-(limit?22:13),24,teal,true);
+    if(limit)s.center('이내',cx,cy+6,12,ink,true);
   }
-  s.lines(dose,16,s.y+26+name.length*34,16,22,white,true);
-  s.lines(details,16,s.y+h-details.length*16-8,11,16,white);
+  s.lines(dose,0,s.y+25+name.length*34,16,22,teal,true);
+  s.lines(details,0,s.y+31+name.length*34+dose.length*22,12,16,muted);
+  if(timed && a.amount!==minutes)s.center('휴식 포함',W-53,s.y+99,10,teal,true);
   s.y+=h;
   s.box(0,s.y,W,band,mint);
   s.line(W/2,s.y+12,W/2,s.y+band-12,teal);
@@ -91,10 +97,12 @@ export function drawGuide(s:Sheet,h:Handout,g:Guide){
     hero(s,a,i,g.actions.length);
     const long=s.wrap(a.method,W-122,12).length>4;
     if(long)details.push({number:i+1,title:(i+1)+'. '+a.title,method:a.method});
-    s.field('시작 방법',long?'별첨에서 행동 '+(i+1)+'의 시작 방법을 확인하세요.':a.method,'plain',12);
-    s.field('강도',a.intensity,'plain',12);
-    s.field('쉬는 방법',a.rest,'plain',12);
-    s.field('어려울 때',a.alternative,'plain',12);
+    s.heading('이렇게 시작하세요',60);
+    s.field('01   시작',long?'별첨에서 행동 '+(i+1)+'의 시작 방법을 확인하세요.':a.method,'plain',12);
+    s.field('02   강도',a.intensity,'plain',12);
+    s.field('03   휴식',a.rest,'plain',12);
+    s.field(a.intensity?'04   어려울 때':'02   어려울 때',a.alternative,'plain',12);
+    s.y+=6;
     s.field('중단·재확인',a.adjustment,'stop',12);
     s.y+=12;
   }

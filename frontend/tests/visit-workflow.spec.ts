@@ -1,5 +1,4 @@
 import { expect, test, type Page } from '@playwright/test';
-import { resolve } from 'node:path';
 const by = (page:Page,name:string) => page.getByRole('button',{name,exact:true});
 const field = (page:Page,name:string) => page.getByLabel(name,{exact:true});
 async function pane(page:Page,title:string){ const nav=page.getByRole('navigation',{name:'상담 입력 이동'}); if(await nav.isVisible())await nav.getByRole('button',{name:title,exact:true}).click(); }
@@ -17,8 +16,21 @@ for(const width of [390,768,1360])test(`${width}px 상담: 행동 일부 선택�
     const [file]=await Promise.all([page.waitForEvent('download'),by(page,'PDF 파일 받기').click()]);
     expect(await file.failure()).toBeNull();await expect(by(page,'안내문 1판 · 미전달')).toBeVisible();
   }
-  if(width===1360){await page.pdf({path:resolve(process.cwd(),'../.cache/visit-synthetic-guide.pdf'),format:'A4',preferCSSPageSize:true,printBackground:true});}
-  await page.evaluate(()=>{window.print=()=>{};});await by(page,'인쇄').click();await expect(by(page,'안내문 1판 · 미전달')).toBeVisible();
+  await page.evaluate(()=>{
+    document.addEventListener('load',event=>{
+      const frame=event.target;
+      if(frame instanceof HTMLIFrameElement && frame.contentWindow && frame.title==='확정본 PDF 인쇄') {
+        frame.contentWindow.print=()=>{ document.documentElement.dataset.printed=frame.src; };
+      }
+    },true);
+  });
+  await by(page,'인쇄').click();
+  await expect(page.locator('html')).toHaveAttribute('data-printed',/^blob:/);
+  await expect(by(page,'안내문 1판 · 미전달')).toBeVisible();
+  await by(page,'현재 상담 초안 수정').click();
+  await expect(page.locator('iframe[title="확정본 PDF 인쇄"]')).toHaveCount(0);
+  expect(await page.evaluate(()=>fetch(document.documentElement.dataset.printed!).then(()=>true,()=>false))).toBe(false);
+  await by(page,'안내문 1판 · 미전달').click();
   await field(page,'실제 전달 방식').selectOption('screen');await field(page,'전달 확인자').fill('합성 상담자');await by(page,'실제 전달 확인 기록').click();await expect(by(page,'안내문 1판 · 전달 확인')).toBeVisible();
 });
 
@@ -40,18 +52,31 @@ test('기간 작업의 기존 재활 제한 유지·현장 인계 확인 중 배
   await by(page,'다음 방문자 시작').click();await expect(page.getByRole('checkbox',{name:/담당자가 현장 대응 필요/})).toHaveCount(0);await by(page,'현재 상담 유지').click();await finish(page);await expect(page.locator('.visit-guide')).not.toContainText('합성 제한표');
 });
 
-test('이전 방문자의 PDF가 늦게 준비되어도 새 상담 화면에서 내려받지 않는다',async({page})=>{
+test('PDF 뷰어가 없으면 인쇄 실패를 알리고 자동 다운로드 없이 파일 받기를 지원한다',async({page})=>{
+  await begin(page);await intro(page);await notes(page);await finish(page);
+  await page.evaluate(()=>Object.defineProperty(navigator,'pdfViewerEnabled',{value:false}));
+  const downloads:string[]=[];page.on('download',d=>downloads.push(d.suggestedFilename()));
+  await by(page,'인쇄').click();
+  await expect(page.getByRole('alert')).toContainText('바로 인쇄를 지원하지 않습니다');
+  await expect(by(page,'안내문 1판 · 미전달')).toBeVisible();
+  expect(downloads).toEqual([]);
+  const [file]=await Promise.all([page.waitForEvent('download'),by(page,'PDF 파일 받기').click()]);
+  expect(await file.failure()).toBeNull();
+});
+
+for (const action of ['인쇄','PDF 파일 받기']) test(`이전 방문자의 PDF가 늦게 준비되어도 새 상담 화면에서 ${action} 요청이 이어지지 않는다`,async({page})=>{
   await begin(page);await intro(page);await field(page,'상담일').fill('2026-12-12');await notes(page);await finish(page);
   let release!:()=>void;
   const gate=new Promise<void>(resolve=>{release=resolve;});
   await page.route(/\/assets\/handoutPdf-[^/]+\.js$/,async route=>{await gate;await route.continue();},{times:1});
   const waiting=page.waitForRequest(/\/assets\/handoutPdf-[^/]+\.js$/);
   const downloads:string[]=[];page.on('download',d=>downloads.push(d.suggestedFilename()));
-  await by(page,'PDF 파일 받기').click();await waiting;
+  await by(page,action).click();await waiting;
   await by(page,'다음 방문자 시작').click();await by(page,'현재 화면 닫고 전환').click();
   const deliveredModule=page.waitForResponse(/\/assets\/handoutPdf-[^/]+\.js$/);
   release();await (await deliveredModule).finished();
   await intro(page);await notes(page);await field(page,'상담일').fill('2026-12-13');await finish(page);expect(downloads).toEqual([]);
   const [newFile]=await Promise.all([page.waitForEvent('download'),by(page,'PDF 파일 받기').click()]);
+  await expect(page.locator('iframe[title="확정본 PDF 인쇄"]')).toHaveCount(0);
   expect(await newFile.failure()).toBeNull();expect(downloads).toEqual(['상담안내문_2026-12-13_1판.pdf']);
 });
