@@ -8,7 +8,7 @@ export async function inputMovement(root:Locator, mode:'left'|'right'|'together'
   await f(range).fill(value);
   await f(side+' 세트').fill('1');
   await f(side+' 세트당 반복').fill('2');
-  await f(side+' 매번 유지 (초)').fill(String(hold));
+  await f(side+(side==='수중 걷기'?' 매회 정지 (초)':' 매번 유지 (초)')).fill(String(hold));
   await f('1회 동작 시간 (유지 제외, 초)').fill('4');
   await f(joint?'세트 사이 휴식 (초)':'같은 쪽 세트 사이 휴식 (초)').fill('0');
   await f(joint?'준비·이동 합계 (초)':'준비·이동·좌우 전환 합계 (초)').fill('15');
@@ -53,4 +53,12 @@ export async function suspensionDose(root:Locator, press=false) {
   await f('몸의 기울기').selectOption(press?'가볍게 기울임':'각도 측정');
   if(!press) await f('직립 기준 기울기 (°)').fill('18');
   await f('확인한 동작 범위').fill(press?'가슴이 손 사이까지':'갈비뼈 옆까지');
+}
+
+export async function poolDose(root:Locator) {
+  const f=(name:string)=>root.getByLabel(name,{exact:true});
+  await inputMovement(root,'together','수중 걷기','출발·정지 위치와 복귀 방법','A에서 B까지, 지도자와 복귀',3);
+  await f('허용 최소 수심 (cm)').fill('90');await f('허용 최대 수심 (cm)').fill('110');
+  await f('편도 구간 길이 (m)').fill('6');await f('입수·퇴수 방법과 도움').fill('지도자와 경사로 이용');
+  await f('1회 동작 시간 (유지 제외, 초)').fill('24');await f('준비·이동 합계 (초)').fill('120');
 }

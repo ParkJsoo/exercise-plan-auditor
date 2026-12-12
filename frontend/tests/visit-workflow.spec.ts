@@ -1,4 +1,4 @@
-import { suspensionDose, impactDose, coneWalk, inputMovement, confirmConditions } from './equipmentTask';
+import { poolDose, suspensionDose, impactDose, coneWalk, inputMovement, confirmConditions } from './equipmentTask';
 import { checkPrintSource } from './printComparison';
 import { expect, test, type Page } from '@playwright/test';
 const by = (page:Page,name:string) => page.getByRole('button',{name,exact:true});
@@ -518,4 +518,18 @@ for (const width of [390,768,1440]) test(width+'px 반구 균형 · 같은 장�
   await confirmConditions(root);
   await finishToolVisit(page,['돔이 위','고정 난간','골반 너비','39초'],info.outputPath('dome-guide.pdf'),
     '센터에서 지도자와 함께 연습합니다.','지도자나 난간이 없으면 생략');
+});
+
+for (const width of [390,768,1440]) test(width+'px 수중 구간 · 입퇴수와 수심을 대조하고 안내문을 확정한다',async({page},info)=>{
+  const f=(name:string)=>field(page,name);
+  await startEquipmentVisit(page,'난간 수중 보행 구간',width,async()=>{
+    await f('운동 장소 이름').fill('실내 수영장');await f('이용 상태').selectOption('available');
+    await f('풀 구간 이름').fill('연습 풀');await f('구간 수심 (cm)').fill('100');
+  });
+  await f('비교할 운동 카드').selectOption('pool-walk');await f('실천 장비 장소').selectOption({label:'실내 수영장'});
+  const root=page.locator('.visit-action').first();
+  await f('언제 시작할지').fill('토요일 오전');await f('강도와 척도').fill('노력 0~10 중 2');
+  await poolDose(root);await f('장소별 장비 선택').selectOption({index:1});await confirmConditions(root);
+  await finishToolVisit(page,['수심 100 cm','90~110 cm','편도 6 m','경사로 이용','2분 54초'],info.outputPath('pool-guide.pdf'),
+    '지정 풀 구간에서 지도자와 함께합니다.','시설 미운영 시 생략');
 });

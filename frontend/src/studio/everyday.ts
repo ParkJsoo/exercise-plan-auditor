@@ -119,6 +119,14 @@ export const suspensionCards: EverydayCard[] = [
     checks:[...suspensionChecks,'고정점을 등지고 줄이 팔에 쓸리지 않게 밀기 확인']},
 ];
 export const facilityCards: EverydayCard[] = [
+  {id:facilities.water.id,name:'수중 난간 잡고 앞으로 걷기',english:'Supervised forward pool walk',purpose:'물속에서 걷기',
+    kind:'mobility',sideType:'water',equipment:facilities.water.equipment,units:1,compare:[],
+    instructions:'발을 바닥에 딛고 표시선까지 앞으로 걸은 뒤 멈춥니다.',
+    checks:['개별 수중 활동과 수심 범위 허용 확인','당일 풀 이용 조건과 이용자 상태를 매번 재확인하기로 함',
+      '실내 풀의 지정 구간 전체에 고정 난간과 일정한 수심 확보','입수와 퇴수 경로 및 필요한 도움 확보',
+      '머리를 물 밖에 두고 발을 바닥에 딛고 정지 가능','수중 활동 지도자가 매회 곁에서 보조',
+      '시설의 구조 인력과 비상 대응 절차 확인','멈출 위치와 다음 출발점까지 이동 방법 확인']},
+
   {id:facilities.dome.id,name:'BOSU 돔 양발 서기',english:'Supported dome stance',purpose:'양발 균형 유지',
     kind:'mobility',sideType:'dome',equipment:facilities.dome.equipment,support:'난간',units:1,compare:[],
     instructions:'지도자가 곁에 있을 때 난간을 잡고 돔에 오릅니다. 정한 간격으로 서서 유지한 뒤 난간을 잡은 채 내려옵니다.',

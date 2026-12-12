@@ -16,7 +16,7 @@ export type Guide = {
   next: string; held: string[]; measurement?: MeasurementTable;
 };
 export type ExerciseRow = {
-  name:string; hand?:string; posture?:string; site?:string; phase:string; dose:string; rest:string; equipment:string; setup?:string; timing?:string; intensity:string;
+  name:string; hand?:string; posture?:string; route?:boolean; site?:string; phase:string; dose:string; rest:string; equipment:string; setup?:string; timing?:string; intensity:string;
   purpose:string; instructions:string; load:string; adjustment:string;
 };
 export type SessionSheet = { duration?:string; date:string; title:string; minutes:number; rows:ExerciseRow[] };
@@ -61,7 +61,7 @@ export function projectVisit(final: Pick<VisitFinal, 'draft' | 'selected' | 'hel
   if (body) sections.push({ title: '함께 확인한 측정값', lines: measured(body) });
   const details: HandoutSection[] = [];
   for (const [index, action] of selected.entries()) {
-    const deferred = action.method.length > 180 || action.method.split('\n').length > (action.sideDose?.strapMark ? 4 : 3);
+    const deferred = action.method.length > 180 || action.method.split('\n').length > (action.sideDose?.accessPlan ? 5 : action.sideDose?.strapMark ? 4 : 3);
     const label = (index + 1) + '. ' + action.title;
     const lines = [`${action.recurrence === 'once' ? '한 번 확인' : '반복 실천'} · ${action.when} · ${action.where}`,
       deferred ? '시작 방법: 뒤쪽의 행동별 상세 설명을 확인하세요.' : action.method];
@@ -132,7 +132,7 @@ export function projectPlan(snapshot: FinalizedPlan, body: BodyMeasurement | nul
       const type=sideOf(e), mode=e.sideDose?.mode;
       const site=measured && siteRule(type);
       const hand=type && handTool(type) && (mode==='left' || mode==='right') ? rowLabel(type,mode) : undefined;
-      rows.push({phase,name:e.name,hand,site,posture:measured?.posture,dose,rest:measured && e.sideDose?.rest ? e.sideDose.rest+'초' : rest,equipment:e.equipment,
+      rows.push({phase,name:e.name,hand,site,route:type==='water',posture:measured?.posture,dose,rest:measured && e.sideDose?.rest ? e.sideDose.rest+'초' : rest,equipment:e.equipment,
         timing:measured && [measured.clock,e.sideDose?.rest ? '휴식은 '+measured.rest : ''].filter(Boolean).join(' · '),
         intensity:e.intensity,purpose:e.purpose,setup,instructions,load,adjustment:e.adjustment});
       sections.push({ title: `${order + 1}. ${e.name}`, role: 'exercise', lines: [`실행량: ${dose} · 휴식: ${rest} · 장비: ${e.equipment}`,

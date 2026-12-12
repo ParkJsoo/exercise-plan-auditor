@@ -1,4 +1,4 @@
-import { dome, facility, facilityChoices, facilityConflict } from './facility';
+import { pool, dome, facility, facilityChoices, facilityConflict } from './facility';
 import { anchor, excludedMount, suspension, suspensionGear, suspensionMention } from './suspension';
 import { siteRule } from './sideDose';
 import { communityTool } from './communityTools';
@@ -66,6 +66,8 @@ export function availability(item: Stock, period: Window, cardId = ''): StockIss
       issues.push(conflict('사용 가능 기간은 ' + (first || '미확인') + ' ~ ' + (last || '미확인') + '입니다.'));
   }
   if (missingSettings(item.equipment, item.tools).length) issues.push(unknown('보유 장비의 규격과 설정을 확인하세요.'));
+  if(item.equipment===pool && (noAnchor(item.tools?.poolLane) || facilityConflict('water',item.tools?.poolLane)))
+    issues.push(conflict('전 구간에 난간이 있는 시설 풀의 지정 구간을 확인하세요.'));
   if (item.equipment===dome && (item.tools?.domeModel && item.tools.domeModel!==facilityChoices.domeModel[0] ||
       item.tools?.surface && item.tools.surface!==facilityChoices.surface[0]))
     issues.push(conflict('BOSU Pro의 돔이 위로 향한 경우만 서기를 지원합니다.'));
@@ -160,6 +162,7 @@ function movementIssues(place: Place, date:string, equipment: string, cardId: st
 export function stockIssues(place: Place, period: Window, equipment: string, use?: Allocation, cardId = '', twoArms = false): StockIssue[] {
   const issues = movementIssues(place,period.date,equipment,cardId,use);
   const type=everyday(cardId)?.sideType;
+  if(type==='water' && facilityConflict(type,place.name)) issues.push(conflict('지정된 실내 풀에서만 수중 걷기를 지원합니다. 장소를 다시 확인하세요.'));
   for(const target of ['allocation','support'] as const){
     const row=target==='allocation'?use?.primary:use?.support;
     const problem=facilityConflict(type,row?.equipment) || facilityConflict(type,row?.detail);

@@ -1412,3 +1412,26 @@ test('반구 균형 · 장비와 지지 방식 충돌 및 원문 보류를 구�
   item.tools!.surface='평평한 판이 위';
   expect(blockers(user,plan).length).toBeGreaterThan(0);
 });
+
+test('수중 구간 · 지상 걷기와 구분하고 수심과 입퇴수의 누락을 막는다',async()=>{
+  const {sideMovement,ambiguousVariant}=await import('../src/studio/sideMovement');
+  const {readPlanText}=await import('../src/studio/importer');
+  const {facilityAlternative,outsideDepth,facilityConflict}=await import('../src/studio/facility');
+  const parse=(s:string)=>readPlanText(s,member(),'2026-12-30',1).plan.sessions[0].exercises[0];
+  expect(ambiguousVariant(parse('걷기 10분; 장비: 수중 난간').name)).toBe('pool-walk');
+  for(const name of ['물속에서 앞으로 걷기 10분','물 속에서 난간 잡고 걷기','풀에서 앞으로 걷기'])
+    expect(ambiguousVariant(parse(name).name)).toBe('pool-walk');
+  for(const name of ['수심 130cm에서 시작','난간을 놓고 걷기','난간을 잡지 말고','난간 없음','야외 수영장','실외 풀장','수심이 변하는 구간','바다']) expect(facilityConflict('water',name)).toBeTruthy();
+  expect(ambiguousVariant(parse('물속에서 뒤로 걷기').name)).toMatch(/^unsupported/);
+  expect(ambiguousVariant(parse('수중 뒤로 걷기').name)).toMatch(/^unsupported/);
+  expect(parse('걷기 10분; 제한: 수중 활동 금지').cardId).toBe('walk');
+  for(const note of ['수영장 휴무 시 생략','난간 없으면 생략','수중 운동을 건너뜁니다'])
+    expect(facilityAlternative('water',note)).toBeUndefined();
+  expect(facilityAlternative('water','야외 수영장 뒤로 걷기')).toBeTruthy();
+  expect(facilityConflict('cones','수중 보행')).toBeTruthy();
+  expect(outsideDepth('water',{minDepth:70,maxDepth:90},90)).toBeUndefined();
+  expect(outsideDepth('water',{minDepth:70,maxDepth:90},69)).toBeTruthy();
+  for(const field of ['minDepth','maxDepth','accessPlan','segmentM','transition'])
+    expect(sideMovement('water',{transition:0}).issues.some(i=>i.field===field)).toBe(true);
+  expect(sideMovement('water',{minDepth:100,maxDepth:90}).issues.some(i=>i.field==='maxDepth'&&i.status==='conflict')).toBe(true);
+});

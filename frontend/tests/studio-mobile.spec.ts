@@ -1,4 +1,4 @@
-import { suspensionDose, impactDose, coneWalk, inputMovement, confirmConditions } from './equipmentTask';
+import { poolDose, suspensionDose, impactDose, coneWalk, inputMovement, confirmConditions } from './equipmentTask';
 import { checkPrintSource } from './printComparison';
 import { test, expect, type Page } from '@playwright/test';
 
@@ -873,4 +873,18 @@ for (const width of [390,768,1440]) test(width+'px 반구 균형 · 돔과 지�
   await page.getByRole('button',{name:/돔 양발 서기 수행 조건 수정/}).click();
   await expect(guard).toBeFocused();await confirmConditions(root);
   await finish(['돔이 위','고정 난간','발 사이 12 cm','39초','매회 8초 유지'],info.outputPath('dome.pdf'));
+});
+
+for (const width of [390,768,1440]) test(width+'px 수중 구간 · 개인 허용 범위를 벗어난 풀을 다시 선택한다',async({page},info)=>{
+  const {f,add,start,review,finish,exercise}=await beginToolPlan(page,width);
+  for(const depth of ['125','100']){
+    await add('난간 수중 보행 구간');await f('풀 구간 이름').fill('연습 풀 '+depth);await f('구간 수심 (cm)').fill(depth);
+  }
+  await start('난간 구간 걷기');const root=await exercise('pool-walk','지정 구간 사용');await poolDose(root);
+  const lane=f('장소별 장비 선택');await lane.selectOption({index:1});await confirmConditions(root);await review();
+  await expect(page.getByText(/125 cm가 개인 허용 범위 밖/).first()).toBeVisible();
+  await page.getByRole('button',{name:/수중 난간 잡고 앞으로 걷기 장소별 장비 선택 수정/}).click();
+  await expect(lane).toBeFocused();await lane.selectOption({index:2});await expect(f('시설의 구조 인력과 비상 대응 절차 확인')).toHaveValue('unknown');
+  await confirmConditions(root);
+  await finish(['수심 100 cm','90~110 cm','편도 6 m','경사로 이용','2분 54초'],info.outputPath('pool.pdf'));
 });

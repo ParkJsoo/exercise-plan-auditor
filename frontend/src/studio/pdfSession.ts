@@ -67,7 +67,7 @@ function layoutRow(s:Sheet,r:ExerciseRow,i:number,local:Set<Condition>,showSetti
   }
   const details=[
     ...(r.site ? [{label:'현장 조건',value:r.site}] : []),
-    ...(r.posture ? [{label:'시작 자세',value:r.posture}] : []),
+    ...(r.posture ? [{label:r.route?'구간·이동':'시작 자세',value:r.posture}] : []),
     ...(r.timing ? [{label:'시간',value:r.timing}] : []),
     {label:'방법',value:r.instructions},
     {label:'강도',value:r.intensity},

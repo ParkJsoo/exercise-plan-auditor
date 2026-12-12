@@ -50,6 +50,21 @@ export function sideMovement(type:SideType, dose:SideDose={}) {
     info.issues.push({field:'mode',status:'conflict',message:'다른 동작의 서스펜션 설정이 남았습니다. 수행 방식을 다시 선택하세요.'});
     info.seconds=null;
   }
+  if (type==='water') {
+    for(const field of ['minDepth','maxDepth','segmentM'] as const){
+      const n=dose[field];
+      if(n==null || !Number.isFinite(n) || n<=0) info.issues.push({field,status:n==null?'unknown':'conflict',message:sideFields[field]+'에 양수를 입력하세요.'});
+    }
+    if(dose.minDepth!=null && dose.maxDepth!=null && dose.minDepth>dose.maxDepth)
+      info.issues.push({field:'maxDepth',status:'conflict',message:'허용 수심의 최솟값과 최댓값이 뒤바뀌었습니다.'});
+    if(unresolved(dose.accessPlan??'') || noAnchor(dose.accessPlan))
+      info.issues.push({field:'accessPlan',status:'unknown',message:'입수와 퇴수 방법 및 필요한 도움을 적으세요.'});
+    if(dose.transition===0) info.issues.push({field:'transition',status:'conflict',message:'입수·퇴수와 복귀 시간을 포함하세요.'});
+    if(!info.issues.length) posture='허용 수심 '+dose.minDepth+'~'+dose.maxDepth+' cm · 편도 '+dose.segmentM+' m · '+dose.position+'\n입퇴수 '+dose.accessPlan;
+  } else if (dose.minDepth!=null || dose.maxDepth!=null || dose.accessPlan || dose.segmentM!=null) {
+    info.issues.push({field:'mode',status:'conflict',message:'이전 수중 설정이 남았습니다. 수행 방식을 다시 선택하세요.'});
+    info.seconds=null;
+  }
   if (type==='cones') {
     for (const field of ['gapM','courseM'] as const) {
       const length=dose[field];

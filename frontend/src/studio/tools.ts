@@ -1,8 +1,9 @@
-import { dome, facilityChoices } from './facility';
+import { pool, dome, facilityChoices } from './facility';
 import { anchor, mounts, trainer } from './suspension';
 
 // Settings for one equipment specification. Never infer resistance from a colour.
 export type ToolSettings = {
+  poolLane?:string; depthCm?:number|null;
   domeModel?:string; surface?:string;
   trainerModel?:string; anchorSite?:string; anchorMount?:string; anchorRecord?:string;
   padWidth?:number|null; padDepth?:number|null; padThickness?:number|null;
@@ -18,6 +19,7 @@ export type ToolSettings = {
   ballKg?: number | null; barKg?: number | null;
 };
 export const TOOL_LABELS = {
+  poolLane:'풀 구간 이름',depthCm:'구간 수심 (cm)',
   domeModel:'균형기구 모델',surface:'위로 향한 면',
   trainerModel:'서스펜션 제품 모델', anchorSite:'시설 내 고정점 위치·번호', anchorMount:'전용 고정점 연결 방식', anchorRecord:'시설 점검 근거 (내부 기록)',
   padWidth:'패드 가로 (cm)', padDepth:'패드 세로 (cm)', padThickness:'패드 두께 (cm)',
@@ -36,6 +38,7 @@ export const TOOL_LABELS = {
 export type ToolKey = keyof ToolSettings;
 export function toolKeys(equipment: string): ToolKey[] {
   switch (equipment) {
+    case pool: return ['poolLane','depthCm'];
     case dome: return ['domeModel','surface'];
     case trainer: return ['trainerModel'];
     case anchor: return ['anchorSite','anchorMount','anchorRecord'];
@@ -58,7 +61,7 @@ export function toolKeys(equipment: string): ToolKey[] {
     default: return [];
   }
 }
-export const isNumericToolKey = (key: ToolKey) => key==='padWidth' || key==='padDepth' || key==='padThickness' || key==='blockCm' || key==='strapCm' || key==='rollerCm' || key==='miniBallCm' || key === 'stepCm' || key === 'ballKg' || key === 'barKg';
+export const isNumericToolKey = (key: ToolKey) => key==='depthCm' || key==='padWidth' || key==='padDepth' || key==='padThickness' || key==='blockCm' || key==='strapCm' || key==='rollerCm' || key==='miniBallCm' || key === 'stepCm' || key === 'ballKg' || key === 'barKg';
 // A dial's adjustment range does not specify the setting for this hand.
 export function gripRange(value?:string) {
   return /\d\s*(?:kgf?|lbs?|mm|cm|단계|칸|킬로그램|파운드)?\s*(?:[-~〜–—−]|부터|에서|to)\s*\d/i.test(value?.normalize('NFKC') ?? '');
@@ -84,6 +87,7 @@ export function differentSettings(equipment: string, planned?: ToolSettings, ava
 export function setupLabel(equipment: string, settings?: ToolSettings): string {
   if (!settings || missingSettings(equipment, settings).length) return '';
   switch (equipment) {
+    case pool: return settings.poolLane+' · 수심 '+settings.depthCm+' cm';
     case dome: return settings.domeModel+' · '+settings.surface;
     case trainer: return settings.trainerModel!;
     // Inspection evidence stays in local records, never in the member-facing label.
