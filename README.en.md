@@ -30,6 +30,8 @@ npm --prefix frontend run dev
 
 ## Compose a plan
 
+Week moves show changes to the calendar gaps on either side. Review timing and recovery when adjacent sessions on the same or successive dates share movements or purposes.
+
 1. Choose **Create from a case** or **Review an existing plan**.
 2. Enter actual age, goal, experience/activity, time, frequency, equipment, and health/restriction information. Distinguish confirmed, unknown, not applicable, and conflicting information, with sources and confirmation dates. Selecting a case does not populate member facts.
 3. Choose a start date and 1–8-week duration, then compose a draft or add sessions manually. Existing text supports a bounded notation reader: `YYYY-MM-DD` date headings and one exercise per line, with Korean set, repetition, minute, and rest-second notation. Missing values, ranges, and compound units require manual correction. This is not unrestricted natural-language understanding.

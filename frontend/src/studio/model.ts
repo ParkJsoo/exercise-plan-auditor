@@ -15,7 +15,7 @@ import { allocationLabel, placeAt, placeIssue, type Allocation, type Inventory }
 import { differentSettings, missingSettings, settingsFor, setupLabel, toolKeys, TOOL_LABELS, unresolved, type ToolSettings } from './tools';
 import { createEntryId } from './entryId';
 /** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
-export const POLICY_VERSION = "studio-2026-12-13.23";
+export const POLICY_VERSION = "studio-2026-12-13.24";
 export type FactStatus = "confirmed" | "unknown" | "not_applicable" | "conflict";
 export type Fact = { status: FactStatus; value: string; source: string; confirmedAt: string };
 export type Goal = "fitness" | "body_composition" | "strength" | "hypertrophy" | "rehab";
@@ -547,6 +547,35 @@ function exerciseIdentity(exercise: Exercise): string {
 }
 const executionTextFields = ["name", "purpose", "instructions", "intensity", "load", "adjustment"] as const;
 
+// Date differences describe the calendar, not elapsed hours or clearance.
+function adjacentSessions(plan: Plan) {
+  const rows = plan.sessions.filter(s=>validDate(s.date)).sort((a,b)=>a.date.localeCompare(b.date));
+  return rows.slice(1).map((right,i)=>{
+    const left = rows[i];
+    const work = (s:Session)=>s.exercises.filter(e=>!['warm-up','cool-down'].includes(e.cardId));
+    const before = work(left);
+    const common = new Set<string>();
+    for (const ex of work(right)) {
+      if (ex.name.trim() && before.some(prev=>exerciseIdentity(prev)===exerciseIdentity(ex)))
+        common.add(ex.name.trim());
+      else if (ex.purpose.trim() && before.some(prev=>prev.purpose.trim()===ex.purpose.trim()))
+        common.add('목적 '+ex.purpose.trim());
+    }
+    const labels = [...common].slice(0,4).map(s=>s.length>48?s.slice(0,47)+'…':s);
+    if (common.size>4) labels.push('외 '+(common.size-4)+'건');
+    return { left, right, gap:daysBetween(left.date,right.date), overlap:labels.join(', ') };
+  });
+}
+
+function changedIntervals(plan:Plan, moved:Map<string,string>) {
+  return adjacentSessions(plan).flatMap(({left,right,gap,overlap})=>{
+    const a=moved.get(left.id) ?? left.date, b=moved.get(right.id) ?? right.date;
+    const next=daysBetween(a,b);
+    if (gap===next) return [];
+    return [a+' ~ '+b+' · 날짜 간격 '+gap+'일 → '+next+'일'+(overlap?' · 공통 '+overlap:'')];
+  });
+}
+
 export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review {
   const findings: Finding[] = [];
   const add = (status: Finding["status"], blocking: boolean, title: string, detail: string, location: Partial<Finding> = {}) => {
@@ -734,6 +763,11 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
       }
     }
   }
+  for (const {left,right,gap,overlap} of adjacentSessions(plan)) {
+    if (gap<=1 && overlap) add('option',false,'인접 회차의 반복 구성 확인',
+      left.date+' ~ '+right.date+' · 날짜 간격 '+gap+'일 · 공통 '+overlap+
+      '. 실제 수행 시각과 회복 상태를 확인하세요.',{sessionId:right.id});
+  }
   if (validDate(plan.startDate)) for (let week = 0; week < plan.weeks; week++) {
     const sessions = plan.sessions.filter((session) => { const day = daysBetween(plan.startDate, session.date); return day >= week * 7 && day < (week + 1) * 7; });
     if (wholePositive(member.daysPerWeek) && sessions.length > member.daysPerWeek) add("conflict", true, `${week + 1}주 횟수 제한 초과`, `${sessions.length}회 / 확인한 상한 ${member.daysPerWeek}회. 같은 날 여러 세션도 각각 계산합니다.`);
@@ -792,7 +826,7 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
     const preserved = extending ? "운동 종류·순서, 저항운동의 세트·횟수, 강도·휴식, 다른 회차"
       : request.scope === "exercise" ? "선택 운동의 움직임 목적과 대상 밖 세션"
       : request.scope === "session" ? "운동 종류·순서·휴식과 대상 밖 세션" + (minAerobicMinutes === undefined ? "" : ` · 유산소 최소 ${minAerobicMinutes}분`)
-      : "운동 종류·실행량·세션 간격과 대상 밖 주차";
+      : "운동 종류·실행량·이동한 주 안의 간격과 다른 주 일정";
     proposals.push({ id: createEntryId(), baseKey, scope: request.scope, title, reason: request.reason, objective, ...(request.targetMinutes === undefined ? {} : { targetMinutes: request.targetMinutes }), requestedGoal: request.goal, preserved, changed, tradeoff, plan: candidate });
   };
   const session = plan.sessions.find((item) => item.id === request.sessionId);
@@ -956,7 +990,9 @@ export function proposeAlternatives(member: Member, plan: Plan, request: Alterna
           s.exercises.some(ex => equipmentIssues(member,s,ex).length))) continue;
       const offset = Math.abs(shift) === 1 ? "하루" : `${Math.abs(shift)}일`;
       const dates = selected.map((session, i) => `${session.date} → ${shifted[i]}`).join(" · ");
-      push(`${week + 1}주 일정 ${offset} ${shift > 0 ? "뒤" : "앞"}로`, dates, "같은 7일 구간 안에서 세션 사이 간격을 지켰습니다. 바뀐 날짜에 실제 운동할 수 있는지 확인하세요.", next);
+      const edges=changedIntervals(plan,new Map(selected.map((s,i)=>[s.id,shifted[i]])));
+      push(`${week + 1}주 일정 ${offset} ${shift > 0 ? "뒤" : "앞"}로`,
+        [dates,...edges].join('\n'), "앞뒤 회차의 실제 시각과 회복 상태를 확인하세요.", next);
     }
   }
   if (restricted && plan.origin==='imported') for (const proposal of proposals) proposal.plan.sourceConfirmed=false;
