@@ -1,4 +1,5 @@
 import { sideOf } from './sideMovement';
+import { suspension } from './suspension';
 import { impact, pauseLabel, ranges, timeLabel } from './sideDose';
 import { sessionEnvironment } from './sessionEquipment';
 import { TOOL_LABELS, toolKeys } from './tools';
@@ -268,6 +269,12 @@ function ReviewFindings({ findings, plan, onNavigate }: {
     const date = session?.date || '날짜 미확인';
     const fieldLabel=(field:ExerciseField)=>{
       const type=exercise && sideOf(exercise);
+      if (type && suspension(type)) {
+        if (field==='position') return ranges[type];
+        if (field==='support') return '서스펜션 전용 고정점';
+        if (field==='both') return '세트·반복·유지 시간';
+        if (field==='rest'||field==='transition') return timeLabel(type,field);
+      }
       if (type && impact(type)) {
         if (field==='position') return ranges[type];
         if (field==='motion' || field==='rest' || field==='transition') return timeLabel(type,field);

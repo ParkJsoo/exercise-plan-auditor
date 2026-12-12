@@ -1,4 +1,4 @@
-import { impact } from './sideDose';
+import { checkExecution } from './sideDose';
 import { SideFields } from './SideFields';
 import { detachHandTool, handChange, replaceHandTool, updateSetup } from './sideMovement';
 import { everyday } from './everyday';
@@ -116,7 +116,7 @@ function ActionForm({ action, index, onChange: commit, draft, onApply }: {
         ...(movement.sideType==='ankle' && action.sideDose?.mode && action.sideDose.mode!==sideDose.mode ? {method:''} : {}),
         allocation:updateSetup(movement.sideType!,action.sideDose,sideDose,action.allocation),
       })}/>}
-      {impact(movement?.sideType) && intensityField}
+      {checkExecution(movement?.sideType) && intensityField}
       {site && <AllocationFields sideDose={action.sideDose} place={site} date={action.useFrom || seoulDate()} until={action.recurrence==='repeat'?action.useUntil:undefined}
         equipment={action.equipment} cardId={movement?.id ?? action.cardId} value={action.allocation} onChange={allocation=>onChange({allocation})}/>}
       {visitLoan(draft,action) && <>
@@ -128,7 +128,7 @@ function ActionForm({ action, index, onChange: commit, draft, onApply }: {
       </>}
       {!book && toolKeys(action.equipment).length > 0 && <p className="visit-hint">{setupLabel(action.equipment, draft.member.tools) || '정보·측정에서 장비 설정을 확인하세요.'}</p>}
       {movement?.sideType ? null : timedCard ? <p className="visit-hint" aria-live="polite">확인한 실행량: {action.amount || '소요 시간 확인 필요'}. 유산소 카드에는 직접 입력한 분량을 휴식 포함 총시간으로 기록합니다.</p> : <Field label="확인한 실행량" value={action.amount} onChange={amount => onChange({ amount })} />}
-      {!impact(movement?.sideType) && intensityField}
+      {!checkExecution(movement?.sideType) && intensityField}
       {!movement?.sideType && <Field label="휴식 방법" value={action.rest} onChange={rest => onChange({ rest })} />}
       <Note label="현장 수행 확인" value={action.fieldCheck} onChange={fieldCheck => onChange({ fieldCheck })} placeholder="직접 확인한 동작·방법·반응" />
     </fieldset>}

@@ -1,3 +1,4 @@
+import { mounts } from './suspension';
 import { TOOL_LABELS, toolKeys, gripRange, isNumericToolKey, type ToolKey, type ToolSettings } from './tools';
 export function Field({ label, value, onChange, type = 'text', min, max, step, inputId }: {
   label: string; value: string | number | null; onChange: (v: string) => void; type?: string; min?: number; max?: number; step?: number | 'any'; inputId?: string;
@@ -11,6 +12,13 @@ export function ToolFields({ equipment, tools, onChange, prefix = '', idFor }: {
   const keys = toolKeys(equipment);
   if (!keys.length) return null;
   return <div className="tool-fields">{keys.map(key => {
+    if (key==='anchorMount') return <label key={key} className="studio-field">
+      <span>{prefix+TOOL_LABELS[key]}</span>
+      <select aria-label={prefix+TOOL_LABELS[key]} id={idFor?.(key)} value={tools?.anchorMount??''} onChange={e=>onChange({...tools,anchorMount:e.target.value})}>
+        <option value="">설치 방식 확인…</option>
+        {mounts.map(name=><option key={name}>{name}</option>)}
+      </select>
+    </label>;
     const numeric = isNumericToolKey(key);
     return <Field key={key} label={prefix + TOOL_LABELS[key]} inputId={idFor?.(key)}
       value={tools?.[key] ?? null} type={numeric ? 'number' : 'text'} step={numeric ? 'any' : undefined}

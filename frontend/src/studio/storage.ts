@@ -76,6 +76,7 @@ const goal = enumeration("fitness", "body_composition", "strength", "hypertrophy
 const kind = enumeration("resistance", "aerobic", "mobility");
 const fact = object({ status, value: text, source: text, confirmedAt: short });
 const toolSettings = optional(object({
+  trainerModel:optional(short),anchorSite:optional(short),anchorMount:optional(short),anchorRecord:optional(short),
   padWidth: optional(amount), padDepth: optional(amount), padThickness: optional(amount),
   gripSpan: optional(short), gripGrade: optional(short), fingerSize: optional(short), fingerGrade: optional(short),
   sliderSurface: optional(short),
@@ -88,6 +89,7 @@ const toolSettings = optional(object({
 const sideRow = optional(object({sets:amount,reps:amount,hold:amount}));
 const sideDose = optional(object({
   mode:optional(enumeration('left','right','leftFirst','rightFirst','together')), left:sideRow,right:sideRow,both:sideRow,
+  strapMark:optional(short),lean:optional(short),angle:optional(amount),reach:optional(short),
   gapM:optional(amount), courseM:optional(amount),
   motion:optional(amount), rest:optional(amount), transition:optional(amount), assistance:optional(amount), position:optional(short),
 }));

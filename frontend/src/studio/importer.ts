@@ -1,3 +1,4 @@
+import { suspensionVariant, suspensionLimit, suspensionQuestions } from './suspension';
 import { impactLimit, impactQuestions, impactVariant } from './impact';
 import { handTool } from './sideDose';
 import { siteQuestions, ambiguousVariant, kneeVariantQuestion } from './sideMovement';
@@ -6,10 +7,12 @@ import { createEntryId } from './entryId';
 import { CARDS, emptyPlan, makeExercise, type Member, type Plan, type Session } from './model';
 
 // Only the exercise and its setup fields can trigger a supervised movement question.
+const questions={...siteQuestions,...impactQuestions,...suspensionQuestions};
 const fieldBoundary=/[;|]|(?=(?:수행|방법|장비|도구|기구|강도|척도|조절|부하|휴식|주의|제한)\s*[:：])/;
 function siteQuestion(heading:string, fields:string[]) {
   const setup=fields.filter(field=>/^\s*(?:수행|방법|장비|도구|기구|부하)\s*[:：]/.test(field));
-  const variant=impactVariant([heading,...setup].join(' '));
+  const description=[heading,...setup].join(' ');
+  const variant=suspensionVariant(description) ?? impactVariant(description);
   if (variant) return variant;
   const parts=[heading];
   if (/걷기|서기|보행/.test(movementName(heading))) {
@@ -55,7 +58,7 @@ export function readPlanText(text: string, member: Member, startDate: string, we
       return Number(hits[0][1]);
     };
     exercise.cardId = card?.id ?? 'custom';
-    exercise.name = site ? (site==='pad' || site==='cones' ? siteQuestions[site] : impactQuestions[site]) : kneeVariant ? kneeVariantQuestion : card?.name ?? line.split(/\s+\d|[,;|]/)[0].replace(/^[-•]\s*/, '');
+    exercise.name = site ? questions[site] : kneeVariant ? kneeVariantQuestion : card?.name ?? line.split(/\s+\d|[,;|]/)[0].replace(/^[-•]\s*/, '');
     exercise.sets = number('세트');
     exercise.reps = number('회(?!\\s*\\/\\s*주)');
     const activeText = line.replace(/휴식\s*-?\d+(?:\.\d+)?(?:\s*[~～–—-]\s*\d+(?:\.\d+)?)?\s*분/g, '').replace(/-?\d+(?:\.\d+)?(?:\s*[~～–—-]\s*\d+(?:\.\d+)?)?\s*분\s*휴식/g, '');
@@ -84,7 +87,7 @@ export function readPlanText(text: string, member: Member, startDate: string, we
       exercise.kind=site==='pad' || site==='cones'?'mobility':'resistance';
       exercise.sets=exercise.reps=exercise.restSeconds=exercise.minutes=null;
       exercise.load=exercise.instructions=exercise.intensity=exercise.adjustment='';
-      notices.push(site==='outside' ? impactLimit : '현장 지도자와 함께하는 동작인지 원문에서 확인하세요. 공간·지지 조건과 실행량은 직접 대조합니다.');
+      notices.push(site==='suspensionOther' ? suspensionLimit : site==='outside' ? impactLimit : '현장 지도자와 함께하는 동작인지 원문에서 확인하세요. 공간·지지 조건과 실행량은 직접 대조합니다.');
     } else if (everyday(exercise.cardId)?.sideType || ambiguousVariant(exercise.name)) {
       exercise.kind=card?.kind ?? 'resistance';
       exercise.sets=exercise.reps=exercise.restSeconds=exercise.minutes=null;

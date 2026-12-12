@@ -1,4 +1,4 @@
-import {impactDose,coneWalk,inputMovement,confirmConditions} from './equipmentTask';
+import { suspensionDose, impactDose,coneWalk,inputMovement,confirmConditions} from './equipmentTask';
 import {checkPrintSource} from './printComparison';
 import { expect, test, type Page } from '@playwright/test';
 import { blankMember } from '../src/studio/model';
@@ -634,4 +634,37 @@ test('투척과 착지 · 원문 양발 점프는 스쿼트와 구분하고 장�
   await f('조절·중단·재확인 조건').fill('통증 발생 시 중단');
   await confirmConditions(root);await page.getByRole('checkbox',{name:/원문과 일정/}).check();
   await finish(page);await expect(page.locator('.member-output')).toContainText('착지 후 멈춤 3초');
+});
+
+test('서스펜션 · TRX 로우 원문을 대조해 장소별 장비와 설정을 별도 확인한다',async({page})=>{
+  await page.setViewportSize({width:1440,height:940});page.setDefaultTimeout(5500);
+  await fillMember(page,'import');
+  const f=(name:string)=>page.getByLabel(name,{exact:true});
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  await click('장소별 장비 관리 시작');
+  for(const item of ['서스펜션 트레이너','서스펜션 전용 고정점']){
+    await f('등록할 장비').selectOption(item);await click('+ 장비 등록');
+    await f('이용 상태').selectOption('available');await f('보유 수량 (개)').fill('1');
+    if(item==='서스펜션 트레이너') await f('서스펜션 제품 모델').fill('합성 S1');
+    else{
+      await f('시설 내 고정점 위치·번호').fill('4번');await f('전용 고정점 연결 방식').selectOption({index:2});
+      await f('시설 점검 근거 (내부 기록)').fill('시설 기록 4');
+    }
+  }
+  await confirmMember(page);
+  const raw='TRX low row 1세트 2회; 수행: 양발 지지 후 양손으로 당기기';
+  await f('기존 계획 원문').fill('2026-12-30\n'+raw);await click('원문 읽고 확인하기');
+  await expect(f('운동 이름')).toHaveValue('서스펜션 로우 · 지지 방식 확인');
+  page.once('dialog',d=>d.dismiss());await click('서스펜션 양손 로우로 확인');
+  await expect(f('필요 장비')).toHaveValue('');
+  page.once('dialog',d=>d.accept());await click('서스펜션 양손 로우로 확인');
+  const root=page.locator('.exercise-card').first();
+  await expect(root.locator('blockquote')).toContainText(raw);
+  await suspensionDose(root);
+  await f('강도·척도').fill('노력 0~10 중 2');await f('부하 또는 현장 부하 결정 방법').fill('양발 위치 유지');
+  await f('장소별 장비 선택').selectOption({index:1});
+  await f('함께 필요한 지지물 · 서스펜션 전용 고정점').selectOption({index:1});
+  await f('조절·중단·재확인 조건').fill('통증 발생 시 중단');
+  await confirmConditions(root);await page.getByRole('checkbox',{name:/원문과 일정/}).check();
+  await finish(page);await expect(page.locator('.member-output')).toContainText('직립에서 18°');
 });

@@ -45,3 +45,12 @@ export async function impactDose(root:Locator, movement:'slam'|'jump') {
   await f('준비·이동 합계 (초)').fill('15');
   await f('추가 보조 시간 합계 (초)').fill('0');
 }
+
+export async function suspensionDose(root:Locator, press=false) {
+  const f=(label:string)=>root.getByLabel(label,{exact:true});
+  await inputMovement(root,'together',press?'양손 밀기':'양손 당기기','발 위치·간격',press?'B선, 골반 너비':'A선, 골반 너비',1);
+  await f('양쪽 줄 길이·표식').fill(press?'길게 4번':'짧게 2번');
+  await f('몸의 기울기').selectOption(press?'가볍게 기울임':'각도 측정');
+  if(!press) await f('직립 기준 기울기 (°)').fill('18');
+  await f('확인한 동작 범위').fill(press?'가슴이 손 사이까지':'갈비뼈 옆까지');
+}

@@ -1,11 +1,16 @@
+import { suspension } from './suspension';
+
 // A row is one uninterrupted series of sets. Both arms together count once.
 // Enter switching, positioning, and assistance once for the whole movement.
-export type SideType = 'knee' | 'steps' | 'row' | 'wall' | 'directed' | 'roller' | 'miniBall' | 'reach' | 'yogaRing' | 'block' | 'strap' | 'slider' | 'ankle' | 'wrist' | 'gripper' | 'fingers' | 'pad' | 'cones' | 'slam' | 'jump';
+export type SideType = 'knee' | 'steps' | 'row' | 'wall' | 'directed' | 'roller' | 'miniBall' | 'reach' | 'yogaRing' | 'block' | 'strap' | 'slider' | 'ankle' | 'wrist' | 'gripper' | 'fingers' | 'pad' | 'cones' | 'slam' | 'jump' | 'suspensionRow' | 'suspensionPress';
 export const jointLabels:Partial<Record<SideType,string>>={
+  suspensionRow:'양손 당기기', suspensionPress:'양손 밀기',
   slam:'내리치기', jump:'양발 착지', pad:'양발 서기', cones:'걷기', roller:'양팔 동시', miniBall:'몸통', block:'앉은 자세', wrist:'양어깨 동시',
 };
 export const impact=(type?:SideType)=>type==='slam' || type==='jump';
+export const checkExecution=(type?:SideType)=>impact(type) || suspension(type);
 export function siteRule(type?:SideType) {
+  if (suspension(type)) return '매회 지도자와 고정·줄 점검 후 한 명씩, 양손으로 잡고 양발은 바닥에 두세요. 손상·흔들림·미끄러짐·통증 시 중단하세요.';
   if (type==='slam') return '지도자 입회 필수 · 한 명씩, 튀는 공은 잡지 마세요.';
   if (type==='jump') return '지도자 입회 필수 · 한 명씩 실시하고 착지 후 바로 다시 뛰지 마세요.';
   if (type==='pad') return '지도자 입회 필수 · 눈을 뜨고 고정 난간을 양손으로 잡으세요.';
@@ -31,6 +36,7 @@ export const sideHints:Partial<Record<SideType,string>>={
 export const togetherOnly=(type:SideType)=>!!jointLabels[type];
 export const needsHold=(type:SideType)=>impact(type) || ['pad','roller','yogaRing','block','strap','ankle'].includes(type);
 export const ranges:Partial<Record<SideType,string>>={
+  suspensionRow:'발 위치·간격', suspensionPress:'발 위치·간격',
   slam:'낙하·회수 구역', jump:'착지 지점과 확인한 점프 범위',
   pad:'패드 위 두 발 간격', cones:'출발 위치와 회전 동선',
   gripper:'손잡이를 쥘 범위', fingers:'다섯 손가락을 벌릴 범위',
@@ -44,6 +50,7 @@ export type SideRow = { sets:number|null; reps:number|null; hold:number|null };
 export type SideDose = {
   mode?: Mode; left?:SideRow; right?:SideRow; both?:SideRow;
   motion?:number|null; rest?:number|null; transition?:number|null; assistance?:number|null;
+  strapMark?:string; lean?:string; angle?:number|null; reach?:string;
   position?:string; gapM?:number|null; courseM?:number|null;
 };
 export const modes: Record<Mode,Side[]> = {
@@ -56,6 +63,7 @@ export const timeLabels = {
 };
 export const sideFields = {
   mode:'수행 방식', left:'왼쪽 실행량', right:'오른쪽 실행량', both:'동시 실행량',
+  strapMark:'양쪽 줄 길이·표식', lean:'몸의 기울기', angle:'직립 기준 기울기 (°)', reach:'확인한 동작 범위',
   gapM:'콘 중심 사이 간격 (m)', courseM:'양끝 여유 포함 사용 가능 길이 (m)',
   position:'착용 위치·도달 범위', ...timeLabels,
 };
@@ -141,7 +149,9 @@ export function measureDose(type:SideType, dose:SideDose={}) {
   const ready=!issues.length;
   const seconds=ready ? total : null;
   const summary=amounts.join('\n');
-  const timing=ready ? [
+  const timing=ready && suspension(type) ?
+    '1회 동작 '+dose.motion+'초 · 유지 '+dose.both!.hold+'초 · 준비·이동 '+dose.transition+'초 · 보조 '+dose.assistance+'초'
+    : ready ? [
     type==='slam' ? '1회 내리치기·회수 '+dose.motion+'초' : type==='jump' ? '1회 점프·착지 '+dose.motion+'초' : '1'+quantity+' 동작 '+dose.motion+'초',
     ...rows.filter(side=>type!=='cones' && !needsHold(type) && !(handTool(type) && dose[side]?.hold)).map(side=>rowLabel(type,side)+' 1'+quantity+' 유지 '+dose[side]!.hold+'초'),
     type==='cones' && dose.both?.hold ? '매 왕복 후 정지 '+dose.both.hold+'초' : '',

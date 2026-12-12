@@ -1,4 +1,4 @@
-import { impactDose, coneWalk, inputMovement, confirmConditions } from './equipmentTask';
+import { suspensionDose, impactDose, coneWalk, inputMovement, confirmConditions } from './equipmentTask';
 import { checkPrintSource } from './printComparison';
 import { test, expect, type Page } from '@playwright/test';
 
@@ -820,4 +820,41 @@ for(const width of [390,768,1440]) test(width+'px 투척과 착지 · 바닥 사
   await noOverflow(page);await jump.locator('.side-dose').evaluate(el=>el.scrollIntoView({block:'start'}));
   await jump.locator('.side-dose').screenshot({path:info.outputPath('jump.png')});
   await finish(['무반발 슬램볼','개당 2.5 kg','회수 후 준비 3초','착지 후 멈춤 3초','지도자 입회 필수','3분 54초'],info.outputPath('impact.pdf'));
+});
+
+for(const width of [390,768,1440]) test(width+'px 서스펜션 · 고정점과 기울기 수정 후 양손 로우와 프레스를 재검토한다',async({page},info)=>{
+  const {f,add,start,exercise,review,finish,click}=await beginToolPlan(page,width);
+  await add('서스펜션 트레이너');await f('서스펜션 제품 모델').fill('합성 S1');
+  for(const site of ['1번','2번']){
+    await add('서스펜션 전용 고정점');
+    await f('시설 내 고정점 위치·번호').fill(site);
+    await f('전용 고정점 연결 방식').selectOption({index:1});
+    await f('시설 점검 근거 (내부 기록)').fill('비공개 점검표 '+site);
+  }
+  await start('서서 당기기와 밀기');
+  const row=await exercise('suspension-row','줄과 발 위치를 유지');
+  const support='함께 필요한 지지물 · 서스펜션 전용 고정점';
+  await suspensionDose(row);await review();
+  await page.getByRole('button',{name:/양손 로우 서스펜션 전용 고정점 수정/}).click();
+  const point=row.getByLabel(support,{exact:true});
+  await expect(point).toBeFocused();await point.selectOption({index:1});await confirmConditions(row);
+  const guard=row.getByLabel('매번 현장 지도자가 동작을 직접 관찰');
+  await point.selectOption({index:2});await expect(guard).toHaveValue('unknown');await confirmConditions(row);
+  const angle=f('직립 기준 기울기 (°)');
+  await angle.fill('90');await expect(guard).toHaveValue('unknown');await review();
+  await page.getByRole('button',{name:/양손 로우 직립 기준 기울기 .* 수정/}).click();
+  await expect(angle).toBeFocused();await angle.fill('22.5');await confirmConditions(row);
+  const setup=row.locator('.suspension-setup');
+  await setup.evaluate(el=>el.scrollIntoView({block:'center'}));await setup.screenshot({path:info.outputPath('angle.png')});
+  const press=await exercise('suspension-press','확인한 시작 자세 유지');
+  await suspensionDose(press,true);await press.getByLabel(support,{exact:true}).selectOption({index:2});
+  await confirmConditions(press);
+  const intact=press.getByLabel(/연결부에 마모나 손상/);
+  await intact.selectOption('no');await review();
+  await expect(page.getByText(/수행 불가 · 줄·손잡이/).first()).toBeVisible();
+  await page.getByRole('button',{name:/체스트 프레스 수행 조건 수정/}).click();
+  await expect(intact).toBeFocused();await intact.selectOption('yes');await noOverflow(page);
+  if(width===1440){await click('작업 저장');await page.reload();await click('저장한 작업 불러오기');}
+  await finish(['합성 S1','2번','직립에서 22.5°','앞으로 가볍게 기울임','A선, 골반 너비','B선, 골반 너비','50초','고정·줄 점검'],info.outputPath('trainer.pdf'));
+  await expect(page.locator('.member-output')).not.toContainText('비공개');
 });

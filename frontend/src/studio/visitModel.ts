@@ -1,6 +1,7 @@
 import { ambiguousVariant, sideMovement } from './sideMovement';
 import { impactVariant, impactCorrection, impactLimit, impactMismatch } from './impact';
-import { impact, siteRule, type SideDose } from './sideDose';
+import { excludedMount, suspension, suspensionLimit, suspensionMismatch, suspensionMention } from './suspension';
+import { checkExecution, siteRule, type SideDose } from './sideDose';
 import { comparable, everyday, movementName } from './everyday';
 import { visitPlaceId, visitDependencies, visitStockIssues } from './visitEquipment';
 import { allocateCard, loan, pickStock, placeAt, requirement, allocationLabel } from './inventory';
@@ -11,7 +12,7 @@ import { createEntryId } from './entryId';
 import { ambiguousIntensity, blankMember, CARDS, seoulDate, validDate, type Fact, type Member } from './model';
 import type { BodyMeasurement } from './BodyInput';
 
-export const VISIT_POLICY = 'single-visit-2026-12-12.11';
+export const VISIT_POLICY = 'single-visit-2026-12-12.12';
 export type VisitCheckType = 'question' | 'measurement' | 'environment';
 export type VisitAction = {
   sideDose?:SideDose;
@@ -65,7 +66,7 @@ export function editVisit(draft: VisitDraft, update: (next: VisitDraft) => void)
     const type=everyday(action.cardId,action.title)?.sideType;
     const site=siteRule(type);
     const siteChanged=site && before && (
-      impact(type) && (before.intensity!==action.intensity || before.method!==action.method) ||
+      checkExecution(type) && (before.intensity!==action.intensity || before.method!==action.method) ||
       before.when!==action.when || before.where!==action.where ||
       before.recurrence!==action.recurrence || before.useFrom!==action.useFrom || before.useUntil!==action.useUntil || draft.date!==next.date);
     if (siteChanged && action.allocation) action.allocation.conditions=undefined;
@@ -148,7 +149,12 @@ function exerciseIssues(draft: VisitDraft, action: VisitAction, today: string): 
   const type=everyday(action.cardId,action.title)?.sideType;
   const variant=!type && ambiguousVariant(action.title);
   if (variant)
-    issues.push(issue('unsupported',variant==='unsupported-impact'?impactLimit:'동작 구분 필요. 운동 카드를 선택하거나 자세와 지지물이 드러나도록 행동 이름을 수정하세요.'));
+    issues.push(issue('unsupported',variant==='unsupported-suspension'?suspensionLimit:variant==='unsupported-impact'?impactLimit:'동작 구분 필요. 운동 카드를 선택하거나 자세와 지지물이 드러나도록 행동 이름을 수정하세요.'));
+  if (suspension(type) && excludedMount(action.where)) issues.push(issue('unsupported',suspensionLimit));
+  if (suspensionMention(action.alternative) || suspensionMention(action.backup?.equipment??''))
+    issues.push(issue('unsupported','서스펜션은 별도 운동 행동으로 추가해 장비와 전용 고정점을 확인하세요.'));
+  if ([action.method,action.amount,action.equipment,action.sideDose?.position,action.sideDose?.strapMark,action.sideDose?.reach]
+      .some(value=>value && suspensionMismatch(type,value))) issues.push(issue('unsupported',suspensionLimit));
   if (impactVariant(action.alternative))
     issues.push(issue('unsupported','여건별 대안에 점프·투척을 넣을 수 없습니다. 지원하는 동작은 별도 운동 행동으로 추가해 현장 조건을 확인하세요.'));
   if ([action.method,action.amount,action.sideDose?.position].some(value=>value && impactMismatch(type,value)))

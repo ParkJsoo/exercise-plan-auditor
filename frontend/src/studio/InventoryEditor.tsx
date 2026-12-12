@@ -1,11 +1,13 @@
 import { communityTool, communityTools, matchesTool } from './communityTools';
-import { impact, siteRule, sides, type SideDose } from './sideDose';
+import { checkExecution, siteRule, sides, type SideDose } from './sideDose';
 import { directed } from './rehabOrders';
-import { impactCards, communityCards, everyday, supportFor } from './everyday';
+import { suspensionCards, impactCards, communityCards, everyday, supportFor } from './everyday';
 import { useState } from 'react';
 import { createEntryId } from './entryId';
 import { Field, ToolFields } from './EquipmentFields';
-import { currentChecks, resetStrapChecks, availability, loan, perUnit, placeAt, placeIssue, requirement, spec, stock, type Allocation, type Inventory, type Place, type Stock } from './inventory';
+import { anchor, trainer } from './suspension';
+import { differentSettings } from './tools';
+import { siteEquipmentReady, currentChecks, resetStrapChecks, availability, loan, perUnit, placeAt, placeIssue, requirement, spec, stock, type Allocation, type Inventory, type Place, type Stock } from './inventory';
 import './inventory.css';
 
 const accessLabels: Record<Stock['access'], string> = {
@@ -20,7 +22,7 @@ function ToolNote({name}:{name:string}) {
   return <div className="tool-note">
     <strong>{name} · {tool.english}</strong>
     <p>{tool.note}</p>
-    <small>{card ? <>직접 선택 · {card.name}{card.support && ' + '+card.support}<br/>{card.english}</> : '장비 등록 전용'} · 자동 초안 제외</small>
+    <small>{name===trainer || name===anchor ? '직접 선택 · '+suspensionCards.map(c=>c.name).join(' / ') : card ? <>직접 선택 · {card.name}{card.support && ' + '+card.support}<br/>{card.english}</> : '장비 등록 전용'} · 자동 초안 제외</small>
   </div>;
 }
 const describe = (i: Stock) => [i.equipment, spec(i), i.count != null && i.count + '개', loan(i) && ((i.start || '시작일 미확인')+' ~ '+(i.end || '기한 미확인'))].filter(Boolean).join(' · ');
@@ -179,22 +181,24 @@ export function AllocationFields({place,equipment,value,date,until,cardId,sideDo
       {attached && r && <>
         {card && <small className="selected-stock">{[attached.count==null ? '보유 수량 미확인' : '보유 '+attached.count+'개',
           spec(attached),availability(attached,{date,until},main ? cardId : '')[0]?.message].filter(Boolean).join(' · ')}</small>}
-        {(spec(r)!==spec(attached) || r.detail!==attached.detail) && <button type="button" onClick={()=>select(attached)}>변경한 규격으로 다시 선택</button>}
+        {(spec(r)!==spec(attached) || r.detail!==attached.detail || differentSettings(r.equipment,r.tools,attached.tools).length>0) && <button type="button" onClick={()=>select(attached)}>변경한 규격으로 다시 선택</button>}
         {key!=='other' && <Field inputId={inputId?.(main?'quantity':'supportQuantity')} label={main?'사용 수량 (개)':'함께 쓰는 수량 (개)'} type="number" min={1} value={r.quantity} onChange={v=>onChange({...value,conditions:resetStrapChecks(value),[key]:{...r,quantity:amount(v)}},false)} />}
         {perUnit(attached.equipment) && <small>개당 무게와 실제 사용하는 개수를 확인하세요.</small>}
       </>}
     </div>;
   };
   return <div className="allocation-fields">
-    {card?.english && !impact(card.sideType) && <p>{card.instructions}</p>}
+    {card?.english && !checkExecution(card.sideType) && <p>{card.instructions}</p>}
     {card?.equipment==='맨몸' && <strong>맨몸 · 이 장소에서 착지 공간과 지도자를 확인하세요.</strong>}
     {card && card.equipment!=='맨몸' && <strong>{card.equipment} {bothArms?'한 팔당 ':''}{card.units}개{support && ' + '+support+' 1개'} · 같은 장소에서 준비</strong>}
     {primary && field('primary')}
     {bothArms && field('other')}
     {(card || task ? support || value?.support : place.items.length>0 || value?.support || cardId==='wall-push') && field('support')}
-    {card && <>
+    {card && (!siteEquipmentReady(value,cardId,place)
+      ? <p>이 장소의 서스펜션 트레이너와 전용 고정점을 선택하면 점검 항목이 열립니다. 규격이 바뀌면 새 설정을 선택하세요.</p>
+      : <>
       <strong>수행 조건</strong>
-      {site && <p>장소·날짜·실행량{impact(card.sideType) && '·강도·방법'}이 바뀌면 공간과 지도자 입회를 다시 확인하세요.</p>}
+      {site && <p>장소·날짜·실행량{checkExecution(card.sideType) && '·강도·방법'}이 바뀌면 공간과 지도자 입회를 다시 확인하세요.</p>}
       {card.id==='strap-leg' && <Field inputId={inputId?.('strapGrip')} label="스트랩 잡는 위치" value={conditions?.grip ?? ''}
         onChange={grip=>onChange({...value,conditions:{cardId,grip,checks:checks.map(()=>'unknown')}},false)} />}
       {card.id==='flat-pull-apart' && <Field inputId={inputId?.('grip')} label="양손 간격" value={conditions?.grip ?? ''}
@@ -207,6 +211,6 @@ export function AllocationFields({place,equipment,value,date,until,cardId,sideDo
           }}>
           <option value="unknown">미확인</option><option value="yes">가능 확인</option><option value="no">불가</option>
         </select></label>)}
-    </>}
+    </>)}
   </div>;
 }

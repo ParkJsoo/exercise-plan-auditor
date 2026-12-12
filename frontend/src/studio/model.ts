@@ -1,5 +1,6 @@
 import { directed, missingOrderGrade, keyOf, orderFor, orderGroups, orderIssues, omissions, pendingComparison, sameDose, type OrderRole } from './rehabOrders';
 import { noAnchor } from './inventory';
+import { suspensionLimit, suspensionMismatch, suspension } from './suspension';
 import { impactCorrection, impactLimit, impactMismatch } from './impact';
 import { siteRule, handTool, sideFields, secondsLabel, type SideDose } from './sideDose';
 import { sideInfo, sideOf, ambiguousVariant } from './sideMovement';
@@ -11,7 +12,7 @@ import { allocationLabel, placeAt, placeIssue, type Allocation, type Inventory }
 import { differentSettings, missingSettings, settingsFor, setupLabel, toolKeys, TOOL_LABELS, unresolved, type ToolSettings } from './tools';
 import { createEntryId } from './entryId';
 /** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
-export const POLICY_VERSION = "studio-2026-12-12.16";
+export const POLICY_VERSION = "studio-2026-12-12.17";
 export type FactStatus = "confirmed" | "unknown" | "not_applicable" | "conflict";
 export type Fact = { status: FactStatus; value: string; source: string; confirmedAt: string };
 export type Goal = "fitness" | "body_composition" | "strength" | "hypertrophy" | "rehab";
@@ -558,7 +559,12 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
       const measured=sideInfo(ex);
       const variant=!movement && ambiguousVariant(ex.name);
       if (variant)
-        add("unsupported",true,"동작 구분 필요",variant==='unsupported-impact'?impactLimit:"수행 자세·지지물·운동할 쪽을 확인한 뒤 구체적인 동작 이름을 적으세요.",{...exLoc,exerciseFields:["name"]});
+        add("unsupported",true,"동작 구분 필요",variant==='unsupported-suspension'?suspensionLimit:variant==='unsupported-impact'?impactLimit:"수행 자세·지지물·운동할 쪽을 확인한 뒤 구체적인 동작 이름을 적으세요.",{...exLoc,exerciseFields:["name"]});
+      const strapFields=(['instructions','load','equipment','position','strapMark','reach'] as const).filter(field=>{
+        const value=field==='position'||field==='strapMark'||field==='reach'?ex.sideDose?.[field]:ex[field];
+        return value && suspensionMismatch(movement?.sideType,value);
+      });
+      if (strapFields.length) add('unsupported',true,'서스펜션 방식 확인',suspensionLimit,{...exLoc,exerciseFields:strapFields});
       const impactFields=(['instructions','load','position'] as const).filter(field=>{
         const value=field==='position' ? ex.sideDose?.position : ex[field];
         return value && impactMismatch(movement?.sideType,value);
@@ -594,7 +600,7 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
         add("conflict", true, "운동 카드의 필요 장비와 다름", `${card.name}에는 ${card.equipment} 장비가 필요합니다.`, { ...exLoc, exerciseFields: ["equipment"] });
       const missing = missingSettings(ex.equipment, ex.tools);
       const mismatch = differentSettings(ex.equipment, ex.tools, member.tools);
-      if (missing.length) add("unknown", true, "사용할 장비 설정 확인", "장비 조건은 원문 또는 현장에서 확인하세요. 높이와 중량은 양수로 입력하세요.", { ...exLoc, exerciseFields: missing });
+      if (missing.length && !suspension(movement?.sideType)) add("unknown", true, "사용할 장비 설정 확인", "장비 조건은 원문 또는 현장에서 확인하세요. 높이와 중량은 양수로 입력하세요.", { ...exLoc, exerciseFields: missing });
       else if (!member.inventory && mismatch.length && equipmentAvailable(member, ex.equipment)) {
         const current = setupLabel(ex.equipment, member.tools);
         add(current ? "conflict" : "unknown", true, current ? "사용 가능한 설정과 다름" : "회원의 장비 설정 확인 필요",

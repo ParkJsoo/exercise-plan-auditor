@@ -1265,13 +1265,12 @@ test('투척과 착지 · 스쿼트 수행 설명을 연속 점프로 바꿔도 
   }
 });
 
-test('투척과 착지 · 같은 이름을 쓰던 수기 확정판에 새 동작의 현장 조건을 끼워 넣지 않는다',async()=>{
+for (const name of ['제자리 양발 점프 후 멈추기','서스펜션 양손 로우']) test(name+' · 같은 이름을 쓰던 수기 확정판에 새 동작의 현장 조건을 끼워 넣지 않는다',async()=>{
   const {projectPlan,projectVisit}=await import('../src/studio/handoutDocument');
   const {newVisit,createVisitAction}=await import('../src/studio/visitModel');
   const {startInventory}=await import('../src/studio/inventory');
   const user=member(),plan=generatePlan(user,'2026-12-30',1);
   const old=structuredClone(finalizePlan(user,plan,reviewPlan(user,plan),'합성 확인자'));
-  const name='제자리 양발 점프 후 멈추기';
   old.plan.sessions[0].exercises=[{...makeExercise('custom'),name,sets:2,reps:3}];
   expect(projectPlan(old,null,1).plan!.sessions[0].rows[0]).toMatchObject({dose:'2세트 × 3회',site:undefined});
   const draft=newVisit('2026-12-12',{member:user});
@@ -1279,4 +1278,95 @@ test('투척과 착지 · 같은 이름을 쓰던 수기 확정판에 새 동작
   const action={...createVisitAction('exercise'),title:name,adjustment:'기존 조건',amount:'2세트'};
   const handout=projectVisit({draft,selected:[action],held:[],kind:'practice',body:null},1);
   expect(handout.guide!.actions[0]).toMatchObject({amount:'2세트',adjustment:'기존 조건'});
+});
+
+test('서스펜션 · 모델·고정점과 지도 조건을 대조하고 실행량과 자세를 구분한다',async()=>{
+  const {trainer,anchor,mounts}=await import('../src/studio/suspension');
+  const {stock,availability,requirement,stockIssues}=await import('../src/studio/inventory');
+  const {assignStock}=await import('../src/studio/sessionEquipment');
+  const {suspensionCards,comparable}=await import('../src/studio/everyday');
+  const {projectPlan}=await import('../src/studio/handoutDocument');
+  const user=member(),plan=emptyPlan(user,'2026-12-30',1);
+  const s:Session={id:'1',title:'실내',date:plan.startDate,exercises:[]};plan.sessions.push(s);
+  const straps={...stock(trainer,{trainerModel:'S1'}),count:1};
+  const point={...stock(anchor,{anchorSite:'2번',anchorMount:mounts[0],anchorRecord:'내부 점검표'}),count:1};
+  const band={...stock('밴드',{bandAnchor:'2번',bandGrade:'A'}),count:1};
+  const place={id:'one',name:'센터',complete:true,items:[straps,band,point]};
+  user.inventory={weekly:[],places:[place]};
+  expect(availability({...point,detail:'문고정'},s).some(i=>i.status==='conflict')).toBe(true);
+  expect(availability({...straps,tools:{trainerModel:'도어 앵커'}},s).length).toBeGreaterThan(0);
+  expect(availability({...point,tools:{...point.tools,anchorSite:'Indoor 1'}},s)).toEqual([]);
+  for(const settings of [{anchorRecord:'문고정'},{anchorSite:'문'},{anchorSite:'밴드용 고정점'},{anchorRecord:'점검 예정'},{anchorRecord:''},{anchorMount:'임시'}]){
+    expect(availability({...point,tools:{...point.tools,...settings}},s).length).toBeGreaterThan(0);
+  }
+  for(const card of suspensionCards){
+    const e=assignStock(user,s,makeExercise(card.id));
+    expect(e.allocation?.primary?.itemId).toBe(straps.id);
+    expect(e.allocation?.support?.itemId).toBe(point.id);
+    expect(comparable(card.id,'band-row')).toBe(false);
+    e.sideDose={mode:'together',both:{sets:2,reps:3,hold:1},motion:5,assistance:0,transition:24,rest:60,
+      position:'A선, 어깨 너비',strapMark:'길이 3번',lean:'각도 측정',angle:22.5,reach:'확인 범위'};
+    e.load='발 위치 유지';e.intensity='노력 0~10 중 2';
+    s.exercises=[e];
+    expect(blockers(user,plan).some(i=>i.status==='unknown' && i.exerciseFields?.includes('conditions'))).toBe(true);
+    e.allocation!.conditions={cardId:e.cardId,checks:card.checks.map(()=>'yes'),site:{id:place.id,name:place.name,date:s.date}};
+    expect(blockers(user,plan)).toEqual([]);
+    expect(sessionMinutes(s)).toBe(2);
+    const review=reviewPlan(user,plan);
+    const output=projectPlan(finalizePlan(user,plan,review,'합성 확인자'),null,1);
+    expect(JSON.stringify(output)).not.toContain('내부 점검표');
+    expect(output.plan!.sessions[0].rows[0].site).toContain('양손으로 잡고 양발은 바닥에');
+    expect(output.plan!.sessions[0].rows[0].posture).toContain('직립에서 22.5°');
+    expect(output.plan!.sessions[0].rows[0].timing).toContain('총 2분');
+    expect(blockers({...user,rehab:rehabMember().rehab},plan).some(i=>i.status==='unsupported')).toBe(true);
+    expect(stockIssues(place,s,trainer,{...e.allocation,support:requirement(band,1)},card.id).some(i=>i.target==='support')).toBe(true);
+    expect(stockIssues({...place,items:[straps,band]},s,trainer,e.allocation,card.id).some(i=>i.target==='support')).toBe(true);
+    expect(stockIssues(place,{date:'2026-12-31'},trainer,e.allocation,card.id).some(i=>i.target==='conditions')).toBe(true);
+    for(const angle of [null,-1,0,90,NaN]) {
+      e.sideDose.angle=angle;
+      expect(blockers(user,plan).some(i=>i.exerciseFields?.includes('angle'))).toBe(true);
+    }
+    e.sideDose.angle=22.5;
+    e.instructions='한 손으로 매달리기';
+    expect(blockers(user,plan).some(i=>i.title==='서스펜션 방식 확인')).toBe(true);
+    e.instructions=card.instructions;
+    point.tools!.anchorRecord+=' 변경';
+    expect(reviewIsCurrent(review,user,plan)).toBe(false);
+    expect(blockers(user,plan).some(i=>i.exerciseFields?.includes('support'))).toBe(true);
+  }
+});
+
+test('서스펜션 · 원문에 있는 지지 방식과 제외 문구를 구분하고 각도·부하를 추측하지 않는다',async()=>{
+  const {readPlanText}=await import('../src/studio/importer');
+  const {ambiguousVariant}=await import('../src/studio/sideMovement');
+  const parse=(raw:string)=>readPlanText(raw,member(),'2026-12-30',1).plan.sessions[0].exercises[0];
+  for(const [raw,variant] of [
+    ['TRX low row 2세트 3회','suspension-row'],['서스펜션 체스트 프레스','suspension-press'],
+    ['TRX 한팔 로우','unsupported-suspension'],['밴드 로우; 장비: TRX','unsupported-suspension'],
+    ['서스펜션 로우; 방법: 발을 걸고 당기기','unsupported-suspension'],['TRX 문 고정 양손 로우','unsupported-suspension'],
+    ['TRX chest press; 부하: 중량 조끼','unsupported-suspension'],['TRX high row','unsupported-suspension'],
+  ]) {
+    const e=parse(raw);
+    expect(e).toMatchObject({cardId:'custom',equipment:'',sets:null,reps:null,load:'',sourceQuote:raw});
+    expect(ambiguousVariant(e.name),raw).toBe(variant);
+  }
+  expect(parse('밴드 로우; 조절: TRX 사용 금지').cardId).toBe('band-row');
+});
+
+test('서스펜션 · 직접 입력한 지지물과 상담 대안으로 전용 장비 점검을 건너뛸 수 없다',async()=>{
+  const {createVisitAction,newVisit,reviewVisit}=await import('../src/studio/visitModel');
+  const {stock,requirement}=await import('../src/studio/inventory');
+  const user=member(), plan=emptyPlan(user,'2026-12-30',1), e=makeExercise('squat');
+  const support=stock('TRX');
+  user.inventory={weekly:[],places:[{id:'one',name:'센터',complete:true,items:[support]}]};
+  plan.sessions=[{id:'a',title:'실내',date:plan.startDate,exercises:[e]}];
+  e.allocation={support:requirement(support)};
+  expect(blockers(user,plan).some(i=>i.exerciseFields?.includes('support'))).toBe(true);
+  const draft=newVisit('2026-12-12',{member:user});
+  draft.actions=[{...createVisitAction('exercise'),status:'selected',cardId:e.cardId,title:e.name,equipment:e.equipment,
+    method:e.instructions,allocation:e.allocation,placeId:'one'}];
+  expect(reviewVisit(draft).findings.some(i=>i.blocking && i.detail.includes('서스펜션 장비'))).toBe(true);
+  draft.actions[0].allocation=undefined;
+  draft.actions[0].alternative='TRX 로우';
+  expect(reviewVisit(draft).findings.some(i=>i.blocking && i.detail.includes('서스펜션은 별도'))).toBe(true);
 });

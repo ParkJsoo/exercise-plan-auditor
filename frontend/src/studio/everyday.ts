@@ -1,3 +1,4 @@
+import { anchor, trainer } from './suspension';
 import type { SideType } from './sideDose';
 import type { Card } from './model';
 
@@ -100,7 +101,24 @@ export const impactCards: EverydayCard[] = [
     checks:[...supervision,'바닥이 평평하고 안정적이며 미끄럽지 않고 충격을 흡수','머리 위와 착지 지점 주변에 장애물 없음',
       '점프 허용 범위를 확인하고 준비운동 실시','통증이나 부종 없이 양발 착지와 멈추기를 직접 확인']},
 ];
+const suspensionChecks=[...supervision,'이 모델의 실내 시설 사용과 해당 회원의 하중 조건 확인',
+  '시설 점검 기록과 제조사 지침에 맞는 전용 고정점·연결 방식',
+  '줄·손잡이·연결부에 마모나 손상, 날카로운 접촉면 없음',
+  '매회 시작 전 지도자가 연결과 하중을 점검하고 흔들리면 중지하기로 함',
+  '발이 미끄러지지 않고 기울이고 돌아올 공간 확보',
+  '양손으로 잡고 양발을 바닥에 둔 채 이 설정에서 몸통과 줄의 장력 제어'];
+export const suspensionCards: EverydayCard[] = [
+  {id:'suspension-row', name:'서스펜션 양손 로우', english:'Standing suspension low row',
+    purpose:'상체 당기기', kind:'resistance', sideType:'suspensionRow', equipment:trainer, support:anchor, units:1, compare:[],
+    instructions:'고정점을 보고 양손으로 잡아 뒤로 기울입니다. 몸을 곧게 유지하며 손잡이를 갈비뼈 쪽으로 당겼다가 천천히 돌아옵니다.',
+    checks:[...suspensionChecks,'고정점을 보고 뒤로 기울여 당기기 확인']},
+  {id:'suspension-press', name:'서스펜션 체스트 프레스', english:'Standing suspension chest press',
+    purpose:'상체 밀기', kind:'resistance', sideType:'suspensionPress', equipment:trainer, support:anchor, units:1, compare:[],
+    instructions:'고정점을 등지고 양손으로 잡아 앞으로 기울입니다. 몸을 곧게 유지하며 가슴을 손 사이로 내렸다가 밀어 돌아옵니다.',
+    checks:[...suspensionChecks,'고정점을 등지고 줄이 팔에 쓸리지 않게 밀기 확인']},
+];
 export const manualCards: EverydayCard[] = [
+  ...suspensionCards,
   ...impactCards,
   ...communityCards,
   ...everydayCards,

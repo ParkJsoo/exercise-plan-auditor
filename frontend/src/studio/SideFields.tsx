@@ -1,3 +1,4 @@
+import { leans, suspension } from './suspension';
 import { Field } from './EquipmentFields';
 import { loopPositions, sideMovement } from './sideMovement';
 import { impact, pauseLabel, siteRule, handTool, singleLimb, jointLabels, sideHints, ranges, togetherOnly, needsHold, secondsLabel, sideFields, sides, timeLabel, timeLabels, unit, rowLabel, type Mode, type SideDose, type SideType } from './sideDose';
@@ -11,6 +12,7 @@ export function SideFields({type,dose={},inputId,onChange,setup}:{
   const changeMode=(mode:Mode|undefined)=>{
     const resetRange=!!ranges[type] && !joint;
     const next:SideDose={mode,position:type==='directed' || resetRange ? undefined : dose.position};
+    if (suspension(type)) Object.assign(next,{strapMark:dose.strapMark,lean:dose.lean,angle:dose.angle,reach:dose.reach});
     if (type==='cones') { next.gapM=dose.gapM; next.courseM=dose.courseM; }
     const active=sides(next);
     const removed=sides(dose).some(k=>dose[k] && !active.includes(k));
@@ -35,6 +37,23 @@ export function SideFields({type,dose={},inputId,onChange,setup}:{
         {(joint || type==='wall') && <option value="together">{jointLabels[type] ?? '양팔 동시'}</option>}
       </select>
     </label>
+    {suspension(type) && <div className="suspension-setup">
+      <strong>{type==='suspensionRow'?'고정점을 보고 뒤로 기울이기':'고정점을 등지고 앞으로 기울이기'}</strong>
+      <p>양발은 바닥에 둡니다. 같은 줄 설정에서 몸을 세우면 대체로 부하가 줄어요. 발이나 줄 위치를 바꾸면 강도와 자세를 다시 확인하세요.</p>
+      <Field label={sideFields.strapMark} inputId={inputId?.('strapMark')} value={dose.strapMark??''}
+        onChange={strapMark=>onChange({...dose,strapMark})}/>
+      <Field label={ranges[type]!} inputId={inputId?.('position')} value={dose.position??''} onChange={position=>onChange({...dose,position})}/>
+      <label className="studio-field"><span>{sideFields.lean}</span>
+        <select aria-label={sideFields.lean} id={inputId?.('lean')} value={dose.lean??''} onChange={e=>onChange({...dose,lean:e.target.value,angle:null})}>
+          <option value="">현장에서 확인한 기울기…</option>
+          {leans.map(option=><option key={option}>{option}</option>)}
+        </select>
+      </label>
+      {dose.lean==='각도 측정' && <Field type="number" step="any" label={sideFields.angle} inputId={inputId?.('angle')}
+        value={dose.angle??null} onChange={v=>onChange({...dose,angle:number(v)})}/>}
+      <Field label={sideFields.reach} inputId={inputId?.('reach')} value={dose.reach??''} onChange={reach=>onChange({...dose,reach})}/>
+      <p>발 위치는 고정점 아래 바닥의 기준선과 발 간격으로 적으세요. 각도는 시작 자세에서 측정한 경우에만 입력합니다.</p>
+    </div>}
     {type==='cones' && <>
       {(['gapM','courseM'] as const).map(key=><Field key={key} label={sideFields[key]} type="number" step="any"
         value={dose[key]??null} inputId={inputId?.(key)} onChange={v=>onChange({...dose,[key]:number(v)})}/>)}
@@ -43,7 +62,7 @@ export function SideFields({type,dose={},inputId,onChange,setup}:{
       <span>{ranges[type]}</span>
       <textarea rows={2} id={inputId?.('position')} value={dose.position??''} onChange={e=>onChange({...dose,position:e.target.value})}/>
     </label>}
-    {type!=='cones' && !impact(type) && ranges[type] && (dose.mode || dose.position) && <Field label={ranges[type]!} value={dose.position??''} inputId={inputId?.('position')}
+    {type!=='cones' && !impact(type) && !suspension(type) && ranges[type] && (dose.mode || dose.position) && <Field label={ranges[type]!} value={dose.position??''} inputId={inputId?.('position')}
       onChange={position=>onChange({...dose,position})}/>}
     {type==='directed' && <Field label={setup || '자세·지지·보조 조건'} value={dose.position??''} inputId={inputId?.('position')}
       onChange={position=>onChange({...dose,position})}/>}

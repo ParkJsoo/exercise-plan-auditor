@@ -1,3 +1,4 @@
+import { anchor, excludedMount, suspension, suspensionGear, suspensionMention } from './suspension';
 import { siteRule } from './sideDose';
 import { communityTool } from './communityTools';
 import { everyday, supportFor } from './everyday';
@@ -64,6 +65,17 @@ export function availability(item: Stock, period: Window, cardId = ''): StockIss
       issues.push(conflict('사용 가능 기간은 ' + (first || '미확인') + ' ~ ' + (last || '미확인') + '입니다.'));
   }
   if (missingSettings(item.equipment, item.tools).length) issues.push(unknown('보유 장비의 규격과 설정을 확인하세요.'));
+  if (suspensionGear(item.equipment)) {
+    const settings=item.tools;
+    const excluded=[item.detail,settings?.trainerModel,settings?.anchorSite,settings?.anchorRecord]
+      .some(value=>value && excludedMount(value));
+    if (excluded) issues.push(conflict('실내 시설 전용 고정점만 지원합니다. 모델과 규격, 고정점 및 점검 근거를 대조하세요.'));
+    if (item.equipment===anchor && (noAnchor(settings?.anchorSite) || noAnchor(settings?.anchorRecord) ||
+        /미점검|미설치|점검불가|점검안함|기록없|근거없|점검하지않|점검예정|점검미확인/.test(settings?.anchorRecord?.replace(/\s/g,'')??'')))
+      issues.push(conflict('시설 전용 고정점과 설치 점검 근거를 확인하세요. 문·임시 고정은 지원하지 않습니다.'));
+    if (item.equipment!==anchor && noAnchor(settings?.trainerModel))
+      issues.push(conflict('시설에서 사용할 수 있는 제품 모델이 필요합니다.'));
+  }
   if (cardId === 'band-row' && item.equipment === '밴드' && noAnchor(item.tools?.bandAnchor)) issues.push(conflict('밴드 로우에 필요한 고정점이 없습니다.'));
   if (perUnit(item.equipment) && !(Number.isFinite(item.kg) && item.kg! > 0)) issues.push(unknown('개당 무게(kg)를 확인하세요.'));
   if (item.count !== null && !whole(item.count)) issues.push(conflict('보유 수량은 양의 정수여야 합니다.'));
@@ -78,7 +90,7 @@ export function spec(item: Pick<Stock,'equipment'|'kg'|'detail'|'tools'>) {
 }
 export function allocationLabel(use?: Allocation) {
   const label = [use?.primary, use?.support, use?.other].map((r,i) => r && [
-    i===1 ? '함께 사용 ' + r.equipment : use?.other ? (i===0?'왼팔':'오른팔') : '', spec(r), r.quantity != null ? r.quantity + (r.equipment==='벽' && use?.conditions?.cardId==='front-wall-raise' ? '면' : '개') : '',
+    i===1 ? (r.equipment===anchor ? '전용 고정점' : '함께 사용 ' + r.equipment) : use?.other ? (i===0?'왼팔':'오른팔') : '', spec(r), r.quantity != null ? r.quantity + (r.equipment==='벽' && use?.conditions?.cardId==='front-wall-raise' ? '면' : '개') : '',
   ].filter(Boolean).join(' · ')).filter(Boolean).join(' / ');
   if (use?.conditions?.cardId==='strap-leg' && use.conditions.grip)
     return label+' · 잡는 위치 '+use.conditions.grip;
@@ -93,11 +105,20 @@ export function allocateCard(place: Place, period: Window, cardId: string): Allo
   const support = name && pickStock(place, period, name);
   return {primary:primary ? requirement(primary,card.units) : undefined, support:support ? requirement(support,1) : undefined};
 }
+export function siteEquipmentReady(use:Allocation|undefined,cardId:string,place:Place) {
+  if (!suspension(everyday(cardId)?.sideType)) return true;
+  return [use?.primary,use?.support].every(assigned=>{
+    const item=place.items.find(i=>i.id===assigned?.itemId);
+    return item && assigned && item.equipment===assigned.equipment && item.detail===assigned.detail &&
+      !differentSettings(item.equipment,assigned.tools,item.tools).length;
+  });
+}
 // A change of venue or session day requires a fresh check of space and supervision.
 export function currentChecks(use:Allocation|undefined,cardId:string,place:Place,date:string) {
   const answers=use?.conditions;
   if (answers?.cardId!==cardId) return;
   if (!siteRule(everyday(cardId)?.sideType)) return answers;
+  if (!siteEquipmentReady(use,cardId,place)) return;
   const site=answers.site;
   if (site && site.id===place.id && site.name===place.name && site.date===date) return answers;
 }
@@ -118,6 +139,7 @@ function movementIssues(place: Place, date:string, equipment: string, cardId: st
     if (!support || use.support.equipment!==support) issues.push({...conflict('이 동작의 지지물 조건과 다릅니다.'),target:'support'});
     else if (use.support.quantity!==1) issues.push({...conflict(support+' 1개가 필요합니다.'),target:'supportQuantity'});
   }
+  if (!siteEquipmentReady(use,cardId,place)) return issues;
   const answers = currentChecks(use,card.id,place,date);
   const missing = card.checks.filter((_,i)=>!answers || !['yes','no'].includes(answers.checks[i]));
   const blocked = card.checks.filter((_,i)=>answers?.checks[i]==='no');
@@ -131,6 +153,14 @@ function movementIssues(place: Place, date:string, equipment: string, cardId: st
 }
 export function stockIssues(place: Place, period: Window, equipment: string, use?: Allocation, cardId = '', twoArms = false): StockIssue[] {
   const issues = movementIssues(place,period.date,equipment,cardId,use);
+  if (suspension(everyday(cardId)?.sideType)) {
+    if (excludedMount(place.name)) issues.push(conflict('서스펜션은 실내 시설 전용 고정점에서만 지원합니다. 운동 장소를 확인하세요.'));
+  } else {
+    const problem=conflict('서스펜션 장비는 해당 운동 카드에서만 사용할 수 있습니다.');
+    if (suspensionMention(equipment) || suspensionMention(use?.primary?.equipment??'') || suspensionMention(use?.primary?.detail??''))
+      issues.push({...problem,target:'allocation'});
+    if (suspensionMention(use?.support?.equipment??'') || suspensionMention(use?.support?.detail??'')) issues.push({...problem,target:'support'});
+  }
   if (cardId==='bench-row' && twoArms) {
     if (!use?.other) issues.push({...unknown('오른팔에 사용할 덤벨을 선택하세요.'),target:'other'});
     else {

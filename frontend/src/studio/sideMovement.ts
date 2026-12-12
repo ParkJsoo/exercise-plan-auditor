@@ -1,9 +1,10 @@
+import { leans, suspension, suspensionVariant } from './suspension';
 import { impactVariant } from './impact';
 import { directed, setupText } from './rehabOrders';
 import { everyday, movementName } from './everyday';
-import { siteRule, handTool, singleLimb, ranges, togetherOnly, measureDose, secondsLabel, sides, type SideDose, type SideType } from './sideDose';
+import { sideFields, siteRule, handTool, singleLimb, ranges, togetherOnly, measureDose, secondsLabel, sides, type SideDose, type SideType } from './sideDose';
 import { unresolved, differentSettings } from './tools';
-import { resetStrapChecks, type Allocation } from './inventory';
+import { noAnchor, resetStrapChecks, type Allocation } from './inventory';
 
 export const loopPositions = ['무릎 바로 위','무릎 바로 아래','정강이','발목'];
 export function sideMovement(type:SideType, dose:SideDose={}) {
@@ -21,11 +22,32 @@ export function sideMovement(type:SideType, dose:SideDose={}) {
   }
   const rest=noGap || !dose.rest ? '없음' : (rows.length===2?'같은 쪽 ':'')+'세트 사이 '+dose.rest+'초';
   const position=ranges[type] ?? (type==='steps'?'루프 착용 위치':type==='wall'?'확인한 도달 범위':'');
-  if (position && (!ranges[type] || rows.length) && unresolved(dose.position ?? ''))
+  if (position && (suspension(type) || !ranges[type] || rows.length) && unresolved(dose.position ?? ''))
     info.issues.push({field:'position',status:'unknown',message:position+' 입력이 필요합니다.'});
   else if (type==='steps' && !loopPositions.includes(dose.position!))
     info.issues.push({field:'position',status:'unsupported',message:'지원하는 루프 착용 위치를 선택하세요.'});
-  let layout='';
+  let layout='',posture='';
+  if (suspension(type)) {
+    for (const field of ['strapMark','reach','position'] as const) {
+      const text=dose[field]??'';
+      if (field!=='position' && unresolved(text))
+        info.issues.push({field,status:'unknown',message:sideFields[field]+' 확인이 필요합니다.'});
+      if (noAnchor(text))
+        info.issues.push({field,status:'conflict',message:(field==='position'?position:sideFields[field])+' 설정이 필요합니다.'});
+    }
+    if (!leans.includes(dose.lean??''))
+      info.issues.push({field:'lean',status:dose.lean?'unsupported':'unknown',message:'시작 자세에서 확인한 기울기를 선택하세요.'});
+    if (dose.lean==='각도 측정' && (dose.angle==null || !Number.isFinite(dose.angle) || dose.angle<=0 || dose.angle>=90))
+      info.issues.push({field:'angle',status:dose.angle==null?'unknown':'conflict',message:'직립을 0°로 두고 0°보다 크고 90°보다 작은 실측 각도를 입력하세요.'});
+    if (dose.lean!=='각도 측정' && dose.angle!=null)
+      info.issues.push({field:'lean',status:'conflict',message:'측정 각도가 남아 있습니다. 기울기 방식을 다시 선택하세요.'});
+    const direction=type==='suspensionRow'?'뒤로':'앞으로';
+    const lean=dose.lean==='각도 측정' ? '직립에서 '+(dose.angle??'?')+'° '+direction : direction+' '+(dose.lean||'미확인');
+    posture=['줄 '+(dose.strapMark||'미확인'),'발 '+(dose.position||'미확인'),lean,'범위 '+(dose.reach||'미확인')].join(' · ');
+  } else if (dose.strapMark || dose.lean || dose.angle!=null || dose.reach) {
+    info.issues.push({field:'mode',status:'conflict',message:'다른 동작의 서스펜션 설정이 남았습니다. 수행 방식을 다시 선택하세요.'});
+    info.seconds=null;
+  }
   if (type==='cones') {
     for (const field of ['gapM','courseM'] as const) {
       const length=dose[field];
@@ -40,9 +62,9 @@ export function sideMovement(type:SideType, dose:SideDose={}) {
     info.seconds=null;
   }
   if (ranges[type] && info.issues.length) info.seconds=null;
-  const timing=[layout,position && dose.position && position+(ranges[type]?' — ':' ')+dose.position,info.timing,
+  const timing=[layout,!posture && position && dose.position && position+(ranges[type]?' — ':' ')+dose.position,info.timing,
     info.seconds!=null && '총 '+secondsLabel(info.seconds)].filter(Boolean).join(' · ');
-  return {...info,timing,rest};
+  return {...info,posture,clock:timing,timing:[posture,timing].filter(Boolean).join('\n'),rest};
 }
 type Item = {cardId:string; name:string; sideDose?:SideDose};
 export const sideOf = (item:Item) => directed(item.cardId) ? 'directed' as const : everyday(item.cardId,item.name)?.sideType;
@@ -82,6 +104,8 @@ export const siteQuestions={pad:'밸런스 패드 · 수행 조건 확인',cones
 export const kneeVariantQuestion='앉은 무릎 펴기 · 중량 확인';
 export function ambiguousVariant(name:string) {
   const normalized=movementName(name);
+  const straps=suspensionVariant(name);
+  if (straps && !everyday('',name)) return straps==='suspensionRow'?'suspension-row':straps==='suspensionPress'?'suspension-press':'unsupported-suspension';
   const variant=impactVariant(name);
   if (variant && !everyday('',name)) return variant==='outside'?'unsupported-impact':variant==='jump'?'jump-stick':'floor-slam';
   // Adding a note to a supervised movement must not bypass its site checks.

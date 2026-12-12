@@ -1,4 +1,4 @@
-import { impactDose, coneWalk, inputMovement, confirmConditions } from './equipmentTask';
+import { suspensionDose, impactDose, coneWalk, inputMovement, confirmConditions } from './equipmentTask';
 import { checkPrintSource } from './printComparison';
 import { expect, test, type Page } from '@playwright/test';
 const by = (page:Page,name:string) => page.getByRole('button',{name,exact:true});
@@ -475,4 +475,30 @@ for(const width of [390,768,1440]) test(width+'px 투척과 착지 · 슬램볼 
   await expect(f('매번 현장 지도자가 동작을 직접 관찰')).toHaveValue('unknown');await confirmConditions(root);
   await finishToolVisit(page,['지도자 입회 필수','센터 운동실','개당 2.5 kg','내리치기 2세트 × 3회','2분 9초'],info.outputPath('slam.pdf'),
     '센터 운동실에서 지도자와 함께하기로 했습니다.','지도자나 전용 구역이 없으면 생략');
+});
+
+for(const width of [390,768,1440]) test(width+'px 서스펜션 · 발 위치 변경으로 입회와 합의를 풀고 실천 안내를 다시 확정한다',async({page},info)=>{
+  page.setDefaultTimeout(5500);
+  const f=(name:string)=>field(page,name);
+  await startEquipmentVisit(page,'서스펜션 트레이너',width,async()=>{
+    await f('운동 장소 이름').fill('센터 운동실');await f('이용 상태').selectOption('available');
+    await f('서스펜션 제품 모델').fill('합성 S1');
+    await f('등록할 장비').selectOption('서스펜션 전용 고정점');await by(page,'+ 장비 등록').click();
+    await f('이용 상태').selectOption('available');await f('보유 수량 (개)').fill('1');
+    await f('시설 내 고정점 위치·번호').fill('3번');await f('전용 고정점 연결 방식').selectOption({index:1});
+    await f('시설 점검 근거 (내부 기록)').fill('비공개 시설 점검표');
+  });
+  await f('비교할 운동 카드').selectOption('suspension-press');
+  await f('실천 장비 장소').selectOption({label:'센터 운동실'});await f('언제 시작할지').fill('토요일 오전');
+  const root=page.locator('.visit-action').first();await suspensionDose(root,true);
+  await f('강도와 척도').fill('노력 0~10 중 2');
+  await f('장소별 장비 선택').selectOption({index:1});
+  await f('함께 필요한 지지물 · 서스펜션 전용 고정점').selectOption({index:1});await confirmConditions(root);
+  await f('현장 수행 확인').fill('비공개 확인');await f('선택 상태').selectOption('selected');
+  await f('발 위치·간격').fill('C선, 어깨 너비');
+  await expect(f('선택 상태')).toHaveValue('candidate');await expect(f('현장 수행 확인')).toHaveValue('');
+  await expect(f('매번 현장 지도자가 동작을 직접 관찰')).toHaveValue('unknown');
+  await confirmConditions(root);
+  await finishToolVisit(page,['센터 운동실','3번','양손 밀기 1세트 × 2회','앞으로 가볍게 기울임','C선, 어깨 너비','25초','고정·줄 점검'],info.outputPath('press.pdf'),
+    '센터에서 지도자와 함께하기로 했습니다.','지도자나 전용 고정점이 없으면 생략');
 });
