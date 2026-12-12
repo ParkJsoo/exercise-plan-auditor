@@ -100,6 +100,11 @@ export function blankMember(): Member {
   return { revision: 1, age: null, goal: "fitness", experience: "", activity: "", equipment: [], daysPerWeek: null,
     minutes: null, health: blankFact(), restrictions: blankFact(), information: blankFact(), rehab: null };
 }
+const seoulDayFormatter = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" });
+export function seoulDate(time = new Date()): string {
+  const parts = Object.fromEntries(seoulDayFormatter.formatToParts(time).map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
 export function validDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00Z`);

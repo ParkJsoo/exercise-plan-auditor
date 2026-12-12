@@ -7,6 +7,25 @@ async function intro(page:Page){await field(page,'방문 이유').fill('합성 �
 async function notes(page:Page){await pane(page,'검토 준비'); await field(page,'오늘 상담의 요점').fill('무리 없이 시작할 여건부터 함께 확인했습니다.');await field(page,'안내문에 담을 확인 사실·출처 (선택)').fill('오늘 대화에서 확인한 내용: 집에서 시작하기를 선호합니다.');await field(page,'먼저 확인하거나 다시 상담할 내용').fill('운동을 시작하기 전 담당자가 허용한 범위를 확인하세요.');await field(page,'방문자가 말한 내용·질문 기회 기록').fill('방문자가 첫 단계와 남은 질문을 자신의 말로 설명했습니다.');await field(page,'확인 상담자').fill('합성 상담자');}
 async function finish(page:Page){await by(page,'현재 상담 내용 검토').click();await expect(page.getByLabel('방문자용 안내문 미리보기')).toContainText('미확정 초안');await page.getByRole('checkbox',{name:/상담자로서 요점/}).check();await by(page,'방문자 안내문 확정').click();await expect(page.getByLabel('방문자용 확정 안내문',{exact:true})).toBeVisible();}
 
+test('한국시간 미래 상담일의 확정과 다운로드가 막히고 실제 상담일로 정정하면 PDF를 받을 수 있다', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-12T14:30:00Z'));
+  await begin(page);
+  await intro(page);
+  await field(page, '상담일').fill('2026-12-13');
+  await notes(page);
+  await by(page, '현재 상담 내용 검토').click();
+  await expect(page.getByText('확정 전 해결 · 상담일이 미래입니다', { exact: true })).toBeVisible();
+  await page.getByRole('checkbox', { name: /상담자로서 요점/ }).check();
+  await expect(by(page, '방문자 안내문 확정')).toBeDisabled();
+  await expect(by(page, 'PDF 파일 받기')).toHaveCount(0);
+  await by(page, '상담 내용 수정').click();
+  await field(page, '상담일').fill('2026-12-12');
+  await finish(page);
+  const [file] = await Promise.all([page.waitForEvent('download'), by(page, 'PDF 파일 받기').click()]);
+  expect(file.suggestedFilename()).toBe('상담안내문_2026-12-12_1판.pdf');
+  expect(await file.failure()).toBeNull();
+});
+
 test('상담 운동 카드가 요구하는 머신 기종을 실천 여건에서 지정할 수 있다', async ({ page }) => {
   await begin(page);
   await pane(page, '정보·측정');
@@ -78,6 +97,7 @@ test('PDF 뷰어가 없으면 인쇄 실패를 알리고 자동 다운로드 없
 });
 
 for (const action of ['인쇄','PDF 파일 받기']) test(`이전 방문자의 PDF가 늦게 준비되어도 새 상담 화면에서 ${action} 요청이 이어지지 않는다`,async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-12-14T00:00:00Z'));
   await begin(page);await intro(page);await field(page,'상담일').fill('2026-12-12');await notes(page);await finish(page);
   let release!:()=>void;
   const gate=new Promise<void>(resolve=>{release=resolve;});

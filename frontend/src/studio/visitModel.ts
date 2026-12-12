@@ -1,8 +1,8 @@
 import { createEntryId } from './entryId';
-import { ambiguousIntensity, blankMember, CARDS, validDate, type Fact, type Member } from './model';
+import { ambiguousIntensity, blankMember, CARDS, seoulDate, validDate, type Fact, type Member } from './model';
 import type { BodyMeasurement } from './BodyInput';
 
-export const VISIT_POLICY = 'single-visit-2026-12-12.1';
+export const VISIT_POLICY = 'single-visit-2026-12-12.2';
 export type VisitCheckType = 'question' | 'measurement' | 'environment';
 export type VisitAction = {
   checkType?: VisitCheckType;
@@ -24,7 +24,6 @@ export type VisitFinal = {
 export type VisitAlternativeRequest = { objective: 'time' | 'equipment' | 'preference'; targetMinutes?: number; cardId?: string; equipment?: string };
 export type VisitAlternative = { baseKey: string; actionId: string; title: string; changed: string; preserved: string; check: string; action: VisitAction };
 const copy = <T>(value: T): T => structuredClone(value);
-const now = () => new Date().toISOString();
 const nonblank = (value: string) => !!value.trim();
 export function newVisit(date: string, context?: { member?: Member; body?: BodyMeasurement | null; bodyRevision?: number }): VisitDraft {
   return { id: createEntryId(), revision: 1, date, reason: '', question: '', summary: '', nextCheck: '', teachBack: '', professional: '', organization: '',
@@ -135,11 +134,13 @@ function approvedCheck(action: VisitAction): boolean {
   const template = VISIT_CHECK_TEMPLATES[action.checkType];
   return (Object.keys(template) as (keyof CheckText)[]).every(field => action[field] === template[field]);
 }
-export function reviewVisit(draft: VisitDraft): VisitReview {
+export function reviewVisit(draft: VisitDraft, reviewedAt = new Date()): VisitReview {
   const findings: VisitFinding[] = [];
   const add = (status: VisitFinding['status'], blocking: boolean, title: string, detail: string, actionId?: string) => findings.push({status, blocking, title, detail, ...(actionId ? { actionId } : {})});
   if (draft.handoff.active) add('conflict', true, '상담 중단·현장 인계', '기관의 확인된 대응 절차와 기록을 따르세요. 일반 안내 확정·전달을 진행하지 않습니다.');
-  if (!validDate(draft.date) || !draft.professional.trim()) add('unknown', true, '상담일·상담자 확인 필요', '실제 상담일과 확인자를 기록하세요.');
+  const hasValidDate = validDate(draft.date);
+  if (!hasValidDate || !draft.professional.trim()) add('unknown', true, '상담일·상담자 확인 필요', '실제 상담일과 확인자를 기록하세요.');
+  if (hasValidDate && draft.date > seoulDate(reviewedAt)) add('conflict', true, '상담일이 미래입니다', '상담은 한국시간 기준 오늘 또는 그 이전의 실제 상담일로만 확정할 수 있습니다.');
   if (!draft.reason.trim() || !draft.question.trim() || !draft.summary.trim()) add('unknown', true, '상담 이유·질문·요점 필요', '오늘 방문 이유와 핵심 질문, 실제 설명할 내용을 정리하세요.');
   if (!draft.teachBack.trim()) add('unknown', true, '이해·질문 기회 확인 기록 필요', '방문자의 말이나 질문, 설명 기회를 제공한 결과를 실제 확인한 만큼만 기록하세요.');
   if (!selectedBodyValid(draft.body,draft.selectedMetrics)) add('conflict', true, '선택한 체성분 수치 확인 필요', '날짜·지표·단위·확인자·측정 조건을 확인하거나 해당 지표 선택을 해제하세요.');
@@ -159,16 +160,16 @@ export function reviewVisit(draft: VisitDraft): VisitReview {
     else if (action.recurrence !== 'once' || action.cardId !== '' || action.minutes !== null || [action.amount,action.intensity,action.rest,action.fieldCheck,action.equipment].some(nonblank)) add('conflict', true, '단발 확인 행동에 운동 용량이 섞임', '이 종류는 자료·질문을 한 번 확인하는 행동입니다. 운동 실행은 운동 행동으로 구분하세요.', action.id);
   }
   if (!findings.some(f => f.blocking)) add('clear', false, selected.length ? '선택 행동과 확인 상태 검토 완료' : '설명·추가 확인 안내 검토 완료', '사람이 확인한 내용의 범위와 형식을 검토했습니다. 운동 적합성이나 임상 안전성을 승인하지 않습니다.');
-  return { key: visitKey(draft), policyVersion: VISIT_POLICY, reviewedAt: now(), findings };
+  return { key: visitKey(draft), policyVersion: VISIT_POLICY, reviewedAt: reviewedAt.toISOString(), findings };
 }
 function freeze<T>(value: T): T { if (value && typeof value === 'object') { Object.freeze(value); for (const child of Object.values(value)) freeze(child); } return value; }
-export function finalizeVisit(draft: VisitDraft, review: VisitReview | null): VisitFinal {
+export function finalizeVisit(draft: VisitDraft, review: VisitReview | null, confirmedAt = new Date()): VisitFinal {
   if (!visitReviewCurrent(review, draft)) throw new Error('방문자·정보·선택 행동이 바뀌었습니다. 현재 상담을 다시 검토하세요.');
-  const verified = reviewVisit(draft);
+  const verified = reviewVisit(draft, confirmedAt);
   if (verified.findings.some(f => f.blocking)) throw new Error('미확인 또는 인계 상태를 검토하세요. 해결하지 못한 운동은 보류하고 설명 안내로 진행할 수 있습니다.');
   const selected = copy(draft.actions.filter(a => a.status === 'selected'));
   return freeze({ id: createEntryId(), visitId: draft.id, revision: draft.revision, kind: selected.length ? 'practice' : 'explanation',
-    confirmedAt: now(), policyVersion: VISIT_POLICY, draft: copy(draft), review: verified, selected, held: copy(draft.actions.filter(a => a.status === 'held')), body: selectedBody(draft) });
+    confirmedAt: verified.reviewedAt, policyVersion: VISIT_POLICY, draft: copy(draft), review: verified, selected, held: copy(draft.actions.filter(a => a.status === 'held')), body: selectedBody(draft) });
 }
 export function proposeVisitAlternatives(draft: VisitDraft, actionId: string, request: VisitAlternativeRequest): VisitAlternative[] {
   const old = draft.actions.find(a => a.id === actionId);

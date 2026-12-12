@@ -5,7 +5,6 @@ export const goals: Record<Member['goal'], string> = {
   fitness: '체력 증진', body_composition: '체성분 관리', strength: '근력', hypertrophy: '근비대', rehab: '확인된 재활 범위',
 };
 const statuses: Record<Fact['status'], string> = { confirmed: '확인됨', unknown: '미확인', not_applicable: '해당 없음', conflict: '자료 간 상충' };
-export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 export function Field({ label, value, onChange, type = 'text', min, max, step }: {
   label: string; value: string | number | null; onChange: (v: string) => void; type?: string; min?: number; max?: number; step?: number | 'any';
 }) {

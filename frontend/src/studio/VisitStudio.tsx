@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { today } from './MemberEditor';
-import {validDate} from './model';
+import { seoulDate, validDate } from './model';
 import { newVisit, reviewVisit, visitReviewCurrent, finalizeVisit, type VisitReview } from './visitModel';
 import { VisitEditor } from './VisitEditor';
 import { VisitGuide, previewGuide } from './VisitGuide';
@@ -10,7 +9,7 @@ import './visit-shell.css';
 
 type Context = NonNullable<Parameters<typeof newVisit>[1]>;
 type Transition = { kind:'next' } | { kind:'exit' } | { kind:'load'; id:string };
-const fresh = (context?:Context):VisitRecord => ({version:1,draft:newVisit(today(),context),entries:[],handoffAt:null});
+const fresh = (context?:Context):VisitRecord => ({version:1,draft:newVisit(seoulDate(),context),entries:[],handoffAt:null});
 const methods = { paper:'인쇄물 직접 전달', pdf:'PDF 파일 전달', screen:'확정 안내문을 방문자와 함께 읽음' } as const;
 const errorText = (e:unknown) => e instanceof Error ? e.message : '작업을 완료하지 못했습니다. 현재 상담은 유지됩니다.';
 

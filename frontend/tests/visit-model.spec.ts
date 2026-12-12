@@ -20,6 +20,19 @@ function walk(d: VisitDraft): VisitAction {
 }
 const blocking = (d: VisitDraft) => reviewVisit(d).findings.filter(f => f.blocking);
 
+test('미래 상담일은 검토·확정에서 막고 한국시간 자정이 지나면 같은 날짜를 확정할 수 있다', () => {
+  const d = { ...explanation(), date: '2026-12-13' };
+  const before = new Date('2026-12-12T14:59:59Z');
+  const after = new Date('2026-12-12T15:00:00Z');
+  const premature = reviewVisit(d, before);
+  expect(premature.findings).toContainEqual(expect.objectContaining({ title: '상담일이 미래입니다', blocking: true }));
+  expect(() => finalizeVisit(d, premature, before)).toThrow();
+  const current = reviewVisit(d, after);
+  expect(current.findings.some(finding => finding.blocking)).toBe(false);
+  expect(() => finalizeVisit(d, current, before)).toThrow();
+  expect(finalizeVisit(d, current, after).confirmedAt).toBe(after.toISOString());
+});
+
 test('행동 0개 설명 안내는 운동 능력·체성분·주차 없이 확정하고 실제 상담 기록을 요구한다', () => {
   const d = explanation();
   expect(blocking(d)).toEqual([]);

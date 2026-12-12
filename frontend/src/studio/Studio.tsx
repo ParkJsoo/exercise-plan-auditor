@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { blankMember, emptyPlan, generatePlan, editPlan, reviewPlan, reviewIsCurrent, proposeAlternatives, applyAlternative, restorePlan, finalizePlan, daysBetween, sessionMinutes, sessionTimingReady, type Finding, type Member, type Plan, type Review, type Alternative, type AlternativeRequest, type FinalizedPlan, type Session, type Exercise } from './model';
-import { MemberEditor, Field, goals, today } from './MemberEditor';
+import { blankMember, emptyPlan, generatePlan, editPlan, reviewPlan, reviewIsCurrent, proposeAlternatives, applyAlternative, restorePlan, finalizePlan, seoulDate, daysBetween, sessionMinutes, sessionTimingReady, type Finding, type Member, type Plan, type Review, type Alternative, type AlternativeRequest, type FinalizedPlan, type Session, type Exercise } from './model';
+import { MemberEditor, Field, goals } from './MemberEditor';
 import { PlanEditor } from './PlanEditor';
 import { BodyInput, type BodyMeasurement } from './BodyInput';
 import { readPlanText } from './importer';
@@ -26,7 +26,7 @@ function PlanStudio({ onVisit }: { onVisit: (context: VisitContext) => void }) {
   const [step, setStep] = useState<'start' | 'setup' | 'work' | 'output'>('start');
   const [mode, setMode] = useState<'new' | 'import'>('new');
   const [member, setMember] = useState<Member>(blankMember);
-  const [startDate, setStartDate] = useState(today);
+  const [startDate, setStartDate] = useState(() => seoulDate());
   const [weeks, setWeeks] = useState(4);
   const [source, setSource] = useState('');
   const [plan, setPlan] = useState<Plan | null>(null);
