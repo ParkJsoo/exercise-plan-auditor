@@ -76,7 +76,7 @@ With a rehabilitation protocol, check the member's total aerobic time limit per 
 
 For rehabilitation, separately record the authorized setup, load, instructions and stop conditions in the professional’s protocol. The setup must match the member’s environment. Step-ups are separate from squats. Changing equipment settings during a single visit requires a new observation and agreement for that action. The settings appear on the handout for the relevant exercise.
 
-General drafts can use a preferred frequency and a shorter time budget within availability. Confirming an aerobic movement and its starting duration also includes that dose in strength and hypertrophy drafts. Revisit the constraints if the dose cannot fit. Open **회차 구성과 입력 대조** in the editor to compare current session values with these inputs after edits.
+General drafts can use a preferred frequency and a shorter time budget within availability. Confirming an aerobic movement and its starting duration also includes that dose in strength and hypertrophy drafts. Body composition drafts put a confirmed aerobic activity after the warm-up. Fitness drafts put it after resistance work. Without a confirmed aerobic activity, the two goals share the same default layout. Revisit the constraints if the dose cannot fit. Open **회차 구성과 입력 대조** in the editor to compare current session values with these inputs after edits.
 
 For a general draft, optionally record **Observed movements and starting dose**. Once the source and date under member information are confirmed, the draft prioritizes familiar resistance movements for the same purpose when equipment is available and uses documented aerobic choices and dose limits. Rehabilitation plans follow the confirmed rehabilitation instructions.
 

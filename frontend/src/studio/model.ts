@@ -602,7 +602,7 @@ function composePattern(member: Member, plan: Plan, offsets: number[], profile?:
           // An upper bound never raises the default. Only an explicit agreement can do so.
           const budget = preferAerobic ? 20 : Math.max(1, Math.floor(limit - sessionMinutes(session) - 0.5));
           aerobic.minutes = startAerobic ?? Math.min(profile?.maxAerobicMinutes ?? 20, 20, budget);
-          session.exercises.splice(session.exercises.length - 1, 0, assignStock(owner, session, aerobic));
+          session.exercises.splice(preferAerobic ? 1 : session.exercises.length - 1, 0, assignStock(owner, session, aerobic));
         }
         // Retain each movement, its rest and any agreed aerobic duration.
         while (sessionMinutes(session) > limit) {

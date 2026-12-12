@@ -122,3 +122,23 @@ test('주간 대안 · 주 양 끝이나 가능 요일로 이동할 수 없으�
   p.sessions[1].date='2026-12-20';
   expect(alternativeObstacle(m,p,request)).toContain('직접 조정');
 });
+
+test('개인화 · 확인한 유산소를 우선 배치해도 분량·휴식·준비·정리를 유지한다',()=>{
+  for (const startAerobicMinutes of [null,8]) for (const maxResistanceSets of [null,1]) {
+    const m=example({startAerobicMinutes,maxResistanceSets});
+    const first=(member:Member)=>generatePlan(member,day,1).sessions[0];
+    const fit=first(m);
+    const body=first({...m,goal:'body_composition'});
+    expect(fit.exercises.at(-2)?.kind).toBe('aerobic');
+    expect(body.exercises[1].cardId).toBe('walk');
+    expect(body.exercises[0].cardId).toBe('warm-up');
+    expect(body.exercises.at(-1)?.cardId).toBe('cool-down');
+    expect(totals([body])).toEqual(totals([fit]));
+    expect(totals([body]).aerobicMinutes).toBe(startAerobicMinutes??20);
+    const values=(s:typeof body)=>s.exercises.map(e=>[e.cardId,e.sets,e.reps,e.restSeconds,e.minutes]).sort();
+    expect(values(body)).toEqual(values(fit));
+  }
+  const base={...example(),goal:'body_composition' as const};
+  for (const m of [{...base,trainingProfile:undefined},{...base,information:{...base.information,status:'unknown' as const}}])
+    expect(generatePlan(m,day,1).sessions[0].exercises[1].kind).toBe('resistance');
+});

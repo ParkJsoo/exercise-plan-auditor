@@ -1044,6 +1044,8 @@ for (const width of [390,768,1440]) test(width+'px 개인화 초안 · 가능 �
   await expect(page.locator('.schedule-list li button')).toHaveCount(4);
   const basis=page.locator('details[aria-label="회차 구성과 입력 대조"]');
   await basis.locator('summary').click();await expect(basis).toContainText('희망 주 2회');
+  await expect(basis).toContainText('새 초안 기준 · 같은 목적에서 확인한 기준 동작이 있으면 우선 반복합니다.');
+  await expect(basis).toContainText('이 회차에 수행 확인 목록과 일치하는 저항운동이 없습니다.');
   await expect(basis).toContainText('가능 주 4회');await expect(basis).toContainText('현재 유산소 · 걷기 10분');
   await basis.evaluate(e=>e.scrollIntoView({block:'center'}));await basis.screenshot({path:info.outputPath('basis.png')});
   await noOverflow(page);await click('작업 저장');await page.reload();await click('저장한 작업 불러오기');
@@ -1204,4 +1206,30 @@ for(const width of [390,768,1440]) test(width+'px 제한 확인 · 내용 보존
   await f('출처 · 운동 제한').fill('합성 정정 확인');await f('확인일 · 운동 제한').fill('2026-12-12');await review();
   await f('계획 확인자').fill('합성 검토자');await page.getByRole('checkbox',{name:/실행량·제한·부하/}).check();
   await click('회원용 계획 확정');await expect(page.locator('.member-output')).toContainText('걷기');
+});
+
+for(const width of [390,768,1440])test(width+'px 구성 대조 · 체성분 초안의 실제 순서와 분량을 대안 적용 후 다시 계산',async({page},info)=>{
+  await page.setViewportSize({width,height:900});page.setDefaultTimeout(6000);
+  await member(page,'new');
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+  const f=(name:string)=>page.getByLabel(name,{exact:true});
+  const compact=await page.getByRole('navigation',{name:'정보 입력 이동'}).isVisible();
+  if(compact)await panel(page,'setup','회원 정보');
+  await f('우선 목표 / 케이스').selectOption('body_composition');
+  await page.getByText('확인한 동작과 시작 분량 (선택)',{exact:true}).click();
+  await f('현재 수행을 확인한 유산소 운동 (선택)').selectOption('walk');
+  await f('확인 상태 · 기본 정보·환경').selectOption('confirmed');
+  if(compact)await panel(page,'setup','계획 준비');
+  await click('초안 구성하기');
+  const basis=page.locator('.plan-basis');
+  await basis.locator('summary').click();await expect(basis).toContainText('유산소 → 저항');
+  await expect(basis).toContainText('저항 6세트');await expect(basis).toContainText('현재 유산소 · 걷기 20분');
+  await noOverflow(page);await basis.screenshot({path:info.outputPath('priority.png')});
+  await click('세션 대안');await f('바꾸려는 이유').fill('시간 단축');
+  await f('단축 후 목표 시간 (분 이하)').fill('30');await f('단축할 때 유지할 분량').selectOption('aerobic');
+  await click('대안 찾기');await click('이 대안 적용·재검토');
+  if(compact)await panel(page,'work','계획·대안');
+  await expect(basis).toContainText('저항 3세트');await expect(basis).toContainText('현재 유산소 · 걷기 20분');
+  await click('대안 적용 전으로 되돌리고 재검토');
+  await expect(basis).toContainText('저항 6세트');await noOverflow(page);
 });

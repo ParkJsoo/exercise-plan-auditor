@@ -158,7 +158,7 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
           <option value="cycle">고정식 자전거</option>
         </select>
       </label>
-      <p className="muted">체력·체성분 초안은 선택한 유산소 운동을 사용합니다. 근력·근비대 초안은 시작 시간을 정했을 때만 유산소를 포함합니다.</p>
+      <p className="muted">수행을 확인한 유산소 운동은 체력 증진에서는 저항운동 뒤에, 체성분 관리에서는 준비운동 뒤에 넣습니다. 근력·근비대 초안은 시작 시간을 정했을 때만 유산소를 포함합니다.</p>
       {profile.aerobicCardId && <>
         <Field label="합의한 회당 유산소 시작 시간 (분)" type="number" min={0.1} max={profile.maxAerobicMinutes ?? 240} step="any"
           value={profile.startAerobicMinutes ?? null} onChange={v=>changeProfile({startAerobicMinutes:v===''?null:Number(v)})}/>
