@@ -978,9 +978,10 @@ test('지역 동작 · 지지물·동시 수행·유지·회차 상한과 불가
   const plan=emptyPlan(user,'2026-12-30',1);
   const s:Session={id:'1',date:plan.startDate,title:'합성',exercises:[]};plan.sessions=[s];
   for(const card of communityCards) {
-    const item={...stock(card.equipment,{rollerCm:90,miniBallCm:20,blockCm:8,strapCm:180,sliderSurface:'천 면과 마루'}),
+    const item={...stock(card.equipment,{rollerCm:90,miniBallCm:20,blockCm:8,strapCm:180,sliderSurface:'천 면과 마루',
+      gripSpan:'4 cm',gripGrade:'2단계',fingerSize:'S',fingerGrade:'약'}),
       count:card.units,kg:card.equipment.includes('커프')?0.5:undefined};
-    const kind=['slider-lunge','ankle-knee','wrist-shrug'].includes(card.id)?'resistance':'mobility';
+    const kind=['hand-grip','finger-spread','slider-lunge','ankle-knee','wrist-shrug'].includes(card.id)?'resistance':'mobility';
     const items=[item,...(card.support?[{...stock(card.support),count:1}]:[])];
     user.inventory={weekly:[],places:[{id:'room',name:'운동실',items,complete:true}]};
     const e=assignStock(user,s,makeExercise(card.id));
@@ -1062,4 +1063,57 @@ test('슬라이더와 커프 · 양 손목에 필요한 수량, 단위, 부위�
   const row={sets:1,reps:1,hold:3};
   expect(sideMovement('ankle',{mode:'leftFirst',left:row,right:row,position:'개별 확인',motion:3,rest:0,transition:10,assistance:0})
     .issues.some(i=>i.status==='unsupported')).toBe(true);
+});
+
+test('손 운동 · 측정·압축 링·부분 벌리기를 구분하고 손별 부하와 반복을 추정하지 않는다',async()=>{
+  const {readPlanText}=await import('../src/studio/importer');
+  const {sideMovement}=await import('../src/studio/sideMovement');
+  const {availability,stock}=await import('../src/studio/inventory');
+  const user=member();
+  const parse=(text:string)=>readPlanText(text,user,'2026-12-30',1).plan.sessions[0].exercises[0];
+  for(const heading of ['악력 측정 25 kg','그립 링 쥐기','운동 고리로 엄지만 벌리기','손가락 운동 고리'])expect(parse(heading).cardId).toBe('custom');
+  for(const id of ['hand-grip','finger-spread']){
+    const raw=makeExercise(id).name+' 양손 3세트 5회 | 부하: 오른손 3단계 | 수행: 오른손부터';
+    expect(parse(raw)).toMatchObject({cardId:id,sourceQuote:raw,sets:null,reps:null,load:'',instructions:''});
+  }
+  for(const type of ['gripper','fingers'] as const) for(const mode of ['together','rightFirst','leftFirst'] as const)
+    expect(sideMovement(type,{mode}).issues.some(i=>i.status==='unsupported')).toBe(true);
+  const date='2026-12-30';
+  for(const gripGrade of ['미확인','5~30 kg','5㎏–30㎏','1단계-5단계','5 lbs - 30 lbs','5kg〜30kg','5kg부터 30kg까지','5kg에서 10kg']){
+    expect(availability(stock('악력기',{gripSpan:'4 cm',gripGrade}),{date})[0].status).toBe('unknown');
+  }
+  expect(availability(stock('손가락 운동 고리'),{date})[0].status).toBe('unknown');
+});
+
+test('손 운동 · 좌우 중복은 구분하고 세트 상한은 합산하며 저항 변경 후 재검토한다',async()=>{
+  const {assignStock}=await import('../src/studio/sessionEquipment');
+  const {stock}=await import('../src/studio/inventory');
+  const user=member();
+  const item={...stock('손가락 운동 고리',{fingerSize:'M',fingerGrade:'약'}),count:1};
+  user.inventory={weekly:[],places:[{id:'home',name:'집',items:[item],complete:true}]};
+  const plan=emptyPlan(user,'2026-12-30',1);
+  const s:Session={id:'1',date:plan.startDate,title:'손 운동',exercises:[]};plan.sessions=[s];
+  for(const mode of ['left','right'] as const){
+    const e=assignStock(user,s,makeExercise('finger-spread'));
+    e.sideDose={mode,[mode]:{sets:1,reps:2,hold:0},position:'첫 표시',motion:4,rest:0,transition:10,assistance:0};
+    e.intensity='노력 0~10 중 2';e.load='확인한 저항 유지';
+    e.allocation!.conditions={cardId:e.cardId,checks:['yes','yes','yes']};
+    s.exercises.push(e);
+  }
+  const repeat=()=>reviewPlan(user,plan).findings.some(i=>i.title==='세션 안 같은 운동 반복');
+  expect(blockers(user,plan)).toEqual([]);expect(repeat()).toBe(false);
+  const before=reviewPlan(user,plan);
+  const {projectPlan}=await import('../src/studio/handoutDocument');
+  const final=finalizePlan(user,plan,before,'합성 확인자');
+  item.tools!.fingerGrade='중';
+  const rows=projectPlan(final,null,1).plan!.sessions[0].rows;
+  expect(rows.map(r=>r.hand)).toEqual(['왼손','오른손']);
+  expect(rows[0].setup).toContain('저항 등급 약');
+  expect(reviewIsCurrent(before,user,plan)).toBe(false);
+  expect(blockers(user,plan).filter(p=>p.status==='conflict' && p.detail.includes('보유 규격'))).toHaveLength(2);
+  item.tools!.fingerGrade='약';
+  user.trainingProfile={maxResistanceSets:1,maxAerobicMinutes:null,familiarResistanceIds:[],aerobicCardId:null};
+  expect(blockers(user,plan).some(i=>i.title.includes('세트 상한'))).toBe(true);
+  s.exercises[1].sideDose=s.exercises[0].sideDose;
+  expect(repeat()).toBe(true);
 });

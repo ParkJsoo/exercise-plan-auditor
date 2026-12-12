@@ -34,6 +34,14 @@ export const everydayCards: EverydayCard[] = [
     checks:['움직이지 않는 의자에서 앉은 자세 유지','등받이에 걸리지 않는 등 뒤 밴드 경로','양손 잡기와 앞으로 밀 공간'] },
 ];
 export const communityCards: EverydayCard[] = [
+  { id:'hand-grip', name:'한 손 악력기 쥐기', english:'Single-hand gripper squeeze',
+    purpose:'손으로 쥐고 풀기', kind:'resistance', sideType:'gripper', equipment:'악력기', units:1, compare:[],
+    instructions:'표시한 손으로 한쪽 손잡이를 손바닥에 대고 다른 손잡이를 손가락으로 감쌉니다. 손목을 곧게 두고 정한 범위까지 쥔 뒤 튕기지 않게 천천히 풉니다. 통증이나 저림이 생기거나 손잡이가 미끄러지면 멈춥니다.',
+    checks:['두 손잡이의 시작 간격이 선택한 손에 맞음','사용할 저항 설정과 손잡이 고정 상태 확인','손목을 곧게 두고 정한 범위에서 쥐고 천천히 풀기'] },
+  { id:'finger-spread', name:'운동 고리로 다섯 손가락 벌리기', english:'Five-finger spread with finger loops',
+    purpose:'엄지 포함 다섯 손가락 벌리기', kind:'resistance', sideType:'fingers', equipment:'손가락 운동 고리', units:1, compare:[],
+    instructions:'엄지부터 새끼손가락까지 고리에 하나씩 끼우고 정한 만큼 천천히 벌렸다 모읍니다. 통증·저림이 있거나 고리가 조이거나 벗겨지면 멈춥니다.',
+    checks:['엄지 포함 다섯 손가락을 각각 끼우는 제품','선택한 손에 고리가 조이거나 벗겨지지 않음','고리 손상과 저항을 확인하고 정한 범위에서 벌렸다 모으기'] },
   { id:'slider-lunge', name:'슬라이더 옆 런지', english:'Lateral lunge with a slider',
     purpose:'한쪽 다리 지지와 옆 이동', kind:'resistance', sideType:'slider', equipment:'슬라이더', units:1, compare:[],
     instructions:'표시한 발을 슬라이더에 올리고 반대 발로 지지합니다. 엉덩이를 뒤로 보내며 표시한 발을 옆으로 밉니다. 지지 무릎은 발 방향으로 두고 발을 다시 모읍니다. 미끄러짐을 조절하기 어려우면 멈춥니다.',

@@ -398,3 +398,39 @@ test('슬라이더와 커프 · 상담에서 착용할 발목을 바꾸면 직�
   await expect(f('구체적인 시작 방법')).toHaveValue('');
   await expect(f('장소별 장비 선택')).toHaveValue('');
 });
+
+for(const width of [390,768,1440]) test(width+'px 손 운동 · 고리를 쓸 손을 바꾸면 합의와 이전 지시를 풀고 다시 확인한다',async({page},info)=>{
+  page.setDefaultTimeout(5500);
+  const f=(name:string)=>field(page,name);
+  await startEquipmentVisit(page,'손가락 운동 고리',width,async()=>{
+    await f('이용 상태').selectOption('available');await f('손가락 고리 크기 (제품 표기)').fill('S');
+    await f('손가락 고리 저항 등급').fill('약');
+  });
+  await f('비교할 운동 카드').selectOption('finger-spread');await f('실천 장비 장소').selectOption({label:'집'});
+  const root=page.locator('.visit-action').first();
+  const range='다섯 손가락을 벌릴 범위';
+  await inputMovement(root,'left','왼손',range,'왼손 표시까지',2);
+  await f('장소별 장비 선택').selectOption({index:1});await confirmConditions(root);
+  const method=f('구체적인 시작 방법'), cue=await method.inputValue();
+  await method.fill('왼손 전용 안내');await f('현장 수행 확인').fill('왼손 확인');await f('선택 상태').selectOption('selected');
+  page.once('dialog',d=>d.accept());await f('수행 방식').selectOption('right');
+  for(const label of ['장소별 장비 선택','현장 수행 확인','구체적인 시작 방법',range,'오른손 세트']) await expect(f(label)).toHaveValue('');
+  await expect(f('선택 상태')).toHaveValue('candidate');
+  await expect(f('선택한 손에 고리가 조이거나 벗겨지지 않음')).toHaveValue('unknown');
+  await method.fill(cue);await inputMovement(root,'right','오른손',range,'고리가 밀리지 않는 범위',2);
+  await f('장소별 장비 선택').selectOption({index:1});await confirmConditions(root);
+  await root.locator('.side-dose').screenshot({path:info.outputPath('fingers.png')});
+  await finishToolVisit(page,['오른손 1세트 × 2회','손가락 운동 고리 크기 S','저항 등급 약','27초','매회 2초 유지','엄지부터 새끼손가락'],info.outputPath('fingers.pdf'));
+});
+
+test('손 운동 · 상담에서 이름을 수정했다 복원해도 왼손 지시는 남지 않는다',async({page})=>{
+  const f=(name:string)=>field(page,name);
+  await startEquipmentVisit(page,'손가락 운동 고리',390);
+  await f('비교할 운동 카드').selectOption('finger-spread');
+  await f('수행 방식').selectOption('left');await f('구체적인 시작 방법').fill('왼손만 사용');
+  await f('강도와 척도').fill('왼손만 2단계');
+  const name=f('행동 이름'),before=await name.inputValue();
+  page.once('dialog',d=>d.accept());await name.fill(before.slice(0,-1));
+  await name.fill(before);await f('수행 방식').selectOption('right');
+  await expect(f('구체적인 시작 방법')).toHaveValue('');await expect(f('강도와 척도')).toHaveValue('');
+});

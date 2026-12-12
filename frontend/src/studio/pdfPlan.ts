@@ -59,7 +59,10 @@ function directory(s:Sheet,sessions:SessionSheet[]){
   sessions.forEach((session,index)=>{
     const width=session.duration?205:232;
     const title=s.wrap(session.title || (index+1)+'회차',width,11);
-    const main=session.rows.filter(row=>row.phase==='본운동').map(row=>row.name).join(' · ');
+    const main=session.rows.filter(row=>row.phase==='본운동').map((row,i,rows)=>{
+      const separator=i===0 ? '' : row.hand || rows[i-1].hand ? '\n' : ' · ';
+      return separator+(row.hand ? row.name+' ('+row.hand+')' : row.name);
+    }).join('');
     const lines=main ? [...title,...s.wrap(main,width,10)] : title;
     if(lines.length<32)s.ensure(17+lines.length*15);
     let start=0;

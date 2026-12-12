@@ -1,5 +1,5 @@
-import { sideInfo } from './sideMovement';
-import { secondsLabel } from './sideDose';
+import { sideInfo, sideOf } from './sideMovement';
+import { handTool, rowLabel, secondsLabel } from './sideDose';
 import { timingHint, sideTimingHint } from './everyday';
 import { visitLoan, visitPlaceId } from './visitEquipment';
 import { allocationLabel, placeAt } from './inventory';
@@ -16,7 +16,7 @@ export type Guide = {
   next: string; held: string[]; measurement?: MeasurementTable;
 };
 export type ExerciseRow = {
-  name:string; phase:string; dose:string; rest:string; equipment:string; setup?:string; timing?:string; intensity:string;
+  name:string; hand?:string; phase:string; dose:string; rest:string; equipment:string; setup?:string; timing?:string; intensity:string;
   purpose:string; instructions:string; load:string; adjustment:string;
 };
 export type SessionSheet = { duration?:string; date:string; title:string; minutes:number; rows:ExerciseRow[] };
@@ -128,7 +128,9 @@ export function projectPlan(snapshot: FinalizedPlan, body: BodyMeasurement | nul
       const rest = measured ? measured.rest : e.restSeconds==null?'미확인':e.restSeconds+'초';
       const setup = [allocationLabel(e.allocation) || setupLabel(e.equipment, e.tools),
         e.blockMinutes!=null && '준비·전환·휴식 포함 총 '+e.blockMinutes+'분'].filter(Boolean).join(' · ');
-      rows.push({phase,name:e.name,dose,rest:measured && e.sideDose?.rest ? e.sideDose.rest+'초' : rest,equipment:e.equipment,
+      const type=sideOf(e), mode=e.sideDose?.mode;
+      const hand=type && handTool(type) && (mode==='left' || mode==='right') ? rowLabel(type,mode) : undefined;
+      rows.push({phase,name:e.name,hand,dose,rest:measured && e.sideDose?.rest ? e.sideDose.rest+'초' : rest,equipment:e.equipment,
         timing:measured && [measured.timing,e.sideDose?.rest ? '휴식은 '+measured.rest : ''].filter(Boolean).join(' · '),
         intensity:e.intensity,purpose:e.purpose,setup,instructions,load,adjustment:e.adjustment});
       sections.push({ title: `${order + 1}. ${e.name}`, role: 'exercise', lines: [`실행량: ${dose} · 휴식: ${rest} · 장비: ${e.equipment}`,

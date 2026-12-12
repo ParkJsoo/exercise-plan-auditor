@@ -697,3 +697,71 @@ for(const width of [390,768,1440]) test(width+'px 슬라이더와 커프 · 미�
   await wrist.locator('.allocation-fields').screenshot({path:info.outputPath('wrist-setup.png')});
   await finish(['왼쪽 발 1세트','천 면과 마루','오른쪽 다리 1세트','개당 0.5 kg','개당 0.25 kg','양어깨 동시 1세트','1분 15초'],info.outputPath('equipment.pdf'));
 });
+
+for(const width of [390,768,1440]) test(width+'px 손 운동 · 양손의 악력기 설정을 나누고 불가 조건을 수정한 후 출력한다',async({page},info)=>{
+  const {f,add,start,review,finish,exercise}=await beginToolPlan(page,width);
+  const span='악력기 시작 간격 (단계 또는 길이와 단위)', grade='악력기 사용할 저항 설정';
+  for(const [gap,level] of [['4 cm','1단계'],['5 cm','2단계']]){
+    await add('악력기');await f(span).fill(gap);await f(grade).fill(level);
+  }
+  await start('한 손씩 쥐고 풀기');
+  const first=await exercise('hand-grip','왼손은 첫 단계 유지');
+  await inputMovement(first,'left','왼손','손잡이를 쥘 범위','첫 표시까지',1);
+  await first.getByLabel('장소별 장비 선택').selectOption({index:1});
+  await confirmConditions(first);
+  const second=await exercise('hand-grip','오른손은 두 번째 단계 유지');
+  const g=(label:string)=>second.getByLabel(label,{exact:true});
+  await inputMovement(second,'right','오른손','손잡이를 쥘 범위','두 번째 표시까지',0);
+  await g('장소별 장비 선택').selectOption({index:2});
+  await confirmConditions(second);
+  const fit=g('두 손잡이의 시작 간격이 선택한 손에 맞음');
+  page.once('dialog',d=>d.dismiss());await g('수행 방식').selectOption('left');
+  await expect(g(grade)).toHaveValue('2단계');await expect(fit).toHaveValue('yes');
+  await fit.selectOption('no');await noOverflow(page);await review();
+  await expect(page.getByText(/수행 불가 · 두 손잡이/).first()).toBeVisible();
+  await page.getByRole('button',{name:/악력기 쥐기 수행 조건 수정/}).click();
+  await expect(fit).toBeFocused();await fit.selectOption('yes');
+  await second.locator('.allocation-fields').screenshot({path:info.outputPath('grip.png')});
+  await finish(['왼손 1세트','오른손 1세트','시작 간격 4 cm','저항 설정 1단계','시작 간격 5 cm','저항 설정 2단계','48초'],info.outputPath('grip.pdf'));
+});
+
+test('손 운동 · 장비 교체와 손 변경을 각각 승인해야 이전 설정이 지워진다',async({page})=>{
+  const {f,add,start,exercise}=await beginToolPlan(page,390);
+  const grade='악력기 사용할 저항 설정';
+  for(const level of ['1단계','2단계']){
+    await add('악력기');await f('악력기 시작 간격 (단계 또는 길이와 단위)').fill('4 cm');await f(grade).fill(level);
+  }
+  await f(grade).fill('5 lbs - 30 lbs');
+  await expect(page.getByText(/악력기의 전체 조절 범위 대신/)).toBeVisible();
+  await f(grade).fill('2단계');
+  await start('악력기 바꾸기');
+  const root=await exercise('hand-grip','왼손만 사용');
+  const g=(label:string)=>root.getByLabel(label,{exact:true});
+  await g('장소별 장비 선택').selectOption({index:1});
+  await inputMovement(root,'left','왼손','손잡이를 쥘 범위','표시선',0);await confirmConditions(root);
+  page.once('dialog',d=>d.dismiss());await g('장소별 장비 선택').selectOption({index:2});
+  await expect(g('왼손 세트')).toHaveValue('1');await expect(g(grade)).toHaveValue('1단계');
+  page.once('dialog',d=>d.accept());await g('장소별 장비 선택').selectOption({index:2});
+  await expect(g(grade)).toHaveValue('2단계');
+  for(const label of ['왼손 세트','손잡이를 쥘 범위','부하 또는 현장 부하 결정 방법','수행 설명','조절·중단·재확인 조건'])
+    await expect(g(label)).toHaveValue('');
+  await g('수행 설명').fill('왼손 지시');await g('왼손 세트').fill('1');
+  page.once('dialog',d=>d.accept());await g('수행 방식').selectOption('right');
+  for(const label of ['장소별 장비 선택','오른손 세트','수행 설명',grade])await expect(g(label)).toHaveValue('');
+});
+
+test('손 운동 · 이름 변경을 취소하면 보존하고 복원 후 다른 손에 이전 지시를 적용하지 않는다',async({page})=>{
+  const {f,add,start,exercise}=await beginToolPlan(page,390);
+  await add('악력기');await f('악력기 시작 간격 (단계 또는 길이와 단위)').fill('4 cm');
+  await f('악력기 사용할 저항 설정').fill('1단계');await start('손 바꾸기');
+  const root=await exercise('hand-grip','왼손 부하');
+  const g=(label:string)=>root.getByLabel(label,{exact:true});
+  await g('수행 방식').selectOption('left');await g('수행 설명').fill('왼손 설명');
+  const name=g('운동 이름'),before=await name.inputValue();
+  page.once('dialog',d=>d.dismiss());await name.fill(before.slice(0,-1));
+  await expect(name).toHaveValue(before);await expect(g('수행 설명')).toHaveValue('왼손 설명');
+  page.once('dialog',d=>d.accept());await name.fill(before.slice(0,-1));
+  await name.fill(before);await g('수행 방식').selectOption('right');
+  for(const label of ['강도·척도','수행 설명','부하 또는 현장 부하 결정 방법','장소별 장비 선택'])
+    await expect(g(label)).toHaveValue('');
+});

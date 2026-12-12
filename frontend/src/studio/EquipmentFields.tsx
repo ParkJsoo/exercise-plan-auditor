@@ -1,4 +1,4 @@
-import { TOOL_LABELS, toolKeys, setupLabel, isNumericToolKey, type ToolKey, type ToolSettings } from './tools';
+import { TOOL_LABELS, toolKeys, gripRange, isNumericToolKey, type ToolKey, type ToolSettings } from './tools';
 export function Field({ label, value, onChange, type = 'text', min, max, step, inputId }: {
   label: string; value: string | number | null; onChange: (v: string) => void; type?: string; min?: number; max?: number; step?: number | 'any'; inputId?: string;
 }) {
@@ -15,5 +15,8 @@ export function ToolFields({ equipment, tools, onChange, prefix = '', idFor }: {
     return <Field key={key} label={prefix + TOOL_LABELS[key]} inputId={idFor?.(key)}
       value={tools?.[key] ?? null} type={numeric ? 'number' : 'text'} step={numeric ? 'any' : undefined}
       onChange={v => onChange({ ...tools, [key]: numeric ? (v === '' ? null : Number(v)) : v })} />;
-  })}</div>;
+  })}
+    {equipment==='악력기' && (gripRange(tools?.gripSpan) || gripRange(tools?.gripGrade)) &&
+      <p role="alert">악력기의 전체 조절 범위 대신 사용할 간격과 저항을 각각 한 값으로 적으세요.</p>}
+  </div>;
 }

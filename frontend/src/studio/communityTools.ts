@@ -10,8 +10,8 @@ export const communityTools: Record<string,Tool> = {
   '슬라이더': {english:'Gliding disc', aliases:['슬라이딩 디스크','Slider','Gliding disk'], note:'미끄러지는 면과 바닥 재질, 지지할 쪽과 이동 공간을 확인하세요.'},
   '발목 중량 커프': {english:'Ankle weight', aliases:['발목 모래주머니','Ankle cuff'], note:'발목에 착용할 쪽, 개당 무게와 고정 상태를 확인하세요.'},
   '손목 중량 커프': {english:'Wrist weight', aliases:['손목 모래주머니','Wrist cuff'], note:'손목에 착용할 쪽, 개당 무게와 고정 상태를 확인하세요.'},
-  '악력기': {english:'Hand gripper', aliases:['Hand grip'], note:'손으로 쥐는 제품입니다. 손잡이 간격과 저항을 확인하세요.'},
-  '손가락 운동 고리': {english:'Finger exercise band', aliases:['손가락밴드','Finger loop'], note:'손가락에 끼우는 고리입니다. 적용할 손가락과 저항을 확인하세요.'},
+  '악력기': {english:'Hand gripper', aliases:['Hand grip'], note:'두 손잡이가 벌어진 간격과 사용할 저항 설정을 각각 적으세요. 악력 측정값이나 제품의 전체 조절 범위는 입력하지 마세요.'},
+  '손가락 운동 고리': {english:'Finger exercise band', aliases:['손가락밴드','Finger loop'], note:'엄지를 포함해 손가락을 하나씩 끼우는 제품입니다. 손바닥으로 쥐는 링과 구분하고 제품에 표시된 크기와 저항 등급을 적으세요.'},
   '밸런스 패드': {english:'Balance pad', aliases:['균형패드','Foam pad'], note:'불안정한 지지면입니다. 크기·두께와 지지물 또는 감독 조건을 확인하세요.'},
   '표시 콘': {english:'Training cone', aliases:['고깔','라바콘','마커콘','Marker cone'], note:'이동 경로 표시용입니다. 개수와 간격, 주변 장애물을 확인하세요.'},
 };

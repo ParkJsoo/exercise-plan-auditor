@@ -1,5 +1,7 @@
 // Settings for one equipment specification. Never infer resistance from a colour.
 export type ToolSettings = {
+  gripSpan?:string; gripGrade?:string;
+  fingerSize?:string; fingerGrade?:string;
   sliderSurface?:string;
   blockCm?:number|null; strapCm?:number|null;
   rollerCm?:number|null; miniBallCm?:number|null;
@@ -10,6 +12,8 @@ export type ToolSettings = {
   ballKg?: number | null; barKg?: number | null;
 };
 export const TOOL_LABELS = {
+  gripSpan:'악력기 시작 간격 (단계 또는 길이와 단위)', gripGrade:'악력기 사용할 저항 설정',
+  fingerSize:'손가락 고리 크기 (제품 표기)', fingerGrade:'손가락 고리 저항 등급',
   sliderSurface:'슬라이더 사용 면과 바닥 재질',
   blockCm:'요가 블록의 넓은 면을 바닥에 놓은 높이 (cm)', strapCm:'요가 스트랩 전체 길이 (cm)',
   rollerCm:'폼롤러 길이 (cm)', miniBallCm:'미니짐볼 지름 (cm)',
@@ -23,6 +27,8 @@ export const TOOL_LABELS = {
 export type ToolKey = keyof ToolSettings;
 export function toolKeys(equipment: string): ToolKey[] {
   switch (equipment) {
+    case '악력기': return ['gripSpan','gripGrade'];
+    case '손가락 운동 고리': return ['fingerSize','fingerGrade'];
     case '슬라이더': return ['sliderSurface'];
     case '요가 블록': return ['blockCm'];
     case '요가 스트랩': return ['strapCm'];
@@ -40,9 +46,14 @@ export function toolKeys(equipment: string): ToolKey[] {
   }
 }
 export const isNumericToolKey = (key: ToolKey) => key==='blockCm' || key==='strapCm' || key==='rollerCm' || key==='miniBallCm' || key === 'stepCm' || key === 'ballKg' || key === 'barKg';
+// A dial's adjustment range does not specify the setting for this hand.
+export function gripRange(value?:string) {
+  return /\d\s*(?:kgf?|lbs?|mm|cm|단계|칸|킬로그램|파운드)?\s*(?:[-~〜–—−]|부터|에서|to)\s*\d/i.test(value?.normalize('NFKC') ?? '');
+}
 export function missingSettings(equipment: string, settings?: ToolSettings) {
   return toolKeys(equipment).filter(key => {
     const value = settings?.[key];
+    if ((key==='gripGrade' || key==='gripSpan') && typeof value==='string' && gripRange(value)) return true;
     return isNumericToolKey(key) ? typeof value !== 'number' || !Number.isFinite(value) || value <= 0
       : typeof value !== 'string' || unresolved(value);
   });
@@ -58,6 +69,8 @@ export function differentSettings(equipment: string, planned?: ToolSettings, ava
 export function setupLabel(equipment: string, settings?: ToolSettings): string {
   if (!settings || missingSettings(equipment, settings).length) return '';
   switch (equipment) {
+    case '악력기': return '시작 간격 '+settings.gripSpan+' · 저항 설정 '+settings.gripGrade;
+    case '손가락 운동 고리': return '크기 '+settings.fingerSize+' · 저항 등급 '+settings.fingerGrade;
     case '슬라이더': return '사용 면과 바닥 '+settings.sliderSurface;
     case '요가 블록': return '넓은 면 아래 · 높이 '+settings.blockCm+' cm';
     case '요가 스트랩': return '전체 길이 '+settings.strapCm+' cm';

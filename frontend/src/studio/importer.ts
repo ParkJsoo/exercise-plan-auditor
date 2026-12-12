@@ -1,3 +1,4 @@
+import { handTool } from './sideDose';
 import { ambiguousVariant, kneeVariantQuestion } from './sideMovement';
 import { everyday, movementName } from './everyday';
 import { createEntryId } from './entryId';
@@ -51,6 +52,10 @@ export function readPlanText(text: string, member: Member, startDate: string, we
     exercise.load = line.match(/부하\s*[:：]\s*([^;|]+)/)?.[1]?.trim() ?? '';
     exercise.instructions = line.match(/수행\s*[:：]\s*([^;|]+)/)?.[1]?.trim() ?? '';
     exercise.adjustment = line.match(/조절\s*[:：]\s*([^;|]+)/)?.[1]?.trim() ?? '';
+    if (handTool(everyday(exercise.cardId)?.sideType)) {
+      exercise.load=exercise.instructions=exercise.intensity=exercise.adjustment='';
+      notices.push('손 운동은 한 항목에 한 손씩 기록하세요. 저항과 수행 방법, 강도와 조절 조건은 원문과 대조해 입력하세요.');
+    }
     if (kneeVariant || exercise.cardId==='ankle-knee') {
       // These source fields may include a side or load that differs from the eventual selection.
       exercise.load=exercise.instructions='';

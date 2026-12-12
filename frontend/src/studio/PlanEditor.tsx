@@ -2,7 +2,7 @@ import { OrderComparison, orderName } from './OrderComparison';
 import { directed, keyOf, omissions, pendingComparison } from './rehabOrders';
 import { allowedExercise } from './model';
 import { SideFields } from './SideFields';
-import { ambiguousVariant, kneeVariantQuestion, sideInfo, sideOf, updateSetup } from './sideMovement';
+import { detachHandTool, handChange, replaceHandTool, ambiguousVariant, kneeVariantQuestion, sideInfo, sideOf, updateSetup } from './sideMovement';
 import { secondsLabel } from './sideDose';
 import { everyday, manualCards, inventoryHint, timingHint, sideTimingHint } from './everyday';
 import { AllocationFields, PlaceSelect } from './InventoryEditor';
@@ -69,17 +69,34 @@ export function PlanEditor({ plan, rehab, member, selectedId, onSelect, onEdit, 
       }
     });
   };
-  const changeExercise = (id: string, patch: Partial<Exercise>) => onEdit(p => { const e = p.sessions.flatMap(s => s.exercises).find(e => e.id === id); if (!e) return;
-    if (everyday(e.cardId,e.name)) {
-      if ('sets' in patch || 'reps' in patch || 'restSeconds' in patch || 'kind' in patch || 'equipment' in patch ||
-          'tools' in patch || 'name' in patch || ('allocation' in patch && patch.allocation?.conditions===undefined)) e.blockMinutes=null;
-      if (e.allocation && ('kind' in patch || 'tools' in patch || 'name' in patch)) e.allocation.conditions='tools' in patch ? resetStrapChecks(e.allocation) : undefined;
+  const changeExercise = (id: string, patch: Partial<Exercise>) => {
+    const current=selected?.exercises.find(e=>e.id===id);
+    const change=current && handChange(sideOf(current),current,patch);
+    if (change) {
+      if (change==='detach') {
+        if (!window.confirm(detachHandTool)) return;
+        patch.allocation=undefined;
+      }
+      if (change==='equipment' && !window.confirm(replaceHandTool)) return;
+      const mode=change==='side' ? patch.sideDose?.mode : current.sideDose?.mode;
+      Object.assign(patch,{intensity:'',load:'',instructions:'',adjustment:'',
+        tools:patch.allocation?.primary?.tools,sideDose:change==='detach' ? undefined : {mode}});
     }
-    if (patch.name!==undefined && (sideOf(e) || everyday('',patch.name)?.sideType) &&
-        everyday(e.cardId,e.name)?.id!==everyday('',patch.name)?.id) {
-      Object.assign(e,{sideDose:undefined,sets:null,reps:null,restSeconds:null,minutes:null,allocation:undefined,blockMinutes:null});
-    }
-    Object.assign(e, patch); });
+    onEdit(p => {
+      const e = p.sessions.flatMap(s => s.exercises).find(e => e.id === id);
+      if (!e) return;
+      if (everyday(e.cardId,e.name)) {
+        if ('sets' in patch || 'reps' in patch || 'restSeconds' in patch || 'kind' in patch || 'equipment' in patch ||
+            'tools' in patch || 'name' in patch || ('allocation' in patch && patch.allocation?.conditions===undefined)) e.blockMinutes=null;
+        if (e.allocation && ('kind' in patch || 'tools' in patch || 'name' in patch)) e.allocation.conditions='tools' in patch ? resetStrapChecks(e.allocation) : undefined;
+      }
+      if (patch.name!==undefined && (sideOf(e) || everyday('',patch.name)?.sideType) &&
+          everyday(e.cardId,e.name)?.id!==everyday('',patch.name)?.id) {
+        Object.assign(e,{sideDose:undefined,sets:null,reps:null,restSeconds:null,minutes:null,allocation:undefined,blockMinutes:null});
+      }
+      Object.assign(e, patch);
+    });
+  };
   function changeKind(exercise: Exercise, kind: Exercise['kind']) {
     const usesDefault = !rehab && !exercise.sourceQuote.trim() && exercise.load === defaultExerciseLoad(exercise.kind);
     changeExercise(exercise.id, { kind, load: usesDefault ? defaultExerciseLoad(kind) : exercise.load });

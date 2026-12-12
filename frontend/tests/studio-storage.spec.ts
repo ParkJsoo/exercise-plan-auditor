@@ -260,3 +260,19 @@ test('장소별 장비와 회차 배정을 보존하고 중복 식별자 저장 
   expect(saved.plan!.sessions[0]).toEqual(session);
   expect(saved.finals[0].snapshot.member.inventory).toBeUndefined();
 });
+
+test('손 운동 · 기존 장비 목록과 새 손별 설정을 구분해 복원한다',async()=>{
+  const {stock,requirement}=await import('../src/studio/inventory');
+  const db=new MemoryStorage(),value=blank();
+  const items=[stock('악력기'),stock('악력기',{gripSpan:'4 cm',gripGrade:'1단계'}),
+    stock('손가락 운동 고리',{fingerSize:'S',fingerGrade:'약'})];
+  value.member.inventory={places:[{id:'1',name:'운동실',items,complete:true}],weekly:[]};
+  value.plan!.sessions=[{id:'1',date:'2026-12-11',title:'손 운동',exercises:[
+    {...makeExercise('hand-grip',items[1].tools),allocation:{primary:requirement(items[1],1)},sideDose:{mode:'left'}},
+    {...makeExercise('finger-spread',items[2].tools),allocation:{primary:requirement(items[2],1)},sideDose:{mode:'right'}},
+  ]}];
+  saveWorkspace(db,value);
+  const loaded=loadWorkspace(db)!;
+  expect(loaded.member.inventory).toEqual(value.member.inventory);
+  expect(loaded.plan).toEqual(value.plan);
+});

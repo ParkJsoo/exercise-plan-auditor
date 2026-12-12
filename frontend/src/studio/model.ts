@@ -1,6 +1,6 @@
 import { directed, missingOrderGrade, keyOf, orderFor, orderGroups, orderIssues, omissions, pendingComparison, sameDose, type OrderRole } from './rehabOrders';
 import { noAnchor } from './inventory';
-import { sideFields, secondsLabel, type SideDose } from './sideDose';
+import { handTool, sideFields, secondsLabel, type SideDose } from './sideDose';
 import { sideInfo, sideOf, ambiguousVariant } from './sideMovement';
 import { comparable, everyday, manualCards, movementName, timingHint, sideTimingHint } from './everyday';
 import { assignStock, equipmentIssues, sessionEnvironment } from './sessionEquipment';
@@ -594,7 +594,8 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
           current ? `회원 환경은 ${current}입니다. 실제 사용할 설정을 대조하세요.` : "회원 정보에서 사용할 장비의 설정을 입력하고 기본 정보·환경을 확인하세요.",
           current ? { ...exLoc, exerciseFields: mismatch } : { memberField: "equipment" });
       }
-      const identity = rehab ? ex.orderId || ex.cardId || ex.name : exerciseIdentity(ex);
+      const identity = rehab ? ex.orderId || ex.cardId || ex.name :
+        handTool(movement?.sideType) ? movement!.id+':'+ex.sideDose?.mode : exerciseIdentity(ex);
       if (names.has(identity)) add(rehab ? "conflict" : "option", !!rehab, "세션 안 같은 운동 반복", rehab ? "허용 운동을 여러 항목으로 나누면 확인한 세션 용량을 초과할 수 있습니다. 하나의 항목으로 합쳐 확인한 범위에서 구성하세요." : "의도한 구성인지 확인하세요. 중복 자체를 위험이나 오류로 단정하지 않습니다.", exLoc);
       names.add(identity);
       if (rehab) {

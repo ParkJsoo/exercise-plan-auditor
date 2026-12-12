@@ -1,7 +1,7 @@
 import { directed, setupText } from './rehabOrders';
 import { everyday, movementName } from './everyday';
-import { ranges, togetherOnly, measureDose, secondsLabel, sides, type SideDose, type SideType } from './sideDose';
-import { unresolved } from './tools';
+import { handTool, singleLimb, ranges, togetherOnly, measureDose, secondsLabel, sides, type SideDose, type SideType } from './sideDose';
+import { unresolved, differentSettings } from './tools';
 import { resetStrapChecks, type Allocation } from './inventory';
 
 export const loopPositions = ['무릎 바로 위','무릎 바로 아래','정강이','발목'];
@@ -15,7 +15,7 @@ export function sideMovement(type:SideType, dose:SideDose={}) {
   }
   const noGap=rows.length>0 && rows.every(side=>dose[side]?.sets===1);
   if (noGap && dose.rest!=null && dose.rest>0) {
-    info.issues.push({field:'rest',status:'conflict',message:togetherOnly(type) || type==='ankle'?'한 세트라 세트 사이 휴식은 0초입니다.':'각각 한 세트라 세트 사이 휴식은 0초입니다. 좌우를 바꿀 때 쉬는 시간은 전환에 넣으세요.'});
+    info.issues.push({field:'rest',status:'conflict',message:togetherOnly(type) || singleLimb(type)?'한 세트라 세트 사이 휴식은 0초입니다.':'각각 한 세트라 세트 사이 휴식은 0초입니다. 좌우를 바꿀 때 쉬는 시간은 전환에 넣으세요.'});
     info.seconds=null;
   }
   const rest=noGap || !dose.rest ? '없음' : (rows.length===2?'같은 쪽 ':'')+'세트 사이 '+dose.rest+'초';
@@ -37,10 +37,23 @@ export function sideInfo(item:Item) {
   const result=sideMovement(type,item.sideDose);
   return {...result,setup:type==='directed'?setupText(item.cardId,item.sideDose):''};
 }
+// Both editors must drop instructions tied to a particular hand or resistance.
+// A first selection, a quantity edit or a condition answer is not a replacement.
+export function handChange(type:SideType|undefined, previous:{sideDose?:SideDose;allocation?:Allocation},
+  patch:{sideDose?:SideDose;allocation?:Allocation;name?:string;title?:string}) {
+  if (!handTool(type)) return;
+  if ('name' in patch || 'title' in patch) return 'detach';
+  if ('sideDose' in patch && previous.sideDose?.mode && previous.sideDose.mode!==patch.sideDose?.mode) return 'side';
+  const old=previous.allocation?.primary, current=patch.allocation?.primary;
+  if (old && 'allocation' in patch && (old.itemId!==current?.itemId || old.detail!==current.detail ||
+      differentSettings(old.equipment,old.tools,current.tools).length)) return 'equipment';
+}
+export const detachHandTool='이름을 바꾸면 손 운동 카드 연결을 해제하고 손별 장비와 실행량, 강도, 수행 방법, 조절 조건과 상담 대안을 지웁니다. 변경할까요?';
+export const replaceHandTool='장비를 바꾸면 이 손의 범위와 실행량, 강도와 수행 방법, 조절 조건과 상담 대안을 다시 입력합니다. 변경할까요?';
 export function updateSetup(type:SideType, before:SideDose|undefined, next:SideDose, allocation?:Allocation) {
   if (!allocation) return;
-  if (before?.mode!==next.mode && (type==='row' || type==='ankle' && !!before?.mode)) {
-    // Changing sides must not carry a weight over to the other limb.
+  if (before?.mode!==next.mode && (type==='row' || singleLimb(type) && !!before?.mode)) {
+    // Changing sides must not carry a resistance setting over to the other limb.
     return {support:allocation.support};
   }
   if (before?.mode!==next.mode || before?.position!==next.position) {

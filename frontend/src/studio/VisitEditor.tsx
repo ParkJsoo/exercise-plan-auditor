@@ -1,5 +1,5 @@
 import { SideFields } from './SideFields';
-import { updateSetup } from './sideMovement';
+import { detachHandTool, handChange, replaceHandTool, updateSetup } from './sideMovement';
 import { everyday } from './everyday';
 import { AllocationFields, PlaceSelect } from './InventoryEditor';
 import { placeAt, spec, perUnit, requirement, loan } from './inventory';
@@ -53,6 +53,16 @@ function ActionForm({ action, index, onChange: commit, draft, onApply }: {
     if ('equipment' in patch || 'cardId' in patch) patch.allocation=undefined;
     if ('cardId' in patch && patch.cardId!==action.cardId && (movement || everyday(patch.cardId ?? ''))) {
       Object.assign(patch,{alternative:'',backup:undefined,adjustment:'',holdReason:'',useFrom:undefined,useUntil:undefined});
+    }
+    const change=handChange(movement?.sideType,action,patch);
+    if (change && !patch.cardId) {
+      if (change==='detach') {
+        if (!window.confirm(detachHandTool)) return;
+        patch.allocation=undefined;
+      }
+      if (change==='equipment' && !window.confirm(replaceHandTool)) return;
+      const mode=change==='side' ? patch.sideDose?.mode : action.sideDose?.mode;
+      Object.assign(patch,{sideDose:change==='detach' ? undefined : {mode},method:'',intensity:'',adjustment:'',alternative:'',backup:undefined});
     }
     if (book && 'alternative' in patch) patch.backup=undefined;
     if (book && 'allocation' in patch && !('placeId' in patch) && location) patch.placeId=location;

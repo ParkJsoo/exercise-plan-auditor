@@ -1,10 +1,14 @@
 // A row is one uninterrupted series of sets. Both arms together count once.
 // Enter switching, positioning, and assistance once for the whole movement.
-export type SideType = 'knee' | 'steps' | 'row' | 'wall' | 'directed' | 'roller' | 'miniBall' | 'reach' | 'yogaRing' | 'block' | 'strap' | 'slider' | 'ankle' | 'wrist';
+export type SideType = 'knee' | 'steps' | 'row' | 'wall' | 'directed' | 'roller' | 'miniBall' | 'reach' | 'yogaRing' | 'block' | 'strap' | 'slider' | 'ankle' | 'wrist' | 'gripper' | 'fingers';
 export const jointLabels:Partial<Record<SideType,string>>={
   roller:'양팔 동시', miniBall:'몸통', block:'앉은 자세', wrist:'양어깨 동시',
 };
+export const handTool=(type?:SideType)=>type==='gripper' || type==='fingers';
+export const singleLimb=(type?:SideType)=>type==='ankle' || handTool(type);
+const handHint='한 번에 한 손만 등록하세요. 다른 손은 운동을 따로 추가해 규격과 저항을 확인하세요.';
 export const sideHints:Partial<Record<SideType,string>>={
+  gripper:handHint, fingers:handHint,
   slider:'슬라이더를 옆으로 미는 발을 고르세요. 반대 발로 지지합니다.',
   ankle:'중량을 착용할 다리를 한쪽만 고르세요. 다른 쪽은 별도 운동으로 추가해 무게와 시간을 확인하세요.',
   wrist:'같은 무게의 커프를 손목마다 한 개씩 사용합니다. 양쪽 어깨를 함께 올렸다 내리면 한 번입니다.',
@@ -16,6 +20,7 @@ export const sideHints:Partial<Record<SideType,string>>={
 export const togetherOnly=(type:SideType)=>!!jointLabels[type];
 export const needsHold=(type:SideType)=>['roller','yogaRing','block','strap','ankle'].includes(type);
 export const ranges:Partial<Record<SideType,string>>={
+  gripper:'손잡이를 쥘 범위', fingers:'다섯 손가락을 벌릴 범위',
   slider:'발을 옆으로 밀 범위', ankle:'커프를 착용하고 무릎을 펼 범위', wrist:'양쪽 어깨를 올릴 범위',
   block:'다리를 교차하는 방법', strap:'다리를 들어 올릴 범위',
   roller:'양팔을 벌릴 범위', miniBall:'몸통을 굽히고 펼 범위', reach:'다리를 뒤로 뻗을 범위', yogaRing:'팔을 올릴 범위',
@@ -49,6 +54,7 @@ export const secondsLabel = (n:number) => n<60 ? n+'초' :
 export const unit = (type:SideType) => type==='steps' ? '걸음' : '회';
 export const rowLabel = (type:SideType,side:Side) => {
   if (jointLabels[type]) return jointLabels[type]!;
+  if (handTool(type)) return side==='left'?'왼손':side==='right'?'오른손':'양손';
   if (type==='slider') return sideLabels[side]+' 발';
   if (type==='reach' || type==='strap' || type==='ankle') return sideLabels[side]+' 다리';
   if (type==='yogaRing') return sideLabels[side]+' 팔';
@@ -67,6 +73,8 @@ export function measureDose(type:SideType, dose:SideDose={}) {
       message:label+'에 '+min+' 이상의 정수를 입력하세요.'});
   };
   if (!rows.length) issues.push({field:'mode',status:'unknown',message:togetherOnly(type)?'수행 방식을 확인하세요.':'수행할 쪽과 순서를 선택하세요.'});
+  if (handTool(type) && rows.length>1)
+    issues.push({field:'mode',status:'unsupported',message:handHint});
   if (type==='ankle' && rows.length>1)
     issues.push({field:'mode',status:'unsupported',message:'발목 중량은 한쪽씩 별도 운동으로 입력하세요.'});
   if (rows.length && togetherOnly(type) && dose.mode!=='together')
@@ -90,7 +98,7 @@ export function measureDose(type:SideType, dose:SideDose={}) {
     hold+=n*(row?.hold??0);
     sets+=row?.sets??0;
     pauses+=Math.max(0,(row?.sets??0)-1);
-    const duration=needsHold(type) && row?.hold ? ' · 매회 '+row.hold+'초 유지' : '';
+    const duration=(needsHold(type) || handTool(type)) && row?.hold ? ' · 매회 '+row.hold+'초 유지' : '';
     amounts.push(name+' '+(row?.sets??'?')+'세트 × '+(row?.reps??'?')+quantity+duration);
   }
   for (const key of timeKeys) check(key,dose[key],togetherOnly(type) && key==='rest'?'세트 사이 휴식 (초)':timeLabels[key],key==='motion'?1:0);
@@ -104,8 +112,8 @@ export function measureDose(type:SideType, dose:SideDose={}) {
   const summary=amounts.join('\n');
   const timing=ready ? [
     '1'+quantity+' 동작 '+dose.motion+'초',
-    ...rows.filter(()=>!needsHold(type)).map(side=>rowLabel(type,side)+' 1'+quantity+' 유지 '+dose[side]!.hold+'초'),
-    '준비·이동·전환 '+dose.transition+'초','추가 보조 '+dose.assistance+'초',
+    ...rows.filter(side=>!needsHold(type) && !(handTool(type) && dose[side]?.hold)).map(side=>rowLabel(type,side)+' 1'+quantity+' 유지 '+dose[side]!.hold+'초'),
+    (handTool(type)?'준비·이동 ':'준비·이동·전환 ')+dose.transition+'초','추가 보조 '+dose.assistance+'초',
   ].join(' · ') : '';
   return {issues,seconds,summary,timing,sets:ready?sets:null,count:ready?count:null,
     breakdown:ready ? {active,hold,rest} : null};
