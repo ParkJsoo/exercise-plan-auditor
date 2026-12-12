@@ -62,6 +62,28 @@ test("과거 정책의 확정본을 새 승인으로 바꾸지 않는다", () =>
   expect(loadWorkspace(storage)!.finals[0].snapshot.review.policyVersion).toBe("historical-policy-v0");
 });
 
+test("저장된 초안의 예전 표준 안내만 현재 운동 유형에 맞게 고친다", () => {
+  const db = new MemoryStorage();
+  const value = complete(), legacy = makeExercise("squat").load;
+  const member: Member = { ...value.member, goal: "fitness", minutes: 40 };
+  const plan = generatePlan(member, "2026-12-11", 1);
+  plan.sessions[0].exercises.find(exercise => exercise.cardId === "walk")!.load = legacy;
+  plan.sessions[0].exercises.find(exercise => exercise.cardId === "warm-up")!.load = legacy;
+  plan.sessions[0].exercises.push({ ...makeExercise("custom"), kind: "aerobic", name: "수기 걷기", minutes: 2, purpose: "유산소",
+    instructions: "합성 확인 동작", restSeconds: 0 });
+  plan.sessions[1].exercises.find(exercise => exercise.cardId === "walk")!.load = "현장에서 확인한 별도 걷기 부하";
+  const snapshot = finalizePlan(member, plan, reviewPlan(member, plan), "합성 확인자");
+  saveWorkspace(db, { ...value, member, plan, finals: [{ snapshot, body: null }] });
+  const loaded = loadWorkspace(db)!;
+  expect(loaded.plan!.revision).toBe(plan.revision + 1);
+  expect(loaded.plan!.sessions[0].exercises.find(exercise => exercise.cardId === "walk")!.load).toBe(makeExercise("walk").load);
+  expect(loaded.plan!.sessions[0].exercises.find(exercise => exercise.cardId === "warm-up")!.load).toBe(makeExercise("warm-up").load);
+  expect(loaded.plan!.sessions[0].exercises.find(exercise => exercise.name === "수기 걷기")!.load).toBe(makeExercise("walk").load);
+  expect(loaded.plan!.sessions[1].exercises.find(exercise => exercise.cardId === "walk")!.load).toBe("현장에서 확인한 별도 걷기 부하");
+  expect(loaded.finals[0].snapshot).toEqual(snapshot);
+  expect(db.writes).toBe(1);
+});
+
 test("손상 JSON·알 수 없는 버전·잘못된 scalar와 enum을 거부한다", () => {
   const storage = new MemoryStorage();
   for (const raw of ["{", "null", "[]", "true", JSON.stringify({ ...blank(), version: 2 })]) {

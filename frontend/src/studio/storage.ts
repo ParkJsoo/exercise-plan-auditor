@@ -1,5 +1,5 @@
 import type { BodyMeasurement } from "./BodyInput";
-import { validDate, type FinalizedPlan, type Member, type Plan } from "./model";
+import { refreshDraftLoadGuidance, validDate, type FinalizedPlan, type Member, type Plan } from "./model";
 
 /** Explicitly invoked browser storage only. No originals, previews, or current review are stored. */
 export const WORKSPACE_STORAGE_KEY = "exercise-plan-studio.workspace.v1";
@@ -196,7 +196,9 @@ export function loadWorkspace(storage: Storage): SavedWorkspace | null {
   let value: unknown;
   try { value = JSON.parse(serialized); }
   catch { throw malformed(); }
-  return decode(value);
+  const loaded = decode(value);
+  if (loaded.plan) loaded.plan = refreshDraftLoadGuidance(loaded.plan, loaded.member);
+  return loaded;
 }
 
 // Consultation records use a separate key and schema but share the same bounded value decoders.

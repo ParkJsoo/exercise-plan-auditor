@@ -103,6 +103,7 @@ test('다른 회차와 운동의 예외는 묶지 않고 계속 쪽에도 방법
   exercises[1].load='이 운동만 별도로 현장 확인';
   exercises[2].adjustment='이 운동의 별도 중단 조건';
   exercises[2].instructions='동작 방법을 다시 확인합니다. '.repeat(180)+'마지막 확인 문장';
+  p.sessions[1].exercises.find(exercise=>exercise.cardId==='walk')!.load='걷기 속도는 담당자가 확인한 범위에서 조절';
   const h=projectPlan(finalizePlan(m,p,reviewPlan(m,p),'합성 확인자'),null,1);
   const rows=h.plan!.sessions[0].rows;
   const {common,local}=sessionConditions(rows);
@@ -110,9 +111,13 @@ test('다른 회차와 운동의 예외는 묶지 않고 계속 쪽에도 방법
   expect(dayName(h.plan!.sessions[1].date)).toBe('토');
   expect(local[1]).toEqual(new Set(['load']));
   expect(local[2]).toEqual(new Set(['adjustment']));
-  expect(common.map(c=>c.scope)).toEqual(['1·3·4·5·6번 운동','1·2·4·5·6번 운동']);
+  expect(common.map(c=>c.scope)).toEqual(['3·4번 운동','1·2·4·5·6번 운동']);
   expect(rows[0].rest).toBe('0초');
   expect(rows[0].phase).toBe('정리');
+  const walk = rows.find(row=>row.name==='걷기')!;
+  expect(walk.intensity).toContain('대화가 가능한 노력');
+  expect(walk.load).toBe('');
+  expect(h.plan!.sessions[1].rows.find(row=>row.name==='걷기')!.load).toBe('걷기 속도는 담당자가 확인한 범위에서 조절');
   const bytes=await renderHandout(h,await font());
   expect((await pdfDoc(bytes)).getPageCount()).toBeGreaterThan(3);
   await writeFile(info.outputPath('different.pdf'),bytes);

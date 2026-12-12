@@ -92,9 +92,15 @@ export const CARDS: Card[] = [
 ];
 const clone = <T>(value: T): T => structuredClone(value);
 const defaultProgression = "첫 주가 끝나기 전 수행 가능 여부·노력도·회복·불편과 환경 변화를 확인합니다. 이후 주차의 부하는 자동으로 증가하지 않습니다.";
-const defaultLoad = "가벼운 부하로 동작을 확인한 뒤 목표 반복을 정확한 형태로 수행할 부하를 전문가가 선택합니다. 첫 세션 반응을 보고 조정합니다.";
-const defaultAdjustment = "새롭거나 악화되는 불편, 예상과 다른 반응이 있으면 해당 운동을 중단하고 담당자와 수행 범위를 재확인합니다.";
 const defaultAerobicIntensity = "대화가 가능한 노력으로 시작, 첫 수행에서 전문가 확인";
+const defaultMobilityIntensity = "편안한 범위에서 호흡이 가쁘지 않은 낮은 노력으로 수행";
+const defaultLoads: Record<Kind, string> = {
+  resistance: "가벼운 부하로 동작을 확인한 뒤 목표 반복을 정확한 형태로 수행할 부하를 전문가가 선택합니다. 첫 세션 반응을 보고 조정합니다.",
+  aerobic: defaultAerobicIntensity,
+  mobility: defaultMobilityIntensity,
+};
+export const defaultExerciseLoad = (kind: Kind): string => defaultLoads[kind];
+const defaultAdjustment = "새롭거나 악화되는 불편, 예상과 다른 반응이 있으면 해당 운동을 중단하고 담당자와 수행 범위를 재확인합니다.";
 export const blankFact = (): Fact => ({ status: "unknown", value: "", source: "", confirmedAt: "" });
 export function blankMember(): Member {
   return { revision: 1, age: null, goal: "fitness", experience: "", activity: "", equipment: [], daysPerWeek: null,
@@ -127,13 +133,26 @@ export function emptyPlan(member: Member, startDate: string, weeks = 4): Plan {
 }
 export function makeExercise(cardId = "squat"): Exercise {
   const card = CARDS.find((candidate) => candidate.id === cardId);
-  return { id: createEntryId(), cardId, name: card?.name ?? "직접 입력 운동", purpose: card?.purpose ?? "", kind: card?.kind ?? "resistance",
-    equipment: card?.equipment ?? "맨몸", sets: card?.kind === "resistance" || !card ? 2 : null,
-    reps: card?.kind === "resistance" || !card ? 8 : null, minutes: card?.kind === "resistance" || !card ? null : 5,
-    restSeconds: card?.kind === "resistance" || !card ? 60 : 0,
-    intensity: card?.kind === "aerobic" ? defaultAerobicIntensity : card?.kind === "mobility" ? "편안한 범위에서 호흡이 가쁘지 않은 낮은 노력으로 수행" : "시작 옵션: 자각적 노력 0~10 중 4~6, 첫 수행에서 전문가 확인",
-    load: defaultLoad,
+  const kind = card?.kind ?? "resistance";
+  return { id: createEntryId(), cardId, name: card?.name ?? "직접 입력 운동", purpose: card?.purpose ?? "", kind,
+    equipment: card?.equipment ?? "맨몸", sets: kind === "resistance" ? 2 : null,
+    reps: kind === "resistance" ? 8 : null, minutes: kind === "resistance" ? null : 5,
+    restSeconds: kind === "resistance" ? 60 : 0,
+    intensity: kind === "aerobic" ? defaultAerobicIntensity : kind === "mobility" ? defaultMobilityIntensity : "시작 옵션: 자각적 노력 0~10 중 4~6, 첫 수행에서 전문가 확인",
+    load: defaultLoads[kind],
     instructions: card?.instructions ?? "", adjustment: defaultAdjustment, sourceQuote: "" };
+}
+export function refreshDraftLoadGuidance(plan: Plan, member: Member): Plan {
+  if (member.rehab || plan.goal === "rehab" || member.goal === "rehab") return plan;
+  // Older cards and manually reclassified exercises inherited the resistance default.
+  const legacyDefault = (exercise: Exercise) => exercise.kind !== "resistance" && exercise.load === defaultLoads.resistance &&
+    !exercise.sourceQuote.trim();
+  if (!plan.sessions.some(session => session.exercises.some(legacyDefault))) return plan;
+  return editPlan(plan, draft => {
+    for (const exercise of draft.sessions.flatMap(session => session.exercises)) {
+      if (legacyDefault(exercise)) exercise.load = defaultLoads[exercise.kind];
+    }
+  });
 }
 function canExtendAerobicExercise(exercise: Exercise): boolean {
   if (exercise.kind !== "aerobic" || !["walk", "cycle"].includes(exercise.cardId) || exercise.sourceQuote.trim()) return false;
@@ -141,7 +160,7 @@ function canExtendAerobicExercise(exercise: Exercise): boolean {
   // Individual instructions can prescribe a maximum duration which the numeric checks do not interpret.
   return !!card && exercise.name === card.name && exercise.purpose === card.purpose && exercise.equipment === card.equipment &&
     exercise.instructions === card.instructions && exercise.intensity === defaultAerobicIntensity &&
-    exercise.load === defaultLoad && exercise.adjustment === defaultAdjustment;
+    exercise.load === defaultLoads.aerobic && exercise.adjustment === defaultAdjustment;
 }
 function equipmentAvailable(member: Member, equipment: string): boolean {
   return equipment === "맨몸" || member.equipment.includes(equipment);

@@ -167,6 +167,26 @@ test("운동 대안은 같은 목적을 보존하고 부하는 다시 결정하�
   expect(() => applyAlternative(user, plan, alternatives[0], 1)).toThrow("다시 비교");
 });
 
+test("시간 기반 운동과 자전거에서 바꾼 걷기에 운동 유형별 안내를 사용한다", () => {
+  const user: Member = { ...member(), goal: "fitness", equipment: ["자전거"], minutes: 40 };
+  const plan = generatePlan(user, "2026-12-11", 1);
+  const session = plan.sessions[1];
+  const bike = session.exercises.find(exercise => exercise.cardId === "cycle")!;
+  expect(bike.load).toContain("대화가 가능한 노력");
+  expect(makeExercise("warm-up").load).toContain("편안한 범위");
+  expect(makeExercise("squat").load).toContain("목표 반복");
+
+  const available = { ...user, equipment: [] };
+  const [option] = proposeAlternatives(available, plan, {
+    scope: "exercise", sessionId: session.id, exerciseId: bike.id, reason: "자전거를 사용할 수 없음", goal: "같은 유산소 시간",
+  });
+  const replacement = applyAlternative(available, plan, option).sessions[1].exercises.find(exercise => exercise.id === bike.id)!;
+  expect(replacement.cardId).toBe("walk");
+  expect(replacement.minutes).toBe(bike.minutes);
+  expect(replacement.load).toContain("대화가 가능한 노력");
+  expect(replacement.load).not.toContain("목표 반복");
+});
+
 test("세션과 주간 대안은 대상 밖을 보존하고 되돌리기는 새 버전이다", () => {
   const user = member(), plan = generatePlan(user, "2026-12-11", 2), session = plan.sessions[0];
   const options = proposeAlternatives(user, plan, { scope: "session", sessionId: session.id, reason: "시간 줄이기", goal: "움직임 종류 유지" });

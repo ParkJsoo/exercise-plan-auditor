@@ -1,14 +1,14 @@
 import { createEntryId } from './entryId';
 import type { Exercise, Plan, Session } from './model';
-import { CARDS, makeExercise, sessionMinutes, filterSessions, totals, validDate, sessionTimingReady } from './model';
+import { CARDS, defaultExerciseLoad, makeExercise, sessionMinutes, filterSessions, totals, validDate, sessionTimingReady } from './model';
 import { Field } from './MemberEditor';
 import { useEffect, useRef, useState } from 'react';
 
 const timeLabel = (s: Session) => sessionTimingReady(s) ? `약 ${Math.ceil(sessionMinutes(s))}분` : '시간 계산 대기';
 
-export function PlanEditor({ plan, selectedId, onSelect, onEdit, onAlternative, focusTarget, onFocusHandled }: {
+export function PlanEditor({ plan, rehab, selectedId, onSelect, onEdit, onAlternative, focusTarget, onFocusHandled }: {
   focusTarget?: { sessionId: string; exerciseId?: string } | null; onFocusHandled?: () => void;
-  plan: Plan; selectedId: string; onSelect: (id: string) => void; onEdit: (fn: (p: Plan) => void) => void;
+  plan: Plan; rehab: boolean; selectedId: string; onSelect: (id: string) => void; onEdit: (fn: (p: Plan) => void) => void;
   onAlternative: (scope: 'exercise' | 'session' | 'week', session: Session, exercise?: Exercise) => void;
 }) {
   const editor = useRef<HTMLDivElement>(null);
@@ -26,6 +26,10 @@ export function PlanEditor({ plan, selectedId, onSelect, onEdit, onAlternative, 
     onEdit(p => { const s = p.sessions.find(s => s.id === selected?.id); if (s) Object.assign(s, patch); });
   };
   const changeExercise = (id: string, patch: Partial<Exercise>) => onEdit(p => { const e = p.sessions.flatMap(s => s.exercises).find(e => e.id === id); if (e) Object.assign(e, patch); });
+  function changeKind(exercise: Exercise, kind: Exercise['kind']) {
+    const usesDefault = !rehab && !exercise.sourceQuote.trim() && exercise.load === defaultExerciseLoad(exercise.kind);
+    changeExercise(exercise.id, { kind, load: usesDefault ? defaultExerciseLoad(kind) : exercise.load });
+  }
   const summary = totals(sessions);
   useEffect(() => {
     if (!focusTarget || selected?.id !== focusTarget.sessionId) return;
@@ -50,7 +54,7 @@ export function PlanEditor({ plan, selectedId, onSelect, onEdit, onAlternative, 
       {selected.exercises.map((exercise, index) => <details className="exercise-card" tabIndex={-1} data-exercise-id={exercise.id} key={exercise.id} open={index === 0}>
         <summary><span className="exercise-index">{index + 1}</span><span><strong>{exercise.name || '운동 이름 확인 필요'}</strong><small>{exercise.kind === 'resistance' ? `${exercise.sets ?? '?'}세트 × ${exercise.reps ?? '?'}회` : `${exercise.minutes ?? '?'}분`} · {exercise.intensity || '강도 확인 필요'}</small></span></summary>
         <div className="exercise-fields">
-          <div className="field-pair"><Field label="운동 이름" value={exercise.name} onChange={name => changeExercise(exercise.id, { name, cardId: 'custom' })} /><label className="studio-field"><span>운동 종류</span><select aria-label="운동 종류" value={exercise.kind} onChange={e => changeExercise(exercise.id, { kind: e.target.value as Exercise['kind'] })}><option value="resistance">저항운동</option><option value="aerobic">유산소</option><option value="mobility">가동성·준비·정리</option></select></label></div>
+          <div className="field-pair"><Field label="운동 이름" value={exercise.name} onChange={name => changeExercise(exercise.id, { name, cardId: 'custom' })} /><label className="studio-field"><span>운동 종류</span><select aria-label="운동 종류" value={exercise.kind} onChange={e => changeKind(exercise, e.target.value as Exercise['kind'])}><option value="resistance">저항운동</option><option value="aerobic">유산소</option><option value="mobility">가동성·준비·정리</option></select></label></div>
           <Field label="운동 목적" value={exercise.purpose} onChange={purpose => changeExercise(exercise.id, { purpose })} />
           <div className="field-triple">{exercise.kind === 'resistance' ? <><Field label="세트" type="number" min={1} value={exercise.sets} onChange={v => changeExercise(exercise.id, { sets: v === '' ? null : Number(v) })} /><Field label="세트당 반복" type="number" min={1} value={exercise.reps} onChange={v => changeExercise(exercise.id, { reps: v === '' ? null : Number(v) })} /></> : <Field label="운동 시간 (분)" type="number" min={0} value={exercise.minutes} onChange={v => changeExercise(exercise.id, { minutes: v === '' ? null : Number(v) })} />}<Field label="세트 사이 휴식 (초)" type="number" min={0} value={exercise.restSeconds} onChange={v => changeExercise(exercise.id, { restSeconds: v === '' ? null : Number(v) })} /></div>
           <Field label="필요 장비" value={exercise.equipment} onChange={equipment => changeExercise(exercise.id, { equipment })} />

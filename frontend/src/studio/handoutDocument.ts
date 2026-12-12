@@ -1,4 +1,4 @@
-import { GOAL_LABELS, addDays, sessionMinutes, type FinalizedPlan } from './model';
+import { GOAL_LABELS, addDays, defaultExerciseLoad, sessionMinutes, type FinalizedPlan } from './model';
 import type { VisitAction, VisitFinal } from './visitModel';
 import type { BodyMeasurement } from './BodyInput';
 
@@ -93,10 +93,11 @@ export function projectPlan(snapshot: FinalizedPlan, body: BodyMeasurement | nul
       const purpose=e.purpose.trim();
       const phase=['준비','본운동','정리'].includes(purpose) ? purpose :
         e.cardId==='warm-up' ? '준비' : e.cardId==='cool-down' ? '정리' : '본운동';
+      const load = e.kind !== 'resistance' && e.load === defaultExerciseLoad(e.kind) && e.load === e.intensity ? '' : e.load;
       rows.push({phase,name:e.name,dose,rest:e.restSeconds==null?'미확인':e.restSeconds+'초',equipment:e.equipment,
-        intensity:e.intensity,purpose:e.purpose,instructions:e.instructions,load:e.load,adjustment:e.adjustment});
+        intensity:e.intensity,purpose:e.purpose,instructions:e.instructions,load,adjustment:e.adjustment});
       sections.push({ title: `${order + 1}. ${e.name}`, role: 'exercise', lines: [`실행량: ${dose} · 휴식: ${e.restSeconds ?? '미확인'}초 · 장비: ${e.equipment}`,
-        '목적: ' + e.purpose, '강도: ' + e.intensity, '방법: ' + e.instructions, '부하 결정: ' + e.load, '조절·중단: ' + e.adjustment] });
+        '목적: ' + e.purpose, '강도: ' + e.intensity, '방법: ' + e.instructions, ...(load ? ['부하 결정: ' + load] : []), '조절·중단: ' + e.adjustment] });
     }
   }
   return { plan, edition: `기간 계획서 ${version}판`, title: GOAL_LABELS[p.goal] + ' 운동계획', meta: `전문가 확정 · 확인자 ${snapshot.confirmedBy} · 확정 ${dateTime(snapshot.confirmedAt)} · 계획서 ${version}판 · 계획 v${p.revision}`, sections };
