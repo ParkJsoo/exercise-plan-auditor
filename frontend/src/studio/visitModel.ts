@@ -1,3 +1,4 @@
+import { tugDoseFields, tugMention, tugNotice } from './assessment';
 import { assistanceConflict, assistanceMessage, caneConflict, facilityAlternative, outsideDepth, facilityConflict, facilityLimit } from './facility';
 import { ambiguousVariant, sideMovement } from './sideMovement';
 import { impactVariant, impactCorrection, impactLimit, impactMismatch } from './impact';
@@ -13,7 +14,7 @@ import { createEntryId } from './entryId';
 import { ambiguousIntensity, blankMember, CARDS, seoulDate, validDate, type Fact, type Member } from './model';
 import type { BodyMeasurement } from './BodyInput';
 
-export const VISIT_POLICY = 'single-visit-2026-12-13.15';
+export const VISIT_POLICY = 'single-visit-2026-12-13.16';
 export type VisitCheckType = 'question' | 'measurement' | 'environment';
 export type VisitAction = {
   sideDose?:SideDose;
@@ -148,6 +149,10 @@ function statedMinutes(text: string): number | null {
 function exerciseIssues(draft: VisitDraft, action: VisitAction, today: string): Issue[] {
   const issues: Issue[] = [], gate = exerciseGate(draft); if (gate) issues.push(gate);
   const type=everyday(action.cardId,action.title)?.sideType;
+  if([action.title,action.purpose,action.when,action.where,action.method,action.amount,action.alternative,
+    action.equipment,action.intensity,action.rest,action.adjustment,action.fieldCheck,
+    ...tugDoseFields.map(k=>action.sideDose?.[k] ?? '')].some(tugMention))
+    issues.push(issue('unsupported',tugNotice));
   const variant=!type && ambiguousVariant(action.title);
   if (variant)
     issues.push(issue('unsupported',facilityLimit(variant) || (variant==='unsupported-suspension'?suspensionLimit:variant==='unsupported-impact'?impactLimit:'동작 구분 필요. 운동 카드를 선택하거나 자세와 지지물이 드러나도록 행동 이름을 수정하세요.')));

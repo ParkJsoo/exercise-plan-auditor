@@ -934,3 +934,31 @@ for (const width of [390,768,1440]) test(width+'px 지팡이 동반 · 맞춤 �
   await method.fill('왼손 지지, 확인한 보폭 유지');await helper.fill('곁에서 정지와 이동 보조');
   await confirmConditions(root);await finish(['파란 띠','왼손','84.5 cm','편도 5 m','이동 보조','55초'],info.outputPath('cane.pdf'));
 });
+
+for (const width of [390,768,1440]) test(width+'px TUG · 별도 실측을 정정하고 저장 복구 후 회원용 계획에서 제외한다',async({page},info)=>{
+  const {f,click,start,finish,exercise}=await beginToolPlan(page,width);
+  await page.getByText(/보행 검사 TUG · 선택/).first().click();await click('TUG 검사 기록 추가');
+  const panel=page.locator('.tug-editor:visible').first();
+  const submit=page.getByRole('button',{name:'검사 기록 확정',exact:true});
+  await f('TUG 검사일').fill('2026-12-11');await f('TUG 검사 상태').selectOption('측정 완료');
+  await f('표시선까지 거리').selectOption('3 m');await f('검사에 사용한 보조기').selectOption('지팡이');
+  const time=f('TUG 실측 시간 (초)');await time.fill('12,50');await expect(submit).toBeDisabled();
+  await time.fill('12.50');
+  for(const c of await panel.locator('.tug-form .tug-check:visible input').all())await c.check();
+  await submit.click();await expect(panel).toContainText('측정 완료 · 12.50초');
+  await click('기록 1 정정');await expect(submit).toBeDisabled();await time.fill('12.45');
+  await page.getByLabel(/관찰자로서 검사일과/).check();await submit.click();
+  await expect(panel).toContainText('정정 전');await expect(panel).toContainText('12.45초');
+  await panel.locator('.tug-record').first().locator('summary').click();
+  await panel.locator('.tug-record').first().evaluate(el=>el.scrollIntoView({block:'center'}));
+  await panel.locator('.tug-record').first().screenshot({path:info.outputPath('tug.png')});
+  await start('합성 반복 연습');await exercise('squat','맨몸만 사용');
+  if(width===1440){
+    await click('작업 저장');await page.reload();await click('저장한 작업 불러오기');
+    await page.getByText('회원 정보 확인·수정',{exact:true}).click();
+    await panel.locator('summary').first().click();await expect(panel.locator('.tug-record')).toHaveCount(2);
+    await expect(panel).toContainText('정정 전');
+  }
+  await finish(['맨몸 스쿼트'],info.outputPath('tug.pdf'));
+  await expect(page.locator('.member-output')).not.toContainText('12.45');
+});

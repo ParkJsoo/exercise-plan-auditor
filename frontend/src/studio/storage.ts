@@ -1,3 +1,4 @@
+import { isAssessmentList } from './assessment';
 import { isCircuit } from './circuit';
 import type { BodyMeasurement } from "./BodyInput";
 import { EXERCISE_FIELD_LABELS, refreshDraftLoadGuidance, validDate, type FinalizedPlan, type Member, type Plan } from "./model";
@@ -135,6 +136,7 @@ const inventory: Rule = (value, budget) => {
   return decoded;
 };
 const member = object({
+  assessments:optional(structuredField(isAssessmentList)),
   inventory: optional(inventory),
   tools: toolSettings,
   revision: counter, age: amount, goal, experience: text, activity: text, equipment: array(short, 100),

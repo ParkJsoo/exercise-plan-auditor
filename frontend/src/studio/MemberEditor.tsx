@@ -1,3 +1,4 @@
+import { AssessmentEditor } from './AssessmentEditor';
 import { directed, directedCards, roles, type OrderRole } from './rehabOrders';
 import { createEntryId } from './entryId';
 import { SideFields } from './SideFields';
@@ -83,6 +84,7 @@ export function MemberEditor({ member, onChange }: { member: Member; onChange: (
     <Field label="회당 가능 시간 (분)" type="number" min={1} max={240} value={member.minutes} onChange={v => factual({ minutes: v === '' ? null : Number(v) })} />
     <Field label="운동 경험·수행 가능한 동작" value={member.experience} onChange={experience => factual({ experience })} />
     <Field label="현재 활동·확인한 기능" value={member.activity} onChange={activity => factual({ activity })} />
+    <AssessmentEditor value={member.assessments} onChange={assessments=>change({assessments})}/>
     <EquipmentEditor member={member} onChange={factual} />
     <p className="muted">회차에서 사용할 장비 설정을 확인하세요. 설정은 회원용 출력에 표시됩니다. {rehab || member.goal === 'rehab' ? '재활 운동은 아래 허용표에 담당자가 확인한 설정을 따로 기록하세요.' : '스텝박스·메디슨볼·바벨은 아래에서 수행을 확인한 동작을 선택하고 기본 정보·환경을 확인하면 해당 동작을 구성할 때 우선합니다.'}</p>
     {!rehab && member.goal !== 'rehab' && <details className="fact-field">

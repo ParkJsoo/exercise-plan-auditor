@@ -1,3 +1,4 @@
+import { AssessmentEditor } from './AssessmentEditor';
 import { checkExecution } from './sideDose';
 import { SideFields } from './SideFields';
 import { detachHandTool, handChange, replaceHandTool, updateSetup } from './sideMovement';
@@ -214,6 +215,7 @@ export function VisitEditor({ draft, onChange, onBodyDraftChange, onReview }: {
           <EquipmentEditor visit member={draft.member} onChange={patch => member(patch, true)} />
           <FactEditor label="활동·실천 여건" fact={draft.member.information} onChange={information => member({ information })} />
         </details>
+        <AssessmentEditor throughDate={draft.date} value={draft.member.assessments} onChange={assessments=>member({assessments})}/>
         <details><summary>불편·건강 상태와 운동 제한</summary>
           <FactEditor label="불편·건강 상태" fact={draft.member.health} onChange={health => member({ health })} />
           <FactEditor label="담당자 운동 제한" fact={draft.member.restrictions} onChange={restrictions => member({ restrictions })} />

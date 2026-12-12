@@ -1,3 +1,4 @@
+import { tugDoseFields, tugMention, tugNotice, tugSourceMention, type TugRecord } from './assessment';
 import { circuitFindings, type Circuit } from './circuit';
 import { assistanceConflict, assistanceMessage, caneConflict, outsideDepth, facility, facilityConflict, facilityLimit } from './facility';
 import { directed, missingOrderGrade, keyOf, orderFor, orderGroups, orderIssues, omissions, pendingComparison, sameDose, type OrderRole } from './rehabOrders';
@@ -14,7 +15,7 @@ import { allocationLabel, placeAt, placeIssue, type Allocation, type Inventory }
 import { differentSettings, missingSettings, settingsFor, setupLabel, toolKeys, TOOL_LABELS, unresolved, type ToolSettings } from './tools';
 import { createEntryId } from './entryId';
 /** Canonical planning model. This policy checks explicit conditions; it is not clinical clearance. */
-export const POLICY_VERSION = "studio-2026-12-13.21";
+export const POLICY_VERSION = "studio-2026-12-13.22";
 export type FactStatus = "confirmed" | "unknown" | "not_applicable" | "conflict";
 export type Fact = { status: FactStatus; value: string; source: string; confirmedAt: string };
 export type Goal = "fitness" | "body_composition" | "strength" | "hypertrophy" | "rehab";
@@ -53,6 +54,7 @@ export type TrainingProfile = {
   maxResistanceSets: number | null;
 };
 export type Member = {
+  assessments?: TugRecord[];
   inventory?: Inventory;
   tools?: ToolSettings;
   revision: number; age: number | null; goal: Goal; experience: string; activity: string;
@@ -567,6 +569,13 @@ export function reviewPlan(member: Member, plan: Plan, bodyRevision = 0): Review
     const names = new Set<string>();
     for (const ex of session.exercises) {
       const exLoc = { ...loc, exerciseId: ex.id };
+      const tests:ExerciseField[] = [
+        ...([...executionTextFields,'equipment'] as const).filter(k=>tugMention(ex[k])),
+        ...tugDoseFields.filter(k=>tugMention(ex.sideDose?.[k] ?? '')),
+      ];
+      if(ex.sourceQuote && tugSourceMention(ex.sourceQuote))
+        add('unsupported',true,'검사와 운동 구분',tugNotice+' 주의·제한은 유지하고 이 항목을 삭제한 뒤 실제 운동만 다시 입력하세요.',exLoc);
+      else if(tests.length) add('unsupported',true,'검사와 운동 구분',tugNotice,{...exLoc,exerciseFields:tests});
       if (exerciseIds.has(ex.id)) add("conflict", true, "운동 식별자 중복", "복사한 항목은 새 식별자로 추가하세요.", exLoc); exerciseIds.add(ex.id);
       if (rehab && ex.sourceQuote && !orderFor(rehab,ex)) {
         add('unknown',true,'원문과 재활 지시 대조 필요',ex.name+' · 수행할 쪽과 실행량을 확인한 뒤 허용 지시와 대조하세요.',exLoc);

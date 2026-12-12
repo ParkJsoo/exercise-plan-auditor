@@ -548,3 +548,44 @@ for (const width of [390,768,1440]) test(width+'px 지팡이 동반 · 보조와
   await finishToolVisit(page,['왼손','84.5 cm','편도 5 m','이동 보조','55초'],info.outputPath('cane-guide.pdf'),
     '동반자와 지정 구간만 이용합니다.','동행이 어려우면 생략');
 });
+
+for (const width of [390,768,1440]) test(width+'px TUG · 중단 기록을 저장하고 다음 방문자와 분리한다',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2026-12-12T08:00:00Z'));
+  await page.setViewportSize({width,height:900});page.setDefaultTimeout(6000);
+  await begin(page);await intro(page);await pane(page,'정보·측정');
+  const f=(name:string)=>field(page,name),click=(name:string)=>by(page,name).click();
+  const open=()=>page.getByText(/보행 검사 TUG · 선택/).first().click();
+  await open();await click('TUG 검사 기록 추가');
+  await f('TUG 검사일').fill('2026-12-13');await f('TUG 검사 상태').selectOption('측정 완료');
+  await f('TUG 실측 시간 (초)').fill('11.99');
+  page.once('dialog',d=>d.dismiss());await f('TUG 검사 상태').selectOption('검사 중단');
+  await expect(f('TUG 실측 시간 (초)')).toHaveValue('11.99');
+  page.once('dialog',d=>d.accept());await f('TUG 검사 상태').selectOption('검사 중단');
+  await expect(f('TUG 실측 시간 (초)')).toHaveCount(0);
+  await f('중단·미완료 사유').selectOption('현장 판단');
+  await page.getByLabel(/관찰자로서 검사일과/).check();await expect(by(page,'검사 기록 확정')).toBeDisabled();
+  await f('TUG 검사일').fill('2026-12-11');await page.getByLabel(/관찰자로서 검사일과/).check();
+  await click('검사 기록 확정');await expect(page.locator('.tug-record')).toContainText('검사 중단 · 현장 판단');
+  await notes(page);await finish(page);await expect(page.locator('.visit-guide')).not.toContainText('현장 판단');
+  const file=page.waitForEvent('download');await click('PDF 파일 받기');
+  await (await file).saveAs(info.outputPath('tug-guide.pdf'));await checkPrintSource(page,info.outputPath('tug-guide.pdf'));
+  await click('이 상담 저장');await click('다음 방문자 시작');await click('현재 화면 닫고 전환');
+  await pane(page,'정보·측정');await open();await expect(page.locator('.tug-record')).toHaveCount(0);
+  await click('보관한 상담 열기');await page.getByRole('button',{name:/보관 번호 .* 열기/}).click();await click('현재 화면 닫고 전환');
+  await pane(page,'정보·측정');await open();await expect(page.locator('.tug-record')).toContainText('검사 중단 · 현장 판단');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
+
+test('TUG · 같은 방문자 전환 시 작성 중인 검사도 상담에 이어지고 저장 여부가 표시된다',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  await page.goto('/');await page.getByRole('button',{name:/케이스로 계획 만들기/}).click();
+  await page.getByText(/보행 검사 TUG · 선택/).first().click();await by(page,'TUG 검사 기록 추가').click();
+  await field(page,'TUG 검사 상태').selectOption('측정 완료');await field(page,'TUG 실측 시간 (초)').fill('15.30');
+  await by(page,'1 시작').click();await page.getByRole('button',{name:/1회 상담·실천 안내/}).click();
+  await expect(page.getByRole('region',{name:'상담 전환 확인'})).toContainText('작성 중인 TUG');
+  await by(page,'같은 방문자의 상담 시작').click();
+  await expect(page.locator('.visit-save')).toContainText('저장하지 않은 상담 변경');
+  await pane(page,'정보·측정');await page.getByText(/보행 검사 TUG · 선택/).first().click();
+  await expect(field(page,'TUG 실측 시간 (초)')).toHaveValue('15.30');
+  await by(page,'이 상담 저장').click();await expect(page.locator('.visit-save')).toContainText('새 변경이 없습니다');
+});

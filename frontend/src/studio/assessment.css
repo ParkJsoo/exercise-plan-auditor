@@ -1,0 +1,15 @@
+.tug-editor { min-width:0; margin-block:16px; border-block:1px solid var(--line,#cfdcd5); overflow-wrap:anywhere; }
+.tug-editor summary { padding-block:10px; cursor:pointer; font-weight:700; }
+.tug-editor h3 { scroll-margin-top:112px; }
+.tug-editor p,.tug-editor li,.tug-editor label { line-height:1.55; font-size:14px; word-break:keep-all; }
+.tug-editor p { margin-block:10px; }
+.tug-editor ul { padding-inline-start:20px; }
+.tug-editor a,.tug-editor strong { color:#135d51; }
+.tug-editor .tug-form,.tug-editor .tug-record { margin-block:12px; padding:12px; background:#f2f7f4; border-radius:8px; }
+.tug-editor fieldset { margin:12px 0; min-width:0; padding:8px; border:1px solid #a0c1b2; border-radius:6px; }
+.tug-editor .tug-check { display:flex; gap:9px; align-items:center; cursor:pointer; min-height:44px; padding-block:6px; }
+.tug-editor .tug-check input[type="checkbox"] { flex-shrink:0; width:20px; height:20px; min-height:20px; margin:0; accent-color:#135d51; }
+.tug-editor .studio-field :is(input,select) { max-width:100%; min-height:44px; }
+.tug-editor .tug-issues { color:#8a350f; }
+.tug-editor .tug-record strong { display:block; font-size:17px; margin-top:4px; }
+@media print { .tug-editor { display:none!important; } }

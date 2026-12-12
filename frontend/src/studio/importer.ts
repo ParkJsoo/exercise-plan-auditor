@@ -1,3 +1,4 @@
+import { tugSourceMention, tugNotice } from './assessment';
 import { facilityQuestions, facilitySource } from './facility';
 import { suspensionVariant, suspensionLimit, suspensionQuestions } from './suspension';
 import { impactLimit, impactQuestions, impactVariant } from './impact';
@@ -39,6 +40,7 @@ export function readPlanText(text: string, member: Member, startDate: string, we
   for (const raw of text.split(/\n/).filter(line => line.trim())) {
     const line = raw.trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(line)) { date = line; session = null; continue; }
+    if(tugSourceMention(line)) throw new Error(tugNotice+' 원문 입력은 유지됩니다. 검사 기록을 분리하세요. 금지 사항은 해당 운동 줄 끝에 ‘; 주의: TUG 검사 금지’처럼 남겨 주세요.');
     if (!session) { session = { id: createEntryId(), date, title: '가져온 세션', exercises: [] }; plan.sessions.push(session); }
     // Names in a restriction or instruction are not additional exercise prescriptions.
     const [heading,...fields] = line.split(fieldBoundary);
